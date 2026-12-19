@@ -1,0 +1,1 @@
+"""AMPRIORA FastAPI router package."""

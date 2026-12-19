@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AMPRIORA — Loading Experience</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="amp-loading">
+  <!-- Standalone 3D Animated AMPRIORA Loading Page -->
+  <div id="amp-preloader" class="amp-loader" data-redirect="index.html?reveal=1" role="status" aria-label="Loading AMPRIORA">
+    <canvas id="amp-loader-canvas" class="amp-loader-canvas" aria-hidden="true"></canvas>
+    <div class="amp-loader-aurora" aria-hidden="true"></div>
+    <div class="amp-loader-grid" aria-hidden="true"></div>
+
+    <a href="index.html?reveal=1" id="amp-loader-skip" class="amp-loader-skip" style="text-decoration:none;">
+      Skip Intro →
+    </a>
+
+    <div id="amp-loader-stage" class="amp-loader-stage">
+      <!-- Rotating 3D Cube Emblem -->
+      <div class="amp-cube-scene" aria-hidden="true">
+        <div class="amp-cube">
+          <div class="amp-cube-face amp-cube-front">A↗</div>
+          <div class="amp-cube-face amp-cube-back">A↗</div>
+          <div class="amp-cube-face amp-cube-right">◈</div>
+          <div class="amp-cube-face amp-cube-left">◈</div>
+          <div class="amp-cube-face amp-cube-top">✦</div>
+          <div class="amp-cube-face amp-cube-bottom">✦</div>
+        </div>
+      </div>
+
+      <!-- 3D Extruded & Staggered AMPRIORA Wordmark -->
+      <div class="amp-3d-word-wrap">
+        <div class="amp-3d-word" aria-label="AMPRIORA">
+          <span class="amp-3d-char" style="--i:0" data-char="A">A</span>
+          <span class="amp-3d-char" style="--i:1" data-char="M">M</span>
+          <span class="amp-3d-char" style="--i:2" data-char="P">P</span>
+          <span class="amp-3d-char" style="--i:3" data-char="R">R</span>
+          <span class="amp-3d-char" style="--i:4" data-char="I">I</span>
+          <span class="amp-3d-char" style="--i:5" data-char="O">O</span>
+          <span class="amp-3d-char" style="--i:6" data-char="R">R</span>
+          <span class="amp-3d-char" style="--i:7" data-char="A">A</span>
+        </div>
+        <div class="amp-3d-reflection" aria-hidden="true">AMPRIORA</div>
+      </div>
+
+      <div class="amp-loader-tagline">
+        <span>Student Career Trajectory Platform</span>
+      </div>
+
+      <!-- Glassmorphic Progress Telemetry -->
+      <div class="amp-loader-meter">
+        <div class="amp-loader-meter-head">
+          <span id="amp-loader-status">Initializing 3D Career Graph…</span>
+          <span id="amp-loader-pct" class="mono">00%</span>
+        </div>
+        <div class="amp-loader-bar-track">
+          <div id="amp-loader-bar" class="amp-loader-bar-fill"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/scene3d.js"></script>
+</body>
+</html>

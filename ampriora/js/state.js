@@ -1,0 +1,4345 @@
+/**
+ * AMPRIORA — Reactive State Store & Career Trajectory Engine
+ * Synchronizes Profile, Dream Company Track, Assessments, Opportunities,
+ * Resume Builder, Smart Portfolio, Community, and Coaching in localStorage.
+ */
+window.AMPRIORA_STATE = (function () {
+  const STORAGE_KEY = 'ampriora_state_v3';
+  const TOKEN_KEY = 'ampriora_api_token';
+  const API_BASE = (() => {
+    if (typeof window === 'undefined' || !window.location || !/^https?:/i.test(window.location.protocol)) {
+      return '';
+    }
+    const { protocol, hostname, port, origin } = window.location;
+    // Standard HTTP/HTTPS ports (tunnels / cloud hosting) or FastAPI default port 8000 serve /api same-origin
+    if (!port || port === '80' || port === '443' || port === '8000') {
+      return `${origin}/api`;
+    }
+    // Static dev server (e.g. VS Code Live Server :5500) forwards API calls to backend :8000
+    return `${protocol}//${hostname}:8000/api`;
+  })();
+
+  function _apiPost(endpoint, payload, method = 'POST') {
+    if (!API_BASE || typeof fetch !== 'function') return Promise.resolve(null);
+    const headers = { 'Content-Type': 'application/json' };
+    try {
+      const tok = localStorage.getItem(TOKEN_KEY);
+      if (tok) headers.Authorization = `Bearer ${tok}`;
+    } catch (_) {}
+    return fetch(`${API_BASE}${endpoint}`, {
+      method,
+      headers,
+      body: payload ? JSON.stringify(payload) : undefined
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null);
+  }
+
+  function _apiGet(endpoint) {
+    return _apiPost(endpoint, null, 'GET');
+  }
+
+  function _buildProfileSyncPayload() {
+    const p = state.profile || {};
+    const items = [];
+    (p.projects || []).forEach((pr) => {
+      items.push({
+        item_type: 'project',
+        external_id: String(pr.id || ''),
+        title: String(pr.title || 'Project'),
+        subtitle: Array.isArray(pr.stack) ? pr.stack.join(', ') : String(pr.stack || ''),
+        period: String(pr.link || ''),
+        description: String(pr.impact || ''),
+        metadata: { stack: Array.isArray(pr.stack) ? pr.stack : [], link: pr.link || '' }
+      });
+    });
+    (p.experience || []).forEach((ex, i) => {
+      items.push({
+        item_type: 'experience',
+        external_id: `exp-${i}`,
+        title: String(ex.role || 'Role'),
+        subtitle: String(ex.org || ''),
+        period: String(ex.period || ''),
+        description: Array.isArray(ex.bullets) ? ex.bullets.join('\n') : String(ex.bullets || ''),
+        metadata: { bullets: Array.isArray(ex.bullets) ? ex.bullets : [] }
+      });
+    });
+    (p.education || []).forEach((ed, i) => {
+      items.push({
+        item_type: 'education',
+        external_id: `edu-${i}`,
+        title: String(ed.school || 'Institution'),
+        subtitle: String(ed.degree || ''),
+        period: String(ed.period || ''),
+        description: String(ed.detail || ''),
+        metadata: {}
+      });
+    });
+    (p.certifications || []).forEach((cert, i) => {
+      items.push({
+        item_type: 'certification',
+        external_id: `cert-${i}`,
+        title: String(cert.title || 'Certification'),
+        subtitle: String(cert.issuer || ''),
+        period: String(cert.year || ''),
+        description: '',
+        metadata: {}
+      });
+    });
+    (p.achievements || []).forEach((ach, i) => {
+      items.push({
+        item_type: 'achievement',
+        external_id: `ach-${i}`,
+        title: String(ach || ''),
+        subtitle: '',
+        period: '',
+        description: '',
+        metadata: {}
+      });
+    });
+
+    return {
+      name: p.name || '',
+      university: p.university || '',
+      headline: p.headline || '',
+      bio: p.bio || '',
+      target_company_id: p.targetCompanyId || '',
+      links: {
+        github: p.github || '',
+        linkedin: p.linkedin || '',
+        portfolio: p.portfolioUrl || '',
+        availability: p.availability || '',
+        location: p.location || '',
+        gpa: p.gpa || '',
+        resume_config: state.resumeConfig || {},
+        resume_versions: (state.resumeVersions || []).slice(0, 8),
+        sprint_timers: state.activeSprintTimers || {},
+        sprint_steps: state.sprintStepProgress || {}
+      },
+      skills: (p.skills || []).map((s) => ({
+        name: String(s.name || ''),
+        level: Math.min(100, Math.max(0, Number(s.level) || 60)),
+        category: String(s.category || 'Technical'),
+        verified: Boolean(s.verified)
+      })),
+      items
+    };
+  }
+
+  function _syncProfileToBackend() {
+    try {
+      if (!localStorage.getItem(TOKEN_KEY)) return Promise.resolve(null);
+    } catch (_) {
+      return Promise.resolve(null);
+    }
+    return _apiPost('/profile/sync', _buildProfileSyncPayload());
+  }
+
+  function _mapDbOpportunity(o) {
+    let reqSkills = o.reqSkills;
+    if (!Array.isArray(reqSkills) && typeof o.req_skills_json === 'string') {
+      try { reqSkills = JSON.parse(o.req_skills_json); } catch (_) { reqSkills = []; }
+    }
+    return {
+      id: o.id,
+      type: o.opp_type || 'Job',
+      sector: o.sector || 'Tech',
+      title: o.title,
+      org: o.org,
+      location: o.location || 'Remote',
+      deadline: o.deadline || 'Open',
+      stipend: o.stipend || 'Competitive',
+      eligibility: o.eligibility || '',
+      reqSkills: Array.isArray(reqSkills) ? reqSkills : [],
+      applyUrl: o.apply_url || 'https://ampriora.io/apply',
+      postedBy: o.posted_by_label || o.org,
+      postedAt: 'Live DB'
+    };
+  }
+
+  function refreshOpportunities() {
+    if (!API_BASE || typeof fetch !== 'function') return Promise.resolve(false);
+    return _apiGet('/opportunities').then((res) => {
+      if (res && Array.isArray(res.opportunities)) {
+        state.postedOpportunities = res.opportunities.map(_mapDbOpportunity);
+        notify();
+        return true;
+      }
+      return false;
+    });
+  }
+
+  function hydrateFromBackend() {
+    if (!API_BASE || typeof fetch !== 'function') return Promise.resolve(false);
+    let hasTok = false;
+    try {
+      hasTok = Boolean(localStorage.getItem(TOKEN_KEY));
+    } catch (_) {}
+
+    if (!hasTok) {
+      return refreshOpportunities();
+    }
+
+    return _apiGet('/state/bootstrap').then((data) => {
+      if (!data || !data.user) return false;
+      state.authRole = data.user.role || state.authRole;
+      if (state.authRole === 'student') {
+        if (data.user.name) state.profile.name = data.user.name;
+        if (data.user.email) state.profile.email = data.user.email;
+        if (data.profile) {
+          const bp = data.profile;
+          if (bp.handle) state.profile.handle = bp.handle;
+          if (bp.university !== undefined && bp.university !== null) state.profile.university = bp.university;
+          if (bp.headline !== undefined && bp.headline !== null) state.profile.headline = bp.headline;
+          if (bp.bio !== undefined && bp.bio !== null) state.profile.bio = bp.bio;
+          if (bp.target_company_id !== undefined) state.profile.targetCompanyId = bp.target_company_id || '';
+          if (typeof bp.xp === 'number') state.profile.xp = bp.xp;
+          if (typeof bp.streak_days === 'number') state.profile.streakDays = bp.streak_days;
+          if (bp.links && typeof bp.links === 'object') {
+            const isDemoAcc = String(data.user?.email || '').trim().toLowerCase() === 'aarav.sharma@ampriora.edu';
+            const cleanDemoLink = (val, bad) => (!isDemoAcc && String(val || '').trim().toLowerCase() === bad ? '' : (val || ''));
+            state.profile.github = cleanDemoLink(bp.links.github, 'github.com/aarav-builds');
+            state.profile.linkedin = cleanDemoLink(bp.links.linkedin, 'linkedin.com/in/aaravsharma');
+            state.profile.portfolioUrl = cleanDemoLink(bp.links.portfolio, 'aaravbuilds.dev');
+            state.profile.availability = cleanDemoLink(bp.links.availability, 'open to internships & l3 roles · 2027 batch');
+            state.profile.avatarUrl = bp.links.avatar || state.profile.avatarUrl || '';
+            if (bp.links.location !== undefined) state.profile.location = bp.links.location || '';
+            if (bp.links.gpa !== undefined) state.profile.gpa = bp.links.gpa || '';
+            if (bp.links.resume_config && typeof bp.links.resume_config === 'object') {
+              state.resumeConfig = { ...state.resumeConfig, ...bp.links.resume_config };
+            }
+            if (Array.isArray(bp.links.resume_versions)) {
+              state.resumeVersions = bp.links.resume_versions;
+            }
+            if (bp.links.sprint_timers && typeof bp.links.sprint_timers === 'object') {
+              state.activeSprintTimers = bp.links.sprint_timers;
+            }
+            if (bp.links.sprint_steps && typeof bp.links.sprint_steps === 'object') {
+              state.sprintStepProgress = bp.links.sprint_steps;
+            }
+          }
+        }
+        if (Array.isArray(data.skills)) {
+          state.profile.skills = data.skills.map((s) => ({
+            name: s.name,
+            level: Number(s.level) || 60,
+            category: s.category || 'Technical',
+            verified: Boolean(s.verified)
+          }));
+        }
+        if (Array.isArray(data.items)) {
+          const projects = [];
+          const experience = [];
+          const education = [];
+          const certifications = [];
+          const achievements = [];
+          data.items.forEach((it) => {
+            if (it.item_type === 'project') {
+              const stack = Array.isArray(it.metadata?.stack) && it.metadata.stack.length
+                ? it.metadata.stack
+                : String(it.subtitle || '').split(',').map((s) => s.trim()).filter(Boolean);
+              projects.push({
+                id: it.external_id || `proj-${it.id}`,
+                title: it.title,
+                stack,
+                impact: it.description || '',
+                link: it.metadata?.link || it.period || ''
+              });
+            } else if (it.item_type === 'experience') {
+              const bullets = Array.isArray(it.metadata?.bullets) && it.metadata.bullets.length
+                ? it.metadata.bullets
+                : String(it.description || '').split('\n').filter(Boolean);
+              experience.push({
+                role: it.title,
+                org: it.subtitle || '',
+                period: it.period || '',
+                bullets
+              });
+            } else if (it.item_type === 'education') {
+              education.push({
+                school: it.title,
+                degree: it.subtitle || '',
+                period: it.period || '',
+                detail: it.description || ''
+              });
+            } else if (it.item_type === 'certification') {
+              certifications.push({
+                title: it.title,
+                issuer: it.subtitle || '',
+                year: it.period || ''
+              });
+            } else if (it.item_type === 'achievement') {
+              achievements.push(it.title);
+            }
+          });
+          state.profile.projects = projects;
+          state.profile.experience = experience;
+          state.profile.education = education;
+          state.profile.certifications = certifications;
+          state.profile.achievements = achievements;
+        }
+      } else if (state.authRole === 'mentor') {
+        if (data.user.name) state.mentorProfile.name = data.user.name;
+        if (data.user.email) state.mentorProfile.email = data.user.email;
+        if (data.profile?.headline) state.mentorProfile.title = data.profile.headline;
+        if (data.profile?.university) state.mentorProfile.domain = data.profile.university;
+        if (data.profile?.bio) state.mentorProfile.bio = data.profile.bio;
+        if (data.profile?.links && typeof data.profile.links === 'object') {
+          if (data.profile.links.org) state.mentorProfile.org = data.profile.links.org;
+          if (Array.isArray(data.profile.links.expertise)) state.mentorProfile.expertise = data.profile.links.expertise;
+          if (data.profile.links.availability_slots) state.mentorProfile.availabilitySlots = data.profile.links.availability_slots;
+          if (data.profile.links.meeting_url) state.mentorProfile.meetingUrl = data.profile.links.meeting_url;
+          state.mentorProfile.verificationStatus = data.profile.links.verification_status || 'verified';
+          state.mentorProfile.emailDomainType = data.profile.links.email_domain_type || 'corporate';
+          state.mentorProfile.proofUrl = data.profile.links.proof_url || '';
+          state.mentorProfile.yearsExp = data.profile.links.years_exp || '';
+          state.mentorProfile.verificationNote = data.profile.links.verification_note || '';
+        }
+        if (state.currentView === 'dashboard') state.currentView = 'mentor-dashboard';
+      } else if (state.authRole === 'admin') {
+        if (state.currentView === 'dashboard') state.currentView = 'admin-dashboard';
+        _apiGet('/admin/overview').then((ov) => {
+          if (!ov || !state.adminData) return;
+          if (Array.isArray(ov.users)) {
+            state.adminData.users = ov.users.map((u) => ({
+              id: `db-u-${u.id}`,
+              dbUserId: Number(u.id),
+              name: u.name,
+              role: String(u.role || 'student').charAt(0).toUpperCase() + String(u.role || 'student').slice(1),
+              org: u.email,
+              email: u.email,
+              metric: String(u.created_at || '').slice(0, 10) || 'Member',
+              status: u.status === 'suspended' ? 'Suspended' : 'Active'
+            }));
+          }
+          if (Array.isArray(ov.mentor_applications)) {
+            state.adminData.mentorApplications = ov.mentor_applications.map((m) => ({
+              id: `db-ma-${m.id}`,
+              dbUserId: Number(m.id),
+              name: m.name,
+              email: m.email,
+              company: m.headline || 'Independent Mentor',
+              experience: m.years_exp || 'Verified Claim',
+              proofUrl: m.proof_url || '',
+              emailDomainType: m.email_domain_type || 'corporate',
+              track: m.domain || 'Multi-Domain',
+              status:
+                m.verification_status === 'verified'
+                  ? 'Approved'
+                  : m.verification_status === 'rejected'
+                  ? 'Rejected'
+                  : 'Pending'
+            }));
+          }
+          notify();
+        });
+      }
+
+      if (Array.isArray(data.tracks)) {
+        state.customTracks = data.tracks.map((tr) =>
+          _buildTrackTemplate({
+            id: tr.id,
+            company: tr.company,
+            role: tr.role_title,
+            sector: tr.sector || 'Tech',
+            location: tr.location || 'India / Hybrid',
+            avgComp: tr.avg_comp || 'Competitive',
+            demandTrend: `Personal Target · ${tr.sector || 'Tech'}`,
+            summary: `Target roadmap built for ${tr.role_title} at ${tr.company}.`,
+            skillsList: (tr.requiredSkills || []).map((s) => s.name || s),
+            extraProps: { isCustom: true }
+          })
+        );
+      }
+
+      if (Array.isArray(data.completed_roadmap_tasks)) {
+        state.completedRoadmapTasks = data.completed_roadmap_tasks;
+      }
+      if (Array.isArray(data.assessments)) {
+        state.assessmentResults = {};
+        data.assessments.forEach((a) => {
+          state.assessmentResults[a.assessment_id] = {
+            score: Number(a.score_pct) || 0,
+            passed: Boolean(a.passed),
+            violations: Number(a.violations) || 0,
+            date: String(a.taken_at || '').slice(0, 10) || new Date().toISOString().slice(0, 10)
+          };
+        });
+      }
+      if (Array.isArray(data.opportunities)) {
+        state.postedOpportunities = data.opportunities.map(_mapDbOpportunity);
+      }
+      if (Array.isArray(data.opportunity_actions)) {
+        state.savedOpportunities = data.opportunity_actions.filter((a) => a.saved).map((a) => a.opportunity_id);
+        state.appliedOpportunities = data.opportunity_actions.filter((a) => a.applied).map((a) => a.opportunity_id);
+      }
+      if (Array.isArray(data.sprint_submissions)) {
+        state.sprintSubmissions = {};
+        data.sprint_submissions.forEach((sub) => {
+          state.sprintSubmissions[sub.sprint_id] = {
+            status: sub.status === 'Verified' ? 'Verified' : 'Submitted',
+            summary: sub.summary,
+            link: sub.proof_link || '',
+            score: sub.score,
+            feedback: sub.feedback || '',
+            submittedAt: String(sub.submitted_at || '').slice(0, 10)
+          };
+        });
+      }
+      if (Array.isArray(data.speech_sessions)) {
+        state.speechScores = data.speech_sessions.map((sp) => ({
+          module: sp.module_id,
+          score: Number(sp.score) || 75,
+          wpm: Number(sp.wpm) || 130,
+          fillers: Number(sp.fillers) || 0,
+          transcript: sp.transcript || '',
+          date: String(sp.recorded_at || '').slice(0, 10)
+        }));
+      }
+      if (Array.isArray(data.mentor_queue) && state.mentorData) {
+        state.mentorData.reviewQueue = data.mentor_queue.map((q) => ({
+          id: `db-sub-${q.id}`,
+          dbId: q.id,
+          sprintId: q.sprint_id,
+          sector: q.sector || 'Tech',
+          student: q.student_name || 'Student',
+          studentEmail: q.student_email || '',
+          type: `48h Mini Project (${q.sector || 'Tech'})`,
+          title: q.title,
+          snippet: q.summary,
+          proofLink: q.proof_link || '',
+          submittedAt: String(q.submitted_at || '').slice(0, 10),
+          status: q.status === 'Verified' ? 'Reviewed' : q.status === 'Needs Revision' ? 'Needs Revision' : 'Pending',
+          score: q.score,
+          feedback: q.feedback || ''
+        }));
+      }
+      if (Array.isArray(data.mentor_sessions) && state.mentorData && state.authRole === 'mentor') {
+        state.mentorData.sessions = data.mentor_sessions.map((s) => ({
+          id: s.id,
+          student: s.student_name,
+          sector: s.sector || 'Tech',
+          topic: s.topic,
+          time: s.scheduled_slot,
+          duration: '45 min',
+          mode: s.mode || 'Video + Coaching',
+          notes: s.mentor_notes || '',
+          status: s.status === 'Completed' ? 'Completed' : s.status === 'Pending' ? 'Pending' : 'Confirmed'
+        }));
+      }
+      if (Array.isArray(data.mentor_mentees) && state.mentorData && state.authRole === 'mentor') {
+        state.mentorData.mentees = data.mentor_mentees.map((m) => ({
+          id: m.id,
+          name: m.student_name,
+          email: m.student_email || '',
+          college: m.college || 'Student Builder',
+          sector: m.sector || 'Tech',
+          target: m.target_role || 'Career Readiness',
+          readiness: Number(m.readiness_pct) || 50,
+          streakDays: 1,
+          gap: m.priority_gap || 'Core Mini Project',
+          status: m.status || 'On Track',
+          lastActive: 'Synced'
+        }));
+      }
+      if (Array.isArray(data.registered_students) && state.mentorData) {
+        state.mentorData.registeredStudents = data.registered_students.map((rs) => ({
+          id: Number(rs.id),
+          name: rs.name || 'Student',
+          email: rs.email || '',
+          college: rs.university || 'AMPRIORA Student',
+          headline: rs.headline || '',
+          targetCompanyId: rs.target_company_id || '',
+          xp: Number(rs.xp) || 0,
+          streakDays: Number(rs.streak_days) || 0
+        }));
+      }
+      if (Array.isArray(data.custom_sprints) && data.custom_sprints.length) {
+        const dbIds = new Set(data.custom_sprints.map((cs) => cs.id));
+        const localOnly = (state.customProofSprints || []).filter((ls) => !dbIds.has(ls.id));
+        state.customProofSprints = [...data.custom_sprints, ...localOnly];
+      }
+      if (Array.isArray(data.mentors_directory)) {
+        state.mentorsDirectory = data.mentors_directory;
+      }
+      if (Array.isArray(data.student_sessions)) {
+        state.studentSessions = data.student_sessions.map((s) => ({
+          id: s.id,
+          mentorName: s.mentor_name || 'Verified Mentor',
+          topic: s.topic,
+          time: s.scheduled_slot,
+          sector: s.sector || 'Tech',
+          mode: s.mode || 'Video + Coaching',
+          notes: s.mentor_notes || '',
+          status: s.status || 'Pending'
+        }));
+      }
+      if (Array.isArray(data.mentor_assignments) && state.mentorData) {
+        state.mentorData.assignments = data.mentor_assignments.map((a) => ({
+          id: a.id,
+          student: a.student_name,
+          type: a.assignment_type,
+          sector: a.sector || 'Tech',
+          title: a.title,
+          dueDate: a.due_date || '48 hours',
+          notes: a.notes || '',
+          status: a.status || 'Assigned'
+        }));
+      }
+      if (Array.isArray(data.community_posts) && data.community_posts.length) {
+        state.posts = data.community_posts.map((pt) => ({
+          id: pt.id,
+          author: pt.author_name || 'AMPRIORA Member',
+          role: 'Community Member',
+          time: String(pt.created_at || '').slice(0, 10) || 'Recent',
+          tag: pt.tag || 'General',
+          content: pt.content || '',
+          likes: Number(pt.likes_count) || 0,
+          liked: false,
+          comments: Array.isArray(pt.comments) ? pt.comments : []
+        }));
+      }
+      if (Array.isArray(data.direct_messages) && data.direct_messages.length) {
+        data.direct_messages.forEach((dm) => {
+          const rec = (dm.recipient_name || '').trim();
+          if (!rec) return;
+          let th = (state.chats || []).find((c) => c.name.toLowerCase() === rec.toLowerCase());
+          if (!th) {
+            th = {
+              id: `dm-${rec.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+              name: rec,
+              subtitle: dm.recipient_role || 'AMPRIORA Peer / Mentor',
+              avatarColor: '#4F46E5',
+              unread: 0,
+              messages: []
+            };
+            state.chats.unshift(th);
+          }
+          const txt = dm.message_text || '';
+          if (txt && !th.messages.some((m) => m.from === 'me' && m.text === txt)) {
+            th.messages.push({
+              from: 'me',
+              text: txt,
+              time: String(dm.created_at || '').slice(11, 16) || 'Synced'
+            });
+          }
+        });
+      }
+      if (Array.isArray(data.announcements) && data.announcements.length && state.adminData) {
+        state.adminData.announcements = data.announcements.map((a) => ({
+          id: `db-ann-${a.id}`,
+          title: a.title,
+          audience: a.audience || 'All Users',
+          date: String(a.created_at || '').slice(0, 10) || '2026',
+          body: a.message
+        }));
+      }
+      notify();
+      return true;
+    });
+  }
+
+  function _syncSessionLogin(email, role, password = 'ampriora2026') {
+    if (role === 'admin') return; // Public UI never authenticates Admin
+    _apiPost('/auth/login', { email, password, role }).then((data) => {
+      if (data && data.token) {
+        try {
+          localStorage.setItem(TOKEN_KEY, data.token);
+        } catch (_) {}
+        hydrateFromBackend();
+      }
+    });
+  }
+
+  const LOCAL_ACCOUNTS_KEY = 'ampriora_local_accounts_v1';
+
+  function _hashLocalPass(email, pass) {
+    const raw = `amp_salt_2026::${String(email || '').trim().toLowerCase()}::${String(pass || '')}`;
+    let h = 5381;
+    for (let i = 0; i < raw.length; i += 1) {
+      h = ((h << 5) + h) ^ raw.charCodeAt(i);
+    }
+    return 'h_' + (h >>> 0).toString(16);
+  }
+
+  function _loadLocalAccounts() {
+    try {
+      const raw = localStorage.getItem(LOCAL_ACCOUNTS_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function _captureUserWorkspace() {
+    return {
+      profile: clone(state.profile),
+      mentorProfile: clone(state.mentorProfile),
+      adminProfile: clone(state.adminProfile),
+      customTracks: clone(state.customTracks || []),
+      completedRoadmapTasks: clone(state.completedRoadmapTasks || []),
+      assessmentResults: clone(state.assessmentResults || {}),
+      savedOpportunities: clone(state.savedOpportunities || []),
+      appliedOpportunities: clone(state.appliedOpportunities || []),
+      requestedTeammates: clone(state.requestedTeammates || []),
+      sprintSubmissions: clone(state.sprintSubmissions || {}),
+      activeSprintTimers: clone(state.activeSprintTimers || {}),
+      sprintStepProgress: clone(state.sprintStepProgress || {}),
+      customProofSprints: clone(state.customProofSprints || []),
+      speechScores: clone(state.speechScores || []),
+      interviewStats: clone(state.interviewStats || {}),
+      resumeConfig: clone(state.resumeConfig || {}),
+      resumeVersions: clone(state.resumeVersions || []),
+      activityLog: clone(state.activityLog || [])
+    };
+  }
+
+  function _applyUserWorkspace(ws) {
+    if (!ws || typeof ws !== 'object') return;
+    if (ws.profile) state.profile = { ...state.profile, ...clone(ws.profile) };
+    if (ws.mentorProfile) state.mentorProfile = { ...state.mentorProfile, ...clone(ws.mentorProfile) };
+    if (ws.adminProfile) state.adminProfile = { ...state.adminProfile, ...clone(ws.adminProfile) };
+    if (Array.isArray(ws.customTracks)) state.customTracks = clone(ws.customTracks);
+    if (Array.isArray(ws.completedRoadmapTasks)) state.completedRoadmapTasks = clone(ws.completedRoadmapTasks);
+    if (ws.assessmentResults && typeof ws.assessmentResults === 'object') state.assessmentResults = clone(ws.assessmentResults);
+    if (Array.isArray(ws.savedOpportunities)) state.savedOpportunities = clone(ws.savedOpportunities);
+    if (Array.isArray(ws.appliedOpportunities)) state.appliedOpportunities = clone(ws.appliedOpportunities);
+    if (Array.isArray(ws.requestedTeammates)) state.requestedTeammates = clone(ws.requestedTeammates);
+    if (ws.sprintSubmissions && typeof ws.sprintSubmissions === 'object') state.sprintSubmissions = clone(ws.sprintSubmissions);
+    if (ws.activeSprintTimers && typeof ws.activeSprintTimers === 'object') state.activeSprintTimers = clone(ws.activeSprintTimers);
+    if (ws.sprintStepProgress && typeof ws.sprintStepProgress === 'object') state.sprintStepProgress = clone(ws.sprintStepProgress);
+    if (Array.isArray(ws.customProofSprints)) state.customProofSprints = clone(ws.customProofSprints);
+    if (Array.isArray(ws.speechScores)) state.speechScores = clone(ws.speechScores);
+    if (ws.interviewStats && typeof ws.interviewStats === 'object') state.interviewStats = clone(ws.interviewStats);
+    if (ws.resumeConfig && typeof ws.resumeConfig === 'object') state.resumeConfig = clone(ws.resumeConfig);
+    if (Array.isArray(ws.resumeVersions)) state.resumeVersions = clone(ws.resumeVersions);
+    if (Array.isArray(ws.activityLog)) state.activityLog = clone(ws.activityLog);
+  }
+
+  function _resetUserWorkspace({ cleanPersonal = false } = {}) {
+    const fresh = createInitialState();
+    state.profile = fresh.profile;
+    state.mentorProfile = fresh.mentorProfile;
+    state.adminProfile = fresh.adminProfile;
+    state.customTracks = [];
+    state.completedRoadmapTasks = cleanPersonal ? [] : fresh.completedRoadmapTasks;
+    state.assessmentResults = cleanPersonal ? {} : fresh.assessmentResults;
+    state.savedOpportunities = [];
+    state.appliedOpportunities = [];
+    state.requestedTeammates = [];
+    state.sprintSubmissions = {};
+    state.activeSprintTimers = {};
+    state.sprintStepProgress = {};
+    state.customProofSprints = [];
+    state.speechScores = cleanPersonal ? [] : fresh.speechScores;
+    state.interviewStats = {};
+    state.resumeConfig = fresh.resumeConfig;
+    state.resumeVersions = [];
+    state.activityLog = cleanPersonal ? [] : fresh.activityLog;
+    if (cleanPersonal) {
+      state.profile.name = '';
+      state.profile.handle = 'student';
+      state.profile.headline = '';
+      state.profile.university = '';
+      state.profile.location = '';
+      state.profile.gpa = '';
+      state.profile.email = '';
+      state.profile.github = '';
+      state.profile.linkedin = '';
+      state.profile.portfolioUrl = '';
+      state.profile.avatarUrl = '';
+      state.profile.availability = '';
+      state.profile.bio = '';
+      state.profile.targetCompanyId = '';
+      state.profile.xp = 150;
+      state.profile.streakDays = 1;
+      state.profile.skills = [];
+      state.profile.education = [];
+      state.profile.projects = [];
+      state.profile.experience = [];
+      state.profile.certifications = [];
+      state.profile.achievements = [];
+    }
+  }
+
+  function _persistActiveUserWorkspace() {
+    if (!state || !state.isAuthenticated || (state.authRole !== 'student' && state.authRole !== 'mentor')) return;
+    const rawEmail = state.authRole === 'mentor' ? state.mentorProfile?.email : state.profile?.email;
+    const cleanEmail = String(rawEmail || '').trim().toLowerCase();
+    if (!cleanEmail) return;
+    const key = `${state.authRole}:${cleanEmail}`;
+    const map = _loadLocalAccounts();
+    if (!map[key]) return;
+    map[key].name = (state.authRole === 'mentor' ? state.mentorProfile?.name : state.profile?.name) || map[key].name;
+    map[key].workspaceSnapshot = _captureUserWorkspace();
+    map[key].updatedAt = new Date().toISOString();
+    try {
+      localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function _saveLocalAccount({ email, password, role = 'student', name = '', profileSnapshot = null, mentorProfileSnapshot = null, workspaceSnapshot = null }) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanRole = role === 'mentor' ? 'mentor' : 'student';
+    if (!cleanEmail || !password) return;
+    const key = `${cleanRole}:${cleanEmail}`;
+    const map = _loadLocalAccounts();
+    map[key] = {
+      email: cleanEmail,
+      role: cleanRole,
+      name: String(name || '').trim(),
+      passHash: _hashLocalPass(cleanEmail, password),
+      profileSnapshot: profileSnapshot ? clone(profileSnapshot) : (map[key]?.profileSnapshot || null),
+      mentorProfileSnapshot: mentorProfileSnapshot ? clone(mentorProfileSnapshot) : (map[key]?.mentorProfileSnapshot || null),
+      workspaceSnapshot: workspaceSnapshot ? clone(workspaceSnapshot) : (map[key]?.workspaceSnapshot || null),
+      updatedAt: new Date().toISOString()
+    };
+    try {
+      localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function verifyLocalAccount(email, password, role = 'student') {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanRole = role === 'mentor' ? 'mentor' : 'student';
+    if (!cleanEmail || !password) return { ok: false, reason: 'missing' };
+    const map = _loadLocalAccounts();
+    const acc = map[`${cleanRole}:${cleanEmail}`];
+    if (!acc) return { ok: false, reason: 'not_found' };
+    if (_hashLocalPass(cleanEmail, password) !== acc.passHash) {
+      return { ok: false, reason: 'bad_password', account: acc };
+    }
+    return { ok: true, account: acc };
+  }
+
+  async function registerWithBackend(payload) {
+    if (!API_BASE || typeof fetch !== 'function' || payload?.role === 'admin') {
+      return { ok: null };
+    }
+    try {
+      const res = await fetch(`${API_BASE}/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data && data.token) {
+        try {
+          localStorage.setItem(TOKEN_KEY, data.token);
+        } catch (_) {}
+        return { ok: true, user: data.user || null, token: data.token };
+      }
+      const errDetail = Array.isArray(data?.detail)
+        ? data.detail.map((d) => d?.msg || '').filter(Boolean).join('; ')
+        : data?.detail;
+      return {
+        ok: false,
+        status: res.status,
+        detail: errDetail || 'Could not create account.'
+      };
+    } catch (_) {
+      return { ok: null };
+    }
+  }
+
+  async function authenticateWithBackend(email, password, role = 'student') {
+    if (!API_BASE || typeof fetch !== 'function' || role === 'admin') {
+      return { ok: null };
+    }
+    try {
+      const res = await fetch(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, role })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data && data.token) {
+        try {
+          localStorage.setItem(TOKEN_KEY, data.token);
+        } catch (_) {}
+        return { ok: true, user: data.user || null, token: data.token };
+      }
+      return {
+        ok: false,
+        status: res.status,
+        detail: data?.detail || 'Invalid email or password.'
+      };
+    } catch (_) {
+      return { ok: null };
+    }
+  }
+
+  let _googleCfgCache = null;
+  async function fetchGoogleAuthConfig(force = false) {
+    if (!API_BASE || typeof fetch !== 'function') return { enabled: false, client_id: '', reachable: false };
+    if (_googleCfgCache && !force) return _googleCfgCache;
+    try {
+      const res = await fetch(`${API_BASE}/auth/google-config`);
+      if (!res.ok) return { enabled: false, client_id: '', reachable: true };
+      const data = await res.json().catch(() => ({}));
+      const cfg = {
+        enabled: Boolean(data?.enabled && data?.client_id),
+        client_id: String(data?.client_id || ''),
+        reachable: true
+      };
+      if (cfg.enabled) _googleCfgCache = cfg;
+      return cfg;
+    } catch (_) {
+      return { enabled: false, client_id: '', reachable: false };
+    }
+  }
+
+  async function authenticateWithGoogle(credential, role = 'student') {
+    if (!API_BASE || typeof fetch !== 'function' || role === 'admin') {
+      return { ok: null };
+    }
+    try {
+      const res = await fetch(`${API_BASE}/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential, role })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data && data.token) {
+        try {
+          localStorage.setItem(TOKEN_KEY, data.token);
+        } catch (_) {}
+        return {
+          ok: true,
+          user: data.user || null,
+          token: data.token,
+          isNewUser: Boolean(data.is_new_user)
+        };
+      }
+      return {
+        ok: false,
+        status: res.status,
+        detail: data?.detail || 'Google sign-in failed.'
+      };
+    } catch (_) {
+      return { ok: null };
+    }
+  }
+
+  function clone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function createInitialState() {
+    const data = window.AMPRIORA_DATA;
+    return {
+      isAuthenticated: false,
+      authRole: 'student', // 'student' | 'mentor' | 'admin'
+      publicPage: 'landing', // 'landing' | 'login' | 'signup'
+      currentView: 'dashboard',
+      theme: 'light',
+      profile: clone(data.defaultProfile),
+      mentorProfile: clone(data.mentorProfile),
+      adminProfile: clone(data.adminProfile),
+      mentorData: clone(data.mentorSuite),
+      adminData: clone(data.adminSuite),
+      completedRoadmapTasks: ['g-1'],
+      assessmentResults: {
+        dsa: { score: 75, passed: false, date: '2026-11-28' }
+      },
+      requestedTeammates: [],
+      postedOpportunities: [],
+      savedOpportunities: [],
+      appliedOpportunities: [],
+      posts: clone(data.communityPosts),
+      chats: clone(data.chatThreads),
+      activeChatId: 'chat-meera',
+      resumeConfig: {
+        template: 'swiss',
+        font: 'jakarta',
+        accent: '#0d9488',
+        targetJD: 'Looking for Software Engineer (L3) skilled in Python, Java, Distributed Systems, Data Structures & Algorithms, Redis caching, and scalable REST/gRPC APIs.'
+      },
+      portfolioTheme: 'editorial',
+      activityLog: [
+        { text: 'Earned AMPRIORA JavaScript & React Verified Badge', time: '2d ago', type: 'badge' },
+        { text: 'Completed Graph & DP Curated Sprint (Phase 01)', time: '1d ago', type: 'roadmap' }
+      ],
+      speechScores: [
+        {
+          module: 'pitch',
+          score: 78,
+          wpm: 138,
+          fillers: 2,
+          date: '2026-12-01',
+          transcript: 'Hi, I am Aarav, a Computer Science junior building fault-tolerant backend systems. Recently I built PulseMesh handling 5,000 concurrent heartbeats and cut API latency by 34% at FinPulse Labs.'
+        }
+      ],
+      interviewStats: {},
+      sprintSubmissions: {},
+      activeSprintTimers: {},
+      sprintStepProgress: {},
+      customProofSprints: [],
+      customTracks: [],
+      resumeVersions: []
+    };
+  }
+
+  let state = load();
+  const listeners = new Set();
+  const resumeUndoStack = [];
+  hydrateFromBackend();
+
+  function load() {
+    let base = createInitialState();
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        base = {
+          ...base,
+          ...parsed,
+          profile: { ...base.profile, ...(parsed.profile || {}) },
+          mentorProfile: { ...base.mentorProfile, ...(parsed.mentorProfile || {}) },
+          adminProfile: { ...base.adminProfile, ...(parsed.adminProfile || {}) },
+          mentorData: { ...base.mentorData, ...(parsed.mentorData || {}) },
+          adminData: { ...base.adminData, ...(parsed.adminData || {}) },
+          sprintSubmissions: { ...base.sprintSubmissions, ...(parsed.sprintSubmissions || {}) },
+          activeSprintTimers: { ...base.activeSprintTimers, ...(parsed.activeSprintTimers || {}) },
+          sprintStepProgress: { ...base.sprintStepProgress, ...(parsed.sprintStepProgress || {}) },
+          customProofSprints: Array.isArray(parsed.customProofSprints) ? parsed.customProofSprints : base.customProofSprints,
+          customTracks: Array.isArray(parsed.customTracks) ? parsed.customTracks : base.customTracks,
+          resumeVersions: Array.isArray(parsed.resumeVersions) ? parsed.resumeVersions : base.resumeVersions
+        };
+      }
+    } catch (e) {
+      console.warn('AMPRIORA state reset due to storage error:', e);
+    }
+    const boot = window.AMPRIORA_BOOT;
+    if (boot) {
+      if (boot.publicPage) {
+        base.isAuthenticated = false;
+        base.publicPage = boot.publicPage;
+      } else if (boot.view) {
+        base.isAuthenticated = true;
+        base.currentView = boot.view;
+      }
+    }
+    return base;
+  }
+
+  function save() {
+    _persistActiveUserWorkspace();
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {
+      console.warn('Could not persist AMPRIORA state:', e);
+    }
+  }
+
+  function notify() {
+    save();
+    listeners.forEach((fn) => fn(state));
+  }
+
+  function subscribe(fn) {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  }
+
+  function get() {
+    return state;
+  }
+
+  function setView(view) {
+    state.currentView = view;
+    notify();
+    if (['dashboard', 'dream-track', 'opportunities', 'mentor-dashboard'].includes(view)) {
+      refreshOpportunities();
+    }
+  }
+
+  function setPublicPage(page) {
+    state.publicPage = page;
+    state.isAuthenticated = false;
+    notify();
+  }
+
+  function toggleTheme() {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', state.theme);
+    notify();
+  }
+
+  function defaultViewForRole(role) {
+    if (role === 'mentor') return 'mentor-dashboard';
+    if (role === 'admin') return 'admin-dashboard';
+    return 'dashboard';
+  }
+
+  function signInDemo(role = 'student') {
+    state.authRole = role || 'student';
+    state.isAuthenticated = true;
+    state.currentView = defaultViewForRole(state.authRole);
+    const demoEmail =
+      state.authRole === 'mentor'
+        ? state.mentorProfile.email
+        : state.authRole === 'admin'
+        ? state.adminProfile.email
+        : state.profile.email;
+    _syncSessionLogin(demoEmail, state.authRole);
+    notify();
+  }
+
+  function signInWithEmail(email, role = 'student', password = 'ampriora2026', skipBackendSync = false, resolvedName = '') {
+    _persistActiveUserWorkspace();
+    const nextRole = role || 'student';
+    const clean = (email || '').trim();
+    const prevEmail = (state.authRole === 'mentor' ? state.mentorProfile?.email : state.profile?.email || '').trim().toLowerCase();
+    if (skipBackendSync || !clean || clean.toLowerCase() !== prevEmail || state.authRole !== nextRole) {
+      _resetUserWorkspace({ cleanPersonal: Boolean(skipBackendSync) });
+    }
+    state.authRole = nextRole;
+    const cleanName = (resolvedName || '').trim();
+    if (cleanName) {
+      if (state.authRole === 'mentor') state.mentorProfile.name = cleanName;
+      else if (state.authRole === 'student') state.profile.name = cleanName;
+    }
+    if (clean) {
+      if (state.authRole === 'mentor') state.mentorProfile.email = clean;
+      else if (state.authRole === 'admin') state.adminProfile.email = clean;
+      else state.profile.email = clean;
+
+      if (state.authRole !== 'admin') {
+        const localRes = verifyLocalAccount(clean, password, state.authRole);
+        const map = _loadLocalAccounts();
+        const savedAcc = localRes.account || map[`${state.authRole}:${clean.toLowerCase()}`];
+        if (savedAcc) {
+          if (!skipBackendSync) {
+            if (savedAcc.workspaceSnapshot) {
+              _applyUserWorkspace(savedAcc.workspaceSnapshot);
+            }
+            if (state.authRole === 'mentor' && savedAcc.mentorProfileSnapshot) {
+              state.mentorProfile = { ...state.mentorProfile, ...clone(savedAcc.mentorProfileSnapshot), email: clean };
+            } else if (state.authRole === 'student' && savedAcc.profileSnapshot) {
+              state.profile = { ...state.profile, ...clone(savedAcc.profileSnapshot), email: clean };
+            }
+          }
+          if (savedAcc.name) {
+            if (state.authRole === 'mentor') state.mentorProfile.name = state.mentorProfile.name || savedAcc.name;
+            else state.profile.name = state.profile.name || savedAcc.name;
+          }
+        }
+      }
+    }
+    state.isAuthenticated = true;
+    state.currentView = defaultViewForRole(state.authRole);
+    const activeEmail =
+      state.authRole === 'mentor'
+        ? state.mentorProfile.email
+        : state.authRole === 'admin'
+        ? state.adminProfile.email
+        : state.profile.email;
+    if (!skipBackendSync) {
+      _syncSessionLogin(activeEmail, state.authRole, password || 'ampriora2026');
+    } else {
+      hydrateFromBackend();
+    }
+    notify();
+  }
+
+  function signOut() {
+    _persistActiveUserWorkspace();
+    _apiPost('/auth/logout', {});
+    _resetUserWorkspace({ cleanPersonal: false });
+    state.isAuthenticated = false;
+    state.publicPage = 'landing';
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch (_) {}
+    notify();
+  }
+
+  function resetDemo() {
+    state = createInitialState();
+    state.isAuthenticated = true;
+    document.documentElement.setAttribute('data-theme', state.theme);
+    notify();
+  }
+
+  function _inferTrackSector(job) {
+    const explicit = (job?.sector || '').trim();
+    if (explicit && explicit !== 'Auto') return explicit;
+    const blob = `${job?.title || ''} ${job?.org || ''} ${Array.isArray(job?.reqSkills) ? job.reqSkills.join(' ') : (job?.reqSkills || '')}`.toLowerCase();
+    if (/(bank|kyc|credit|audit|finance|tally|nism|hdfc|icici|sbi|axis|kotak)/i.test(blob)) return 'Banking';
+    if (/(sport|coach|athletic|cricket|football|badminton|fitness|academy)/i.test(blob)) return 'Sports';
+    if (/(dance|choreo|stage|kathak|bharatanatyam|performing arts|conservatory)/i.test(blob)) return 'Dance & Arts';
+    return 'Tech';
+  }
+
+  function _buildTrackTemplate({ id, company, role, sector, location, avgComp, demandTrend, summary, skillsList, extraProps = {} }) {
+    const sec = (sector || 'Tech').trim();
+    const sectorDefaults = {
+      Tech: ['Data Structures & Algorithms', 'System Design', 'Python', 'SQL & Data Analytics', 'Communication & STAR'],
+      Banking: ['Banking & Financial Literacy', 'Financial Risk & Accounting', 'KYC & Compliance Operations', 'Quantitative Aptitude & Excel', 'Communication & STAR'],
+      Sports: ['Team Sports & Athletics', 'Sports Conditioning & Nutrition', 'Tournament Operations', 'Communication & STAR'],
+      'Dance & Arts': ['Dance & Stage Choreography', 'Rhythm & Musical Phrasing', 'Stage Blocking & Production', 'Communication & STAR'],
+      Other: ['Domain Fundamentals', 'Project Execution', 'Analytical Problem Solving', 'Communication & STAR']
+    };
+    const baseSkills = (skillsList && skillsList.length) ? skillsList : (sectorDefaults[sec] || sectorDefaults.Tech);
+    const evenWeight = Math.max(15, Math.round(100 / baseSkills.length));
+    const requiredSkills = baseSkills.map((name, idx) => ({
+      name,
+      target: idx === 0 ? 88 : 80,
+      weight: idx === baseSkills.length - 1 ? Math.max(10, 100 - evenWeight * (baseSkills.length - 1)) : evenWeight
+    }));
+
+    const accentBySector = {
+      Tech: '#2563EB',
+      Banking: '#0F766E',
+      Sports: '#EA580C',
+      'Dance & Arts': '#DB2777',
+      Other: '#6366F1'
+    };
+    const logoText = company
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0])
+      .join('')
+      .toUpperCase() || 'TR';
+
+    return {
+      id,
+      company,
+      sector: sec,
+      logoText,
+      accent: accentBySector[sec] || '#6366F1',
+      role,
+      location: (location || 'Flexible / Pan India').trim(),
+      avgComp: (avgComp || 'Competitive').trim(),
+      demandTrend: demandTrend || `${sec} Track`,
+      summary: summary || `Targeted readiness roadmap for ${role} at ${company} (${sec}).`,
+      requiredSkills,
+      roadmap: [
+        {
+          phase: `Phase 01 · ${company} Core Skills`,
+          tag: 'Weeks 1–3',
+          tasks: requiredSkills.slice(0, 2).map((sk, idx) => ({
+            id: `${id}-t${idx + 1}`,
+            title: `Reach ${sk.target}% proficiency & build proof in ${sk.name}`,
+            category: idx === 0 ? 'Core Skill' : 'Project',
+            skillBoost: sk.name,
+            boostAmt: 18,
+            estHours: '8h',
+            linkView: sec === 'Tech' || sec === 'Banking' || sec === 'Sports' || sec === 'Dance & Arts' ? 'proof-sprints' : 'assessments'
+          }))
+        },
+        {
+          phase: 'Phase 02 · Portfolio & Interview Readiness',
+          tag: 'Weeks 4–5',
+          tasks: [
+            {
+              id: `${id}-t3`,
+              title: `Tailor Resume & Practice ${role} Pitch in Speaking Coach`,
+              category: 'Interview',
+              skillBoost: requiredSkills[requiredSkills.length - 1].name,
+              boostAmt: 15,
+              estHours: '4h',
+              linkView: 'personality'
+            }
+          ]
+        }
+      ],
+      ...extraProps
+    };
+  }
+
+  function getAllTracks() {
+    const liveOppTracks = (state.postedOpportunities || []).map((opp) =>
+      _buildTrackTemplate({
+        id: `live-opp-${opp.id}`,
+        company: opp.org,
+        role: opp.title,
+        sector: opp.sector || _inferTrackSector(opp),
+        location: opp.location,
+        avgComp: opp.stipend,
+        demandTrend: `Live ${opp.type || 'Job'} · ${opp.deadline || 'Open'}`,
+        summary: `Live ${(opp.type || 'Job').toLowerCase()} posted by ${opp.postedBy || opp.org}. Eligibility: ${opp.eligibility || 'Open to eligible students'}.`,
+        skillsList: opp.reqSkills,
+        extraProps: {
+          isLiveOpportunity: true,
+          opportunityId: opp.id,
+          oppType: opp.type || 'Job',
+          postedBy: opp.postedBy || 'Company / Mentor Portal',
+          deadline: opp.deadline || 'Open',
+          applyUrl: opp.applyUrl || ''
+        }
+      })
+    );
+    return [...liveOppTracks, ...(window.AMPRIORA_DATA.companies || []), ...(state.customTracks || [])];
+  }
+
+  function _getDefaultBenchmarkTrack() {
+    return _buildTrackTemplate({
+      id: 'general-readiness',
+      company: 'Open Target',
+      role: 'Pick a Live Opening or Set Personal Goal',
+      sector: 'Tech',
+      location: 'All Sectors',
+      avgComp: 'Live Feed & Personal Goals',
+      demandTrend: 'Multi-Domain Readiness Baseline',
+      summary: 'No company tracks preloaded. Select a live Mentor/Company job posting or set your own Personal Target Goal to generate a custom Skill Matrix & Roadmap.',
+      skillsList: ['Python', 'Data Structures & Algorithms', 'SQL & Data Analytics', 'Communication & STAR'],
+      extraProps: { isPlaceholder: true }
+    });
+  }
+
+  function getDreamCompany() {
+    const all = getAllTracks();
+    if (!all.length) return _getDefaultBenchmarkTrack();
+    if (state.profile.targetCompanyId) {
+      const exact = all.find((c) => c.id === state.profile.targetCompanyId);
+      if (exact) return exact;
+    }
+    if (Array.isArray(state.customTracks) && state.customTracks.length) {
+      return state.customTracks[0];
+    }
+    return _getDefaultBenchmarkTrack();
+  }
+
+  function getSkillLevel(skillName) {
+    const found = state.profile.skills.find(
+      (s) => s.name.toLowerCase() === skillName.toLowerCase()
+    );
+    return found ? found.level : 35;
+  }
+
+  function isSkillVerified(skillName) {
+    const found = state.profile.skills.find(
+      (s) => s.name.toLowerCase() === skillName.toLowerCase()
+    );
+    return Boolean(found && found.verified);
+  }
+
+  function computeReadiness(company = getDreamCompany()) {
+    if (!company || company.isPlaceholder || company.id === 'general-readiness') {
+      return {
+        hasTarget: false,
+        overallPct: null,
+        skillMatchPct: null,
+        roadmapPct: null,
+        doneCount: 0,
+        totalCount: 0,
+        gaps: []
+      };
+    }
+
+    let weightedSum = 0;
+    let totalWeight = 0;
+    const gaps = [];
+
+    company.requiredSkills.forEach((req) => {
+      const current = getSkillLevel(req.name);
+      const verifiedBonus = isSkillVerified(req.name) ? 5 : 0;
+      const effective = Math.min(100, current + verifiedBonus);
+      const ratio = Math.min(1, effective / req.target);
+      weightedSum += ratio * req.weight;
+      totalWeight += req.weight;
+      const delta = Math.max(0, req.target - current);
+      const remainingNeeded = Math.max(0, req.target - effective);
+      gaps.push({
+        name: req.name,
+        current,
+        effective,
+        target: req.target,
+        delta,
+        remainingNeeded,
+        verified: isSkillVerified(req.name),
+        status: remainingNeeded === 0 ? 'Ready' : delta <= 15 ? 'Close' : 'Priority Gap'
+      });
+    });
+
+    const allTasks = company.roadmap.flatMap((p) => p.tasks);
+    const doneTasks = allTasks.filter((t) => state.completedRoadmapTasks.includes(t.id));
+    const roadmapPct = allTasks.length ? Math.round((doneTasks.length / allTasks.length) * 100) : 0;
+    const skillMatchPct = totalWeight ? Math.round((weightedSum / totalWeight) * 100) : 0;
+    const overallPct = Math.min(100, Math.round(skillMatchPct * 0.78 + roadmapPct * 0.22));
+
+    return {
+      hasTarget: true,
+      overallPct,
+      skillMatchPct,
+      roadmapPct,
+      doneCount: doneTasks.length,
+      totalCount: allTasks.length,
+      gaps: gaps.sort((a, b) => b.delta - a.delta)
+    };
+  }
+
+  function computeOpportunityMatch(opp) {
+    if (!opp.reqSkills || !opp.reqSkills.length) return 75;
+    let sum = 0;
+    opp.reqSkills.forEach((sk) => {
+      sum += Math.min(100, getSkillLevel(sk) + (isSkillVerified(sk) ? 8 : 0));
+    });
+    return Math.min(98, Math.max(42, Math.round(sum / opp.reqSkills.length)));
+  }
+
+  function _syncResumeJDForCompany(comp) {
+    if (!comp || !state.resumeConfig) return;
+    const skillNames = (comp.requiredSkills || []).map((s) => s.name).join(', ');
+    state.resumeConfig.targetJD = `Looking for ${comp.role} at ${comp.company} (${comp.sector || 'Tech'}) skilled in ${skillNames}.`;
+  }
+
+  function setTargetCompany(companyId) {
+    state.profile.targetCompanyId = companyId;
+    const comp = getDreamCompany();
+    _syncResumeJDForCompany(comp);
+    state.activityLog.unshift({
+      text: `Switched Dream Company Track to ${comp.company} · ${comp.role}`,
+      time: 'Just now',
+      type: 'roadmap'
+    });
+    _syncProfileToBackend();
+    notify();
+  }
+
+  function addCustomTrack({ company, role, sector, location, avgComp, skillsCsv }) {
+    const cleanCo = (company || '').trim();
+    const cleanRole = (role || '').trim();
+    if (!cleanCo || !cleanRole) return null;
+    const sec = (sector || 'Tech').trim();
+    const parsedSkills = (skillsCsv || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const id = `custom-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const track = _buildTrackTemplate({
+      id,
+      company: cleanCo,
+      role: cleanRole,
+      sector: sec,
+      location,
+      avgComp,
+      demandTrend: `Custom Student Target · ${sec}`,
+      summary: `Custom career roadmap built for ${cleanRole} at ${cleanCo} (${sec}).`,
+      skillsList: parsedSkills,
+      extraProps: { isCustom: true }
+    });
+
+    if (!Array.isArray(state.customTracks)) state.customTracks = [];
+    state.customTracks.unshift(track);
+    state.profile.targetCompanyId = id;
+    _syncResumeJDForCompany(track);
+    state.activityLog.unshift({
+      text: `Created custom target track: ${cleanCo} · ${cleanRole}`,
+      time: 'Just now',
+      type: 'roadmap'
+    });
+    _apiPost('/tracks', {
+      id: track.id,
+      company: track.company,
+      role_title: track.role,
+      sector: track.sector || 'Tech',
+      location: track.location || 'India / Hybrid',
+      avg_comp: track.avgComp || 'Competitive',
+      required_skills: track.requiredSkills || []
+    });
+    _syncProfileToBackend();
+    notify();
+    return track;
+  }
+
+  function removeCustomTrack(trackId) {
+    state.customTracks = (state.customTracks || []).filter((t) => t.id !== trackId);
+    if (state.profile.targetCompanyId === trackId) {
+      state.profile.targetCompanyId = state.customTracks[0]?.id || '';
+      _syncResumeJDForCompany(getDreamCompany());
+    }
+    _apiPost(`/tracks/${encodeURIComponent(trackId)}`, null, 'DELETE');
+    _syncProfileToBackend();
+    notify();
+  }
+
+  function toggleRoadmapTask(taskId) {
+    const company = getDreamCompany();
+    const task = company.roadmap.flatMap((p) => p.tasks).find((t) => t.id === taskId);
+    const idx = state.completedRoadmapTasks.indexOf(taskId);
+    if (idx === -1) {
+      state.completedRoadmapTasks.push(taskId);
+      state.profile.xp += 120;
+      if (task && task.skillBoost) {
+        boostSkill(task.skillBoost, task.boostAmt || 10, false);
+      }
+      state.activityLog.unshift({
+        text: `Completed roadmap milestone: ${task ? task.title : taskId}`,
+        time: 'Just now',
+        type: 'roadmap'
+      });
+    } else {
+      state.completedRoadmapTasks.splice(idx, 1);
+      state.profile.xp = Math.max(0, state.profile.xp - 120);
+    }
+    _apiPost('/roadmap/toggle', { task_id: taskId, completed: idx === -1 });
+    notify();
+  }
+
+  function boostSkill(skillName, amount, shouldNotify = true) {
+    const existing = state.profile.skills.find(
+      (s) => s.name.toLowerCase() === skillName.toLowerCase()
+    );
+    if (existing) {
+      existing.level = Math.min(98, existing.level + amount);
+    } else {
+      state.profile.skills.push({
+        name: skillName,
+        level: Math.min(95, 45 + amount),
+        verified: false,
+        category: 'Technical'
+      });
+    }
+    if (shouldNotify) notify();
+  }
+
+  function addSkill(name, level, category, markVerified = false) {
+    if (!name.trim()) return;
+    const existing = state.profile.skills.find((s) => s.name.toLowerCase() === name.trim().toLowerCase());
+    if (existing) {
+      existing.level = Math.max(existing.level, Number(level) || 65);
+      if (markVerified) existing.verified = true;
+    } else {
+      state.profile.skills.push({
+        name: name.trim(),
+        level: Number(level) || 65,
+        verified: Boolean(markVerified),
+        category: category || 'Technical'
+      });
+    }
+    state.profile.xp += 40;
+    _apiPost('/profile/skills', {
+      name: name.trim(),
+      level: Number(level) || 65,
+      category: category || 'Technical'
+    });
+    notify();
+  }
+
+  function addProject(proj) {
+    state.profile.projects.unshift({
+      id: 'proj-' + Date.now(),
+      title: proj.title,
+      stack: proj.stack.split(',').map((s) => s.trim()).filter(Boolean),
+      impact: proj.impact,
+      link: proj.link || 'github.com/' + state.profile.handle
+    });
+    state.profile.xp += 90;
+    state.activityLog.unshift({
+      text: `Added project "${proj.title}" to Profile & Smart Portfolio`,
+      time: 'Just now',
+      type: 'profile'
+    });
+    _syncProfileToBackend();
+    notify();
+  }
+
+  function updateProfileBasics(patch) {
+    state.profile = { ...state.profile, ...patch };
+    _syncProfileToBackend();
+    notify();
+  }
+
+  function removeSkill(skillName) {
+    state.profile.skills = state.profile.skills.filter(
+      (s) => s.name.toLowerCase() !== String(skillName || '').toLowerCase()
+    );
+    _apiPost(`/profile/skills/${encodeURIComponent(String(skillName || ''))}`, null, 'DELETE');
+    notify();
+  }
+
+  function updateSkillLevel(skillName, newLevel) {
+    const sk = state.profile.skills.find((s) => s.name.toLowerCase() === String(skillName || '').toLowerCase());
+    if (!sk) return;
+    sk.level = Math.min(100, Math.max(10, Number(newLevel) || sk.level));
+    _syncProfileToBackend();
+    notify();
+  }
+
+  function updateProject(projId, patch) {
+    const idx = (state.profile.projects || []).findIndex((pr) => pr.id === projId);
+    if (idx === -1) return;
+    const prev = state.profile.projects[idx];
+    const stackArr = Array.isArray(patch.stack)
+      ? patch.stack
+      : String(patch.stack || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+    state.profile.projects[idx] = {
+      ...prev,
+      title: (patch.title ?? prev.title).trim(),
+      stack: stackArr.length ? stackArr : prev.stack,
+      impact: (patch.impact ?? prev.impact).trim(),
+      link: (patch.link ?? prev.link ?? '').trim()
+    };
+    notify();
+  }
+
+  function removeProject(projId) {
+    state.profile.projects = state.profile.projects.filter((pr) => pr.id !== projId);
+    notify();
+  }
+
+  function addExperience({ role, org, period, bulletsCsv }) {
+    if (!role?.trim() || !org?.trim()) return;
+    if (!Array.isArray(state.profile.experience)) state.profile.experience = [];
+    const bullets = (bulletsCsv || '')
+      .split(/\n|;/)
+      .map((b) => b.trim())
+      .filter(Boolean);
+    state.profile.experience.unshift({
+      role: role.trim(),
+      org: org.trim(),
+      period: (period || '2026').trim(),
+      bullets: bullets.length ? bullets : [`Contributed to ${role.trim()} deliverables at ${org.trim()}.`]
+    });
+    state.profile.xp += 60;
+    notify();
+  }
+
+  function updateExperience(idx, { role, org, period, bulletsCsv }) {
+    if (!Array.isArray(state.profile.experience) || !state.profile.experience[idx]) return;
+    const prev = state.profile.experience[idx];
+    const bullets = (bulletsCsv ?? (prev.bullets || []).join('\n'))
+      .split(/\n|;/)
+      .map((b) => b.trim())
+      .filter(Boolean);
+    state.profile.experience[idx] = {
+      role: (role ?? prev.role).trim(),
+      org: (org ?? prev.org).trim(),
+      period: (period ?? prev.period).trim(),
+      bullets: bullets.length ? bullets : prev.bullets
+    };
+    notify();
+  }
+
+  function removeExperience(idx) {
+    if (!Array.isArray(state.profile.experience)) return;
+    state.profile.experience.splice(idx, 1);
+    notify();
+  }
+
+  function addAchievement(text) {
+    if (!text?.trim()) return;
+    if (!Array.isArray(state.profile.achievements)) state.profile.achievements = [];
+    state.profile.achievements.unshift(text.trim());
+    state.profile.xp += 35;
+    notify();
+  }
+
+  function updateAchievement(idx, text) {
+    if (!Array.isArray(state.profile.achievements) || state.profile.achievements[idx] === undefined) return;
+    if (!text?.trim()) return;
+    state.profile.achievements[idx] = text.trim();
+    notify();
+  }
+
+  function removeAchievement(idx) {
+    if (!Array.isArray(state.profile.achievements)) return;
+    state.profile.achievements.splice(idx, 1);
+    notify();
+  }
+
+  function addEducation({ school, degree, period, detail }) {
+    if (!school?.trim() || !degree?.trim()) return;
+    if (!Array.isArray(state.profile.education)) state.profile.education = [];
+    state.profile.education.unshift({
+      school: school.trim(),
+      degree: degree.trim(),
+      period: (period || '2023 – 2027').trim(),
+      detail: (detail || '').trim()
+    });
+    notify();
+  }
+
+  function updateEducation(idx, { school, degree, period, detail }) {
+    if (!Array.isArray(state.profile.education) || !state.profile.education[idx]) return;
+    const prev = state.profile.education[idx];
+    state.profile.education[idx] = {
+      school: (school ?? prev.school).trim(),
+      degree: (degree ?? prev.degree).trim(),
+      period: (period ?? prev.period).trim(),
+      detail: (detail ?? prev.detail ?? '').trim()
+    };
+    notify();
+  }
+
+  function removeEducation(idx) {
+    if (!Array.isArray(state.profile.education)) return;
+    state.profile.education.splice(idx, 1);
+    notify();
+  }
+
+  function addCertification({ title, issuer, year }) {
+    if (!title?.trim()) return;
+    if (!Array.isArray(state.profile.certifications)) state.profile.certifications = [];
+    state.profile.certifications.unshift({
+      title: title.trim(),
+      issuer: (issuer || 'Issued Credential').trim(),
+      year: (year || String(new Date().getFullYear())).trim()
+    });
+    state.profile.xp += 30;
+    notify();
+  }
+
+  function updateCertification(idx, { title, issuer, year }) {
+    if (!Array.isArray(state.profile.certifications) || !state.profile.certifications[idx]) return;
+    const prev = state.profile.certifications[idx];
+    state.profile.certifications[idx] = {
+      title: (title ?? prev.title).trim(),
+      issuer: (issuer ?? prev.issuer).trim(),
+      year: (year ?? prev.year).trim()
+    };
+    notify();
+  }
+
+  function removeCertification(idx) {
+    if (!Array.isArray(state.profile.certifications)) return;
+    state.profile.certifications.splice(idx, 1);
+    notify();
+  }
+
+  function clearProfileSections() {
+    state.profile.skills = [];
+    state.profile.projects = [];
+    state.profile.experience = [];
+    state.profile.education = [];
+    state.profile.certifications = [];
+    state.profile.achievements = [];
+    state.profile.github = '';
+    state.profile.linkedin = '';
+    state.profile.portfolioUrl = '';
+    state.profile.avatarUrl = '';
+    state.profile.bio = '';
+    state.activityLog.unshift({
+      text: 'Cleared demo profile data to start from a clean slate',
+      time: 'Just now',
+      type: 'profile'
+    });
+    _syncProfileToBackend();
+    notify();
+  }
+
+  function tailorHeadlineToDreamTrack() {
+    const comp = getDreamCompany();
+    const roleClean = comp.role.split('(')[0].trim();
+    const sec = comp.sector || 'Tech';
+    const topSkills = (comp.requiredSkills || []).slice(0, 3).map((s) => s.name).join(' · ');
+    state.profile.headline = `${roleClean} Candidate (${comp.company}) · ${topSkills}`;
+    state.profile.bio = `Focused on ${roleClean} opportunities at ${comp.company} (${sec}). Actively building verified proof across ${topSkills} on AMPRIORA.`;
+    _syncProfileToBackend();
+    notify();
+  }
+
+  const SEMANTIC_JD_CONCEPTS = {
+    'Python': { sector: 'Tech', aliases: ['python', 'fastapi', 'django', 'flask', 'pandas', 'numpy'] },
+    'JavaScript / TypeScript': { sector: 'Tech', aliases: ['javascript', 'typescript', 'node', 'nodejs', 'es6'] },
+    'React / Frontend UI': { sector: 'Tech', aliases: ['react', 'reactjs', 'react.js', 'nextjs', 'frontend', 'html', 'css', 'tailwind'] },
+    'Java / Spring': { sector: 'Tech', aliases: ['java', 'spring', 'springboot', 'spring boot'] },
+    'C++ / Algorithms & DSA': { sector: 'Tech', aliases: ['c++', 'cpp', 'dsa', 'algorithms', 'data structures'] },
+    'SQL & Databases': { sector: 'Tech', aliases: ['sql', 'mysql', 'postgresql', 'postgres', 'mongodb', 'nosql', 'database'] },
+    'APIs & Microservices': { sector: 'Tech', aliases: ['rest', 'api', 'apis', 'graphql', 'grpc', 'microservices', 'backend', 'distributed'] },
+    'System Design & Caching': { sector: 'Tech', aliases: ['system design', 'redis', 'kafka', 'scalability', 'caching', 'architecture'] },
+    'Cloud & DevOps': { sector: 'Tech', aliases: ['aws', 'gcp', 'azure', 'cloud', 'docker', 'kubernetes', 'k8s', 'ci/cd', 'linux'] },
+    'AI / ML & Analytics': { sector: 'Tech', aliases: ['ai', 'ml', 'machine learning', 'nlp', 'llm', 'gemini', 'rag', 'analytics', 'etl'] },
+    'Security & IAM': { sector: 'Tech', aliases: ['security', 'oauth', 'jwt', 'iam', 'rbac', 'encryption', 'owasp'] },
+    'Financial Modeling & Valuation': { sector: 'Banking', aliases: ['financial modeling', 'dcf', 'valuation', 'lbo', 'excel', 'vba'] },
+    'Credit Risk & Underwriting': { sector: 'Banking', aliases: ['credit risk', 'underwriting', 'credit analysis', 'portfolio risk', 'basel'] },
+    'KYC / AML & Compliance': { sector: 'Banking', aliases: ['kyc', 'aml', 'compliance', 'rbi', 'sebi', 'audit', 'due diligence'] },
+    'Accounting & FP&A': { sector: 'Banking', aliases: ['accounting', 'ifrs', 'gaap', 'balance sheet', 'reconciliation', 'fp&a'] },
+    'Quantitative & Treasury': { sector: 'Banking', aliases: ['quantitative', 'treasury', 'derivatives', 'equity research'] },
+    'Strength & Conditioning': { sector: 'Sports', aliases: ['strength', 'conditioning', 's&c', 'periodization', 'agility', 'fitness'] },
+    'Sports Analytics & Biomechanics': { sector: 'Sports', aliases: ['sports analytics', 'biomechanics', 'acwr', 'vo2', 'scouting'] },
+    'Sports Nutrition & Recovery': { sector: 'Sports', aliases: ['nutrition', 'hydration', 'recovery', 'rehab', 'injury prevention'] },
+    'Tournament & Team Ops': { sector: 'Sports', aliases: ['tournament', 'league', 'coaching', 'match-day', 'federation', 'sports'] },
+    'Choreography & Composition': { sector: 'Dance & Arts', aliases: ['choreography', 'composition', 'improvisation', 'repertoire', 'dance'] },
+    'Rhythm, Tala & Musicality': { sector: 'Dance & Arts', aliases: ['rhythm', 'tala', 'layakari', 'musicality', 'syncopation'] },
+    'Classical / Contemporary Technique': { sector: 'Dance & Arts', aliases: ['kathak', 'bharatanatyam', 'ballet', 'contemporary', 'abhinaya'] },
+    'Stagecraft & Production': { sector: 'Dance & Arts', aliases: ['stagecraft', 'stage', 'lighting', 'cue sheet', 'production', 'theatre', 'festival'] }
+  };
+
+  function _escapeRegExp(str) {
+    return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function _conceptInText(aliases, normText) {
+    return aliases.some((al) => {
+      const re = new RegExp(`(^|[^a-z0-9+#])${_escapeRegExp(al.toLowerCase())}([^a-z0-9+#]|$)`);
+      return re.test(normText);
+    });
+  }
+
+  function analyzeResumeJDSemantic(targetJD, sector = 'Auto') {
+    const p = state.profile || {};
+    const jdNorm = String(targetJD || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const profNorm = [
+      p.headline || '',
+      p.bio || '',
+      (p.skills || []).map((s) => s.name).join(' '),
+      (p.experience || []).map((ex) => `${ex.role} ${ex.org} ${(ex.bullets || []).join(' ')}`).join(' '),
+      (p.projects || []).map((pr) => `${pr.title} ${(pr.stack || []).join(' ')} ${pr.impact}`).join(' '),
+      (p.certifications || []).map((c) => (typeof c === 'string' ? c : (c.title || c.name))).join(' '),
+      (p.achievements || []).join(' ')
+    ]
+      .join(' ')
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+
+    const matched = [];
+    const missing = [];
+    const sectorScores = { Tech: 0, Banking: 0, Sports: 0, 'Dance & Arts': 0 };
+
+    Object.entries(SEMANTIC_JD_CONCEPTS).forEach(([concept, meta]) => {
+      if (_conceptInText(meta.aliases, jdNorm)) {
+        if (sectorScores[meta.sector] !== undefined) sectorScores[meta.sector] += 1;
+        if (_conceptInText(meta.aliases, profNorm)) matched.push(concept);
+        else missing.push(concept);
+      }
+    });
+
+    let detectedSector = sector && !/^(auto|general|other)$/i.test(sector) ? sector : 'Tech';
+    if (!sector || /^(auto|general|other)$/i.test(sector)) {
+      const best = Object.entries(sectorScores).sort((a, b) => b[1] - a[1])[0];
+      if (best && best[1] > 0) detectedSector = best[0];
+    }
+
+    const total = matched.length + missing.length;
+    const score = total > 0
+      ? Math.round((matched.length / total) * 100)
+      : Math.min(88, 52 + (p.skills || []).length * 4 + ((p.experience || []).length || (p.projects || []).length ? 12 : 0));
+
+    return {
+      sector_detected: detectedSector,
+      semantic_ats_score: Math.max(0, Math.min(100, score)),
+      matched_keywords: matched,
+      missing_keywords: missing
+    };
+  }
+
+  function _cloneResumeSlice() {
+    const p = state.profile || {};
+    return {
+      headline: p.headline || '',
+      bio: p.bio || '',
+      skills: clone(p.skills || []),
+      experience: clone(p.experience || []),
+      projects: clone(p.projects || []),
+      certifications: clone(p.certifications || []),
+      achievements: clone(p.achievements || []),
+      targetJD: (state.resumeConfig && state.resumeConfig.targetJD) || '',
+      template: (state.resumeConfig && state.resumeConfig.template) || 'swiss',
+      font: (state.resumeConfig && state.resumeConfig.font) || 'jakarta',
+      accent: (state.resumeConfig && state.resumeConfig.accent) || '#0d9488'
+    };
+  }
+
+  function _pushResumeUndo() {
+    resumeUndoStack.push(_cloneResumeSlice());
+    if (resumeUndoStack.length > 6) resumeUndoStack.shift();
+  }
+
+  function canUndoResumeAI() {
+    return resumeUndoStack.length > 0;
+  }
+
+  function undoResumeAI() {
+    const snap = resumeUndoStack.pop();
+    if (!snap) return false;
+    state.profile.headline = snap.headline;
+    state.profile.bio = snap.bio;
+    state.profile.skills = clone(snap.skills);
+    state.profile.experience = clone(snap.experience);
+    state.profile.projects = clone(snap.projects);
+    state.profile.certifications = clone(snap.certifications);
+    state.profile.achievements = clone(snap.achievements || []);
+    _syncProfileToBackend();
+    notify();
+    return true;
+  }
+
+  function sendResumeFeedback(payload = {}) {
+    return _apiPost('/ai/resume-feedback', {
+      action: String(payload.action || 'accepted'),
+      original_text: String(payload.original_text || ''),
+      suggested_text: String(payload.suggested_text || ''),
+      final_text: String(payload.final_text || payload.suggested_text || ''),
+      sector: String(payload.sector || 'Tech'),
+      target_role: String(payload.target_role || ''),
+      target_company: String(payload.target_company || ''),
+      source_type: String(payload.source_type || 'experience'),
+      provider_used: String(payload.provider_used || ''),
+      model_used: String(payload.model_used || '')
+    });
+  }
+
+  function applyResumeAIHeadlineSummary(headline, summary) {
+    _pushResumeUndo();
+    if (headline) state.profile.headline = String(headline).trim();
+    if (summary) state.profile.bio = String(summary).trim();
+    _syncProfileToBackend();
+    notify();
+  }
+
+  function applyResumeAIBullet(sourceType, sourceIndex, bulletIndex, improvedText, skipNotify = false) {
+    const clean = String(improvedText || '').trim();
+    if (!clean) return false;
+    if (!skipNotify) _pushResumeUndo();
+    if (sourceType === 'experience') {
+      const exp = (state.profile.experience || [])[sourceIndex];
+      if (!exp || !Array.isArray(exp.bullets)) return false;
+      exp.bullets[bulletIndex] = clean;
+    } else if (sourceType === 'project') {
+      const pr = (state.profile.projects || [])[sourceIndex];
+      if (!pr) return false;
+      pr.impact = clean;
+    } else if (sourceType === 'achievement') {
+      if (!Array.isArray(state.profile.achievements) || sourceIndex < 0 || sourceIndex >= state.profile.achievements.length) return false;
+      state.profile.achievements[sourceIndex] = clean;
+    } else {
+      return false;
+    }
+    if (!skipNotify) {
+      _syncProfileToBackend();
+      notify();
+    }
+    return true;
+  }
+
+  function applyAllResumeAI(pkg) {
+    if (!pkg) return;
+    _pushResumeUndo();
+    if (pkg.headline) state.profile.headline = String(pkg.headline).trim();
+    if (pkg.summary) state.profile.bio = String(pkg.summary).trim();
+    (pkg.bullet_rewrites || []).forEach((rw) => {
+      applyResumeAIBullet(rw.source_type, Number(rw.source_index), Number(rw.bullet_index || 0), rw.improved, true);
+    });
+    _syncProfileToBackend();
+    notify();
+  }
+
+  function saveResumeVersion(label, sector = 'Auto') {
+    const cleanLabel = String(label || '').trim() || `Version ${(state.resumeVersions || []).length + 1}`;
+    if (!Array.isArray(state.resumeVersions)) state.resumeVersions = [];
+    const entry = {
+      id: `rv-${Date.now()}`,
+      label: cleanLabel,
+      sector,
+      savedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      snapshot: _cloneResumeSlice()
+    };
+    state.resumeVersions.unshift(entry);
+    if (state.resumeVersions.length > 8) state.resumeVersions = state.resumeVersions.slice(0, 8);
+    _syncProfileToBackend();
+    notify();
+    return entry;
+  }
+
+  function loadResumeVersion(id) {
+    const found = (state.resumeVersions || []).find((v) => v.id === id);
+    if (!found || !found.snapshot) return false;
+    _pushResumeUndo();
+    const s = found.snapshot;
+    state.profile.headline = s.headline;
+    state.profile.bio = s.bio;
+    state.profile.skills = clone(s.skills || []);
+    state.profile.experience = clone(s.experience || []);
+    state.profile.projects = clone(s.projects || []);
+    state.profile.certifications = clone(s.certifications || []);
+    state.profile.achievements = clone(s.achievements || []);
+    if (state.resumeConfig) {
+      state.resumeConfig.targetJD = s.targetJD || state.resumeConfig.targetJD;
+      state.resumeConfig.template = s.template || state.resumeConfig.template;
+      state.resumeConfig.font = s.font || state.resumeConfig.font || 'jakarta';
+      state.resumeConfig.accent = s.accent || state.resumeConfig.accent || '#0d9488';
+    }
+    _syncProfileToBackend();
+    notify();
+    return true;
+  }
+
+  function deleteResumeVersion(id) {
+    state.resumeVersions = (state.resumeVersions || []).filter((v) => v.id !== id);
+    _syncProfileToBackend();
+    notify();
+  }
+
+  function getVerifiedProofSummaries() {
+    const proofs = [];
+    const resMap = state.assessmentResults || {};
+    Object.entries(resMap).forEach(([id, r]) => {
+      if (r && r.passed) {
+        const assm = ((window.AMPRIORA_DATA && window.AMPRIORA_DATA.assessments) || []).find((a) => a.id === id);
+        const title = assm ? assm.title : id;
+        proofs.push(`AMPRIORA Proctored ${title}: ${r.score}% (Badge #${r.badgeId || 'VERIFIED'})`);
+      }
+    });
+    const sprints = state.sprintSubmissions || {};
+    Object.entries(sprints).forEach(([sid, sub]) => {
+      if (sub && (sub.status === 'Verified' || sub.status === 'Submitted')) {
+        const sp = getAllProofSprints().find((x) => x.id === sid);
+        const title = sp ? sp.title : sid;
+        proofs.push(`48h Proof Sprint: ${title} (${sub.status})`);
+      }
+    });
+    (state.profile.skills || []).forEach((sk) => {
+      if (sk.verified) proofs.push(`Verified Skill: ${sk.name} (${sk.level}%)`);
+    });
+    return [...new Set(proofs)];
+  }
+
+  function injectVerifiedProofToResume() {
+    const proofs = getVerifiedProofSummaries();
+    if (!proofs.length) return 0;
+    _pushResumeUndo();
+    if (!Array.isArray(state.profile.certifications)) state.profile.certifications = [];
+    const existing = new Set(state.profile.certifications.map((c) => String(c.title || c.name || c).toLowerCase()));
+    let added = 0;
+    proofs.forEach((pr) => {
+      if (!existing.has(pr.toLowerCase())) {
+        state.profile.certifications.push({
+          title: pr,
+          issuer: 'AMPRIORA Verified Proof Pass',
+          year: '2026'
+        });
+        existing.add(pr.toLowerCase());
+        added += 1;
+      }
+    });
+    if (added > 0) {
+      _syncProfileToBackend();
+      notify();
+    } else {
+      resumeUndoStack.pop();
+    }
+    return added;
+  }
+
+  function analyzeResumeReadabilityLocal() {
+    const p = state.profile || {};
+    const bullets = [];
+    (p.experience || []).forEach((ex) => (ex.bullets || []).forEach((b) => String(b).trim() && bullets.push(String(b).trim())));
+    (p.projects || []).forEach((pr) => pr.impact && bullets.push(String(pr.impact).trim()));
+    (p.achievements || []).forEach((ach) => String(ach || '').trim() && bullets.push(String(ach).trim()));
+
+    const fullText = [
+      p.headline || '',
+      p.bio || '',
+      (p.skills || []).map((s) => s.name).join(' '),
+      bullets.join(' ')
+    ]
+      .join(' ')
+      .toLowerCase();
+
+    const totalWords = fullText.trim() ? fullText.trim().split(/\s+/).length : 0;
+    const quantifiedCount = bullets.filter((b) => /\d/.test(b)).length;
+    const quantifiedPct = bullets.length ? Math.round((quantifiedCount / bullets.length) * 100) : 0;
+    const weakOpeners = bullets.filter((b) => /^(worked on|helped with|helped to|helped|responsible for|assisted|did|made)\s+/i.test(b)).length;
+    const cliches = ['hardworking', 'team player', 'go-getter', 'self-starter', 'detail-oriented', 'fast learner', 'synergy', 'results-oriented']
+      .filter((c) => fullText.includes(c));
+
+    const warnings = [];
+    let score = 100;
+    if (totalWords > 580) { warnings.push(`~${totalWords} words may exceed 1 page (aim <= 550 words).`); score -= 12; }
+    if (bullets.length && quantifiedPct < 40) { warnings.push(`Only ${quantifiedPct}% of bullets have metrics.`); score -= 14; }
+    if (weakOpeners) { warnings.push(`${weakOpeners} passive bullet opener(s) detected.`); score -= Math.min(15, weakOpeners * 6); }
+    if (cliches.length) { warnings.push(`Remove clichés: ${cliches.join(', ')}.`); score -= Math.min(15, cliches.length * 6); }
+
+    return {
+      readability_score: Math.max(20, Math.min(100, score)),
+      total_words: totalWords,
+      one_page_fit: totalWords <= 580,
+      quantified_ratio_pct: quantifiedPct,
+      weak_openers_count: weakOpeners,
+      cliches_found: cliches,
+      warnings
+    };
+  }
+
+  async function draftCoverNoteWithAI({ targetJD, targetRole, targetCompany, sector = 'Auto', tone = 'cover_note', provider = 'auto' } = {}) {
+    const proofs = getVerifiedProofSummaries();
+    const res = await _apiPost('/ai/cover-note', {
+      target_jd: String(targetJD || ''),
+      target_role: String(targetRole || ''),
+      target_company: String(targetCompany || ''),
+      sector: String(sector || 'Auto'),
+      tone: String(tone || 'cover_note'),
+      verified_proofs: proofs.slice(0, 6),
+      provider: String(provider || 'auto'),
+      profile: state.profile || {}
+    });
+    if (res && res.message) return res;
+
+    const sem = analyzeResumeJDSemantic(targetJD, sector);
+    const roleLbl = targetRole || `${sem.sector_detected} Candidate`;
+    const compLbl = targetCompany || 'your hiring team';
+    const matchedStr = (sem.matched_keywords || []).slice(0, 4).join(', ') || sem.sector_detected;
+    const proofStr = proofs.length ? ` backed by verified proof (${proofs.slice(0, 2).join('; ')})` : '';
+    const msg = tone === 'recruiter_dm'
+      ? `Hi ${compLbl},\n\nApplying for ${roleLbl} (${sem.semantic_ats_score}% JD alignment across ${matchedStr})${proofStr}. ${state.profile.bio || ''}\n\nHappy to share my live AMPRIORA QR Proof Pass.`
+      : `Dear ${compLbl},\n\nI am writing to apply for the ${roleLbl} role. My hands-on execution matches ${matchedStr}${proofStr}.\n\n${state.profile.bio || ''}\n\nThank you for reviewing my verified profile.`;
+    return {
+      subject: `Application: ${roleLbl} — ${compLbl}`,
+      message: msg.trim(),
+      word_count: msg.trim().split(/\s+/).length,
+      sector_detected: sem.sector_detected,
+      pii_redacted: true,
+      provider_used: 'browser-stage2-fallback',
+      model_used: 'ampriora-outreach-js-v1'
+    };
+  }
+
+  async function buildResumeWithAI({ targetJD, targetRole, targetCompany, sector = 'Auto', provider = 'auto' } = {}) {
+    const res = await _apiPost('/ai/resume-build', {
+      target_jd: String(targetJD || ''),
+      target_role: String(targetRole || ''),
+      target_company: String(targetCompany || ''),
+      sector: String(sector || 'Auto'),
+      provider: String(provider || 'auto'),
+      profile: state.profile || {}
+    });
+    if (res && res.headline) return res;
+
+    const sem = analyzeResumeJDSemantic(targetJD, sector);
+    const read = analyzeResumeReadabilityLocal();
+    const verbsBySec = {
+      Tech: 'Engineered',
+      Banking: 'Analyzed',
+      Sports: 'Coached',
+      'Dance & Arts': 'Choreographed'
+    };
+    const verb = verbsBySec[sem.sector_detected] || 'Delivered';
+    const topSkills = (state.profile.skills || []).slice(0, 4).map((s) => s.name).join(', ') || sem.sector_detected;
+    const roleLbl = targetRole || `${sem.sector_detected} Candidate`;
+    const rewrites = [];
+    (state.profile.experience || []).forEach((ex, ei) => {
+      (ex.bullets || []).forEach((b, bi) => {
+        if (rewrites.length >= 4) return;
+        const cleaned = String(b || '').replace(/^(worked on|helped with|responsible for|did|made)\s+/i, '').trim();
+        const improved = `${verb} ${cleaned.charAt(0).toLowerCase()}${cleaned.slice(1)}`.replace(/\.*$/, '') +
+          (/\d/.test(cleaned) ? '.' : ' — achieving [add metric].');
+        rewrites.push({
+          source_type: 'experience',
+          source_index: ei,
+          bullet_index: bi,
+          original: b,
+          improved,
+          rationale: `Applied ${sem.sector_detected} action verb + XYZ outcome structure.`
+        });
+      });
+    });
+    (state.profile.projects || []).forEach((pr, pi) => {
+      if (rewrites.length >= 5 || !pr.impact) return;
+      const cleaned = String(pr.impact).replace(/^(worked on|helped with|responsible for|did|made)\s+/i, '').trim();
+      const improved = `${verb} ${cleaned.charAt(0).toLowerCase()}${cleaned.slice(1)}`.replace(/\.*$/, '') +
+        (/\d/.test(cleaned) ? '.' : ' — achieving [add metric].');
+      rewrites.push({
+        source_type: 'project',
+        source_index: pi,
+        bullet_index: 0,
+        original: pr.impact,
+        improved,
+        rationale: `Strengthened project impact phrasing without inventing metrics.`
+      });
+    });
+    (state.profile.achievements || []).forEach((ach, ai) => {
+      if (rewrites.length >= 5 || !String(ach || '').trim()) return;
+      const orig = String(ach).trim();
+      const cleaned = orig.replace(/^(worked on|helped with|responsible for|did|made)\s+/i, '').trim();
+      const improved = `${verb} ${cleaned.charAt(0).toLowerCase()}${cleaned.slice(1)}`.replace(/\.*$/, '') +
+        (/\d/.test(cleaned) ? '.' : ' — achieving [add metric].');
+      rewrites.push({
+        source_type: 'achievement',
+        source_index: ai,
+        bullet_index: 0,
+        original: orig,
+        improved,
+        rationale: `Framed achievement with ${sem.sector_detected} impact verb without inventing metrics.`
+      });
+    });
+
+    return {
+      sector_detected: sem.sector_detected,
+      headline: `${roleLbl} · ${topSkills}`.slice(0, 110),
+      summary: `${roleLbl}${targetCompany && targetCompany !== 'Open Target' ? ` targeting ${targetCompany}` : ''} with verified capabilities in ${topSkills}.`,
+      bullet_rewrites: rewrites,
+      matched_keywords: sem.matched_keywords,
+      missing_keywords: sem.missing_keywords,
+      semantic_ats_score: sem.semantic_ats_score,
+      ats_readability: read,
+      ats_warnings: [
+        ...(sem.missing_keywords.length ? [`Add evidence for missing JD concepts: ${sem.missing_keywords.slice(0, 4).join(', ')}`] : []),
+        ...(read.warnings || [])
+      ].slice(0, 4),
+      retrieved_examples_used: ['local-stage2-semantic'],
+      pii_redacted: true,
+      provider_used: 'browser-stage2-fallback',
+      model_used: 'ampriora-semantic-js-v3'
+    };
+  }
+
+  async function generatePositionInterviewQuestions({ position = '', company = '', sector = 'Auto', targetJD = '', count = 5, provider = 'auto' } = {}) {
+    const res = await _apiPost('/ai/interview-questions', {
+      position: String(position || ''),
+      company: String(company || ''),
+      sector: String(sector || 'Auto'),
+      target_jd: String(targetJD || ''),
+      count: Number(count || 5),
+      provider: String(provider || 'auto'),
+      profile: state.profile || {}
+    });
+    if (res && Array.isArray(res.questions) && res.questions.length) return res;
+
+    // Client-side position-matched fallback when server isn't reachable
+    const sem = analyzeResumeJDSemantic(`${position} ${targetJD}`, sector);
+    const resolvedSector = sem.sector_detected || 'Tech';
+    const posClean = String(position || '').trim() || `${resolvedSector} Specialist`;
+    const posLower = posClean.toLowerCase();
+    const bank = (window.AMPRIORA_DATA && window.AMPRIORA_DATA.interviewSuite && window.AMPRIORA_DATA.interviewSuite.techQuestions) || [];
+
+    const matched = bank.filter((q) => {
+      const qPos = String(q.position || '').toLowerCase();
+      return posClean && qPos && (qPos.includes(posLower) || posLower.split(/\s+/).some((w) => w.length >= 4 && qPos.includes(w)));
+    });
+    const sectorBank = matched.length ? matched : bank.filter((q) => q.sector === resolvedSector);
+    const chosen = (sectorBank.length ? sectorBank : bank).slice(0, 4).map((q, idx) => ({
+      ...q,
+      id: `ai-pos-${idx + 1}`,
+      position: posClean
+    }));
+
+    const p = state.profile || {};
+    const topSkill = ((p.skills || [])[0] && p.skills[0].name) || posClean;
+    const topProj = (p.projects || [])[0];
+    const topAch = (p.achievements || [])[0];
+    if (topProj) {
+      chosen.push({
+        id: `ai-pos-${chosen.length + 1}`,
+        sector: resolvedSector,
+        position: posClean,
+        topic: 'Resume Project Deep-Dive',
+        q: `Walk through "${topProj.title}" (${(topProj.stack || []).join(', ') || topSkill}). Which technical bottleneck or trade-off mattered most for a ${posClean} role?`,
+        focus: 'Architecture Trade-Off · Bottleneck Metrics',
+        keywords: ['trade-off', 'bottleneck', 'metric', 'architecture', 'test', 'scale'],
+        tips: ['Explain why you chose your design over alternatives.', 'Share concrete before/after metrics and edge-case validation.']
+      });
+    } else if (topAch) {
+      chosen.push({
+        id: `ai-pos-${chosen.length + 1}`,
+        sector: resolvedSector,
+        position: posClean,
+        topic: 'Achievement Proof Deep-Dive',
+        q: `Explain the methodology and validation checks behind your achievement: "${String(topAch).slice(0, 110)}" in the context of ${posClean}.`,
+        focus: 'Methodology · Validation & Impact',
+        keywords: ['validation', 'metric', 'methodology', 'trade-off', 'result', 'impact'],
+        tips: ['Walk step-by-step through your own contribution.', 'Mention how you verified accuracy or results.']
+      });
+    }
+
+    return {
+      sector_detected: resolvedSector,
+      position: posClean,
+      company: company || 'Target Role',
+      questions: chosen.slice(0, count),
+      pii_redacted: true,
+      provider_used: 'browser-position-fallback',
+      model_used: 'ampriora-position-js-v1'
+    };
+  }
+
+  const RESUME_SKILL_DICTIONARY = [
+    ['python', 'Python', 'Language', 76],
+    ['java', 'Java', 'Language', 74],
+    ['c++', 'C++', 'Language', 72],
+    ['c#', 'C# / .NET', 'Language', 72],
+    ['golang', 'Go & Microservices', 'Backend', 74],
+    ['rust', 'Rust', 'Language', 72],
+    ['react', 'JavaScript & React', 'Frontend', 80],
+    ['next.js', 'JavaScript & React', 'Frontend', 78],
+    ['javascript', 'JavaScript & React', 'Frontend', 78],
+    ['typescript', 'TypeScript', 'Frontend', 78],
+    ['html', 'HTML & CSS UI', 'Frontend', 76],
+    ['tailwind', 'HTML & CSS UI', 'Frontend', 76],
+    ['node', 'Node.js & APIs', 'Backend', 74],
+    ['express', 'Node.js & APIs', 'Backend', 74],
+    ['fastapi', 'FastAPI / Python Backend', 'Backend', 75],
+    ['django', 'Django / Python Backend', 'Backend', 74],
+    ['flask', 'Flask / Python Backend', 'Backend', 74],
+    ['spring', 'Spring Boot / Java', 'Backend', 75],
+    ['system design', 'System Design', 'Architecture', 66],
+    ['dsa', 'Data Structures & Algorithms', 'CS Core', 75],
+    ['algorithm', 'Data Structures & Algorithms', 'CS Core', 75],
+    ['data structures', 'Data Structures & Algorithms', 'CS Core', 75],
+    ['docker', 'Cloud & Distributed Systems', 'Cloud', 68],
+    ['kubernetes', 'Cloud & Distributed Systems', 'Cloud', 70],
+    ['aws', 'Cloud & Distributed Systems', 'Cloud', 68],
+    ['azure', 'Cloud & Distributed Systems', 'Cloud', 68],
+    ['gcp', 'Cloud & Distributed Systems', 'Cloud', 68],
+    ['linux', 'Linux & DevOps', 'Cloud', 72],
+    ['git', 'Git & CI/CD', 'Technical', 74],
+    ['ci/cd', 'Git & CI/CD', 'Technical', 72],
+    ['pytorch', 'Machine Learning & PyTorch', 'AI/ML', 72],
+    ['tensorflow', 'Machine Learning & PyTorch', 'AI/ML', 72],
+    ['machine learning', 'Machine Learning & PyTorch', 'AI/ML', 72],
+    ['deep learning', 'Machine Learning & PyTorch', 'AI/ML', 72],
+    ['sql', 'SQL & Data Analytics', 'Technical', 74],
+    ['mysql', 'SQL & Data Analytics', 'Technical', 74],
+    ['postgresql', 'SQL & Data Analytics', 'Technical', 74],
+    ['mongodb', 'NoSQL & Databases', 'Technical', 72],
+    ['redis', 'Caching & Redis', 'Architecture', 72],
+    ['power bi', 'BI & Data Visualization', 'Technical', 74],
+    ['tableau', 'BI & Data Visualization', 'Technical', 74],
+    ['excel', 'MS Excel & Modeling', 'Banking', 75],
+    ['figma', 'UI/UX Design', 'Frontend', 74],
+    ['security', 'Network Security & IAM', 'Technical', 70],
+    ['cybersecurity', 'Network Security & IAM', 'Technical', 72],
+    ['kyc', 'KYC & Compliance Operations', 'Banking', 72],
+    ['aml', 'KYC & Compliance Operations', 'Banking', 72],
+    ['credit', 'Credit & Risk Analytics', 'Banking', 72],
+    ['banking', 'Banking & Financial Literacy', 'Banking', 74],
+    ['finance', 'Financial Risk & Accounting', 'Banking', 70],
+    ['accounting', 'Financial Risk & Accounting', 'Banking', 72],
+    ['tally', 'Tally & GST Accounting', 'Banking', 74],
+    ['audit', 'Audit & Regulatory Compliance', 'Banking', 72],
+    ['nism', 'Capital Markets & NISM', 'Banking', 74],
+    ['mutual fund', 'Wealth & Mutual Funds', 'Banking', 72],
+    ['sports', 'Team Sports & Athletics', 'Sports', 74],
+    ['athletics', 'Team Sports & Athletics', 'Sports', 74],
+    ['football', 'Team Sports & Athletics', 'Sports', 74],
+    ['cricket', 'Team Sports & Athletics', 'Sports', 74],
+    ['badminton', 'Team Sports & Athletics', 'Sports', 74],
+    ['basketball', 'Team Sports & Athletics', 'Sports', 74],
+    ['coaching', 'Sports Coaching & Strategy', 'Sports', 74],
+    ['choreography', 'Dance & Stage Choreography', 'Dance & Arts', 76],
+    ['bharatanatyam', 'Classical & Contemporary Dance', 'Dance & Arts', 78],
+    ['kathak', 'Classical & Contemporary Dance', 'Dance & Arts', 78],
+    ['dance', 'Dance & Stage Choreography', 'Dance & Arts', 74],
+    ['leadership', 'Leadership & Communication', 'Soft Skills', 76],
+    ['communication', 'Communication & STAR', 'Soft Skills', 78],
+    ['c#', 'C# & .NET', 'Full-Stack & Systems', 74],
+    ['.net', 'C# & .NET', 'Full-Stack & Systems', 74],
+    ['asp.net', 'C# & .NET', 'Full-Stack & Systems', 74],
+    ['php', 'PHP Web Dev', 'Full-Stack & Systems', 72],
+    ['flutter', 'Flutter & Mobile Apps', 'Full-Stack & Systems', 76],
+    ['dart', 'Flutter & Mobile Apps', 'Full-Stack & Systems', 72],
+    ['kotlin', 'Kotlin & Android', 'Full-Stack & Systems', 76],
+    ['swift', 'Swift & iOS', 'Full-Stack & Systems', 76],
+    ['node.js', 'Node.js & Backend', 'Full-Stack & Systems', 76],
+    ['nodejs', 'Node.js & Backend', 'Full-Stack & Systems', 76],
+    ['express', 'Node.js & Backend', 'Full-Stack & Systems', 74],
+    ['django', 'Python & FastAPI', 'Full-Stack & Systems', 76],
+    ['flask', 'Python & FastAPI', 'Full-Stack & Systems', 74],
+    ['spring boot', 'Java & OOP', 'Full-Stack & Systems', 78],
+    ['rest api', 'REST APIs & Microservices', 'Full-Stack & Systems', 76],
+    ['restful', 'REST APIs & Microservices', 'Full-Stack & Systems', 74],
+    ['oop', 'OOP & Core CS', 'Core CS', 76],
+    ['dbms', 'DBMS & SQL', 'Data & AI', 76],
+    ['sdlc', 'Software Engineering & Agile', 'Core CS', 72],
+    ['agile', 'Software Engineering & Agile', 'Core CS', 72],
+    ['selenium', 'QA & Test Automation', 'Full-Stack & Systems', 74],
+    ['pandas', 'Data Science (Pandas/NumPy)', 'Data & AI', 76],
+    ['numpy', 'Data Science (Pandas/NumPy)', 'Data & AI', 76],
+    ['scikit-learn', 'Machine Learning', 'Data & AI', 78],
+    ['advance excel', 'MS Excel & Modeling', 'Banking', 74],
+    ['advanced excel', 'MS Excel & Modeling', 'Banking', 76],
+    ['ms word', 'MS Office & Documentation', 'Soft Skills', 72],
+    ['powerpoint', 'Presentation & Communication', 'Soft Skills', 72],
+    ['tally prime', 'Tally & GST Accounting', 'Banking', 76],
+    ['gst', 'Tally & GST Accounting', 'Banking', 72],
+    ['valuation', 'Financial Risk & Accounting', 'Banking', 76]
+  ];
+
+  function _cleanResumeLine(line) {
+    return (line || '')
+      .replace(/[\u007f]+/g, ' ')
+      .replace(/^[\s•\-\*–\u2022\u25CF\u25E6]+/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function _inferStackFromText(text) {
+    const lower = (text || '').toLowerCase();
+    const stack = [];
+    RESUME_SKILL_DICTIONARY.forEach(([kw, label]) => {
+      if (lower.includes(kw) && !stack.includes(label)) {
+        stack.push(label);
+      }
+    });
+    return stack.slice(0, 4);
+  }
+
+  function _guessSkillCategory(label) {
+    const lower = (label || '').toLowerCase();
+    if (/(bank|finance|kyc|aml|credit|tally|gst|audit|risk|accounting|nism|sebi|excel)/i.test(lower)) return 'Banking';
+    if (/(sport|cricket|football|athletic|badminton|basketball|coach|fitness|yoga)/i.test(lower)) return 'Sports';
+    if (/(dance|choreo|kathak|bharatanatyam|ballet|hip hop|stage)/i.test(lower)) return 'Dance & Arts';
+    if (/(communicat|leader|public speaking|teamwork|management|negotiation)/i.test(lower)) return 'Soft Skills';
+    return 'Technical';
+  }
+
+  function _pushUniqueSkill(skillsArr, name, level = 72, category) {
+    const clean = String(name || '').replace(/^[^a-zA-Z0-9+#]+|[^a-zA-Z0-9+#.)]+$/g, '').trim();
+    const isSingleLang = /^[CR]$/i.test(clean);
+    if (!clean || (!isSingleLang && clean.length < 2) || clean.length > 42 || /^(skills?|tools?|languages?|frameworks?|technologies|technical|core|soft|none|n\/a)$/i.test(clean)) {
+      return;
+    }
+    if (!skillsArr.some((s) => s.name.toLowerCase() === clean.toLowerCase())) {
+      skillsArr.push({
+        name: clean,
+        level,
+        verified: false,
+        category: category || _guessSkillCategory(clean)
+      });
+    }
+  }
+
+  function _parseExperienceHeader(rawLine) {
+    let line = _cleanResumeLine(rawLine);
+    let period = '';
+    const parenMatch = line.match(/\(([^)]*(?:19|20|present|current|summer|winter|spring|fall|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[^)]*)\)\s*$/i);
+    if (parenMatch) {
+      period = parenMatch[1].trim();
+      line = line.slice(0, parenMatch.index).trim();
+    } else {
+      const pipePeriod = line.match(/\|\s*((?:19|20|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|summer|winter|present|current).+)$/i);
+      if (pipePeriod) {
+        period = pipePeriod[1].trim();
+        line = line.slice(0, pipePeriod.index).trim();
+      } else {
+        const tailDates = line.match(/\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4}\s*(?:[-–—to]+\s*(?:present|current|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4}|\d{4}))|\d{4}\s*[-–—]\s*(?:\d{4}|present|current))\s*$/i);
+        if (tailDates) {
+          period = tailDates[1].trim();
+          line = line.slice(0, tailDates.index).replace(/[-–—|,\s]+$/, '').trim();
+        }
+      }
+    }
+
+    let role = line;
+    let org = '';
+    const sepMatch = line.match(/^(.+?)\s*(?:—|–|@|\bat\b|\s-\s|\|)\s*(.+)$/i);
+    if (sepMatch) {
+      role = sepMatch[1].trim();
+      org = sepMatch[2].trim();
+    } else if (line.includes(',')) {
+      const idx = line.indexOf(',');
+      role = line.slice(0, idx).trim();
+      org = line.slice(idx + 1).trim();
+    }
+
+    return {
+      role: role || 'Contributor',
+      org: org || '',
+      period: period || 'Listed on Resume',
+      bullets: []
+    };
+  }
+
+  function _parseProjectHeader(rawLine, index) {
+    const clean = _cleanResumeLine(rawLine).replace(/^\d+[.)]\s*/, '');
+    const urlMatch = clean.match(/https?:\/\/\S+|(?:github\.com|gitlab\.com|linkedin\.com)\/\S+/i);
+    const link = urlMatch ? urlMatch[0] : '#';
+    const withoutUrl = clean.replace(/https?:\/\/\S+|(?:github\.com|gitlab\.com|linkedin\.com)\/\S+/gi, '').trim();
+
+    let title = withoutUrl;
+    let detail = '';
+    const sepMatch = withoutUrl.match(/^(.+?)\s*(?:—|–|\||:|\s-\s)\s*(.+)$/);
+    if (sepMatch) {
+      title = sepMatch[1].trim();
+      detail = sepMatch[2].trim();
+    }
+
+    const parenStack = [];
+    const titleParen = title.match(/\(([^)]+)\)\s*$/);
+    if (titleParen) {
+      titleParen[1].split(/[,/|]+/).forEach((t) => {
+        const trimmed = t.trim();
+        if (trimmed && trimmed.length <= 28) parenStack.push(trimmed);
+      });
+      title = title.slice(0, titleParen.index).trim();
+    }
+
+    const matchedStack = _inferStackFromText(`${title} ${detail}`);
+    let stack = [...matchedStack];
+    if (stack.length === 0 && parenStack.length > 0) {
+      stack = parenStack.slice(0, 4);
+    } else if (stack.length === 0 && detail && detail.includes(',') && detail.length < 70) {
+      stack = detail.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 4);
+    }
+
+    const impactIsOnlyTags = detail && stack.length > 0 && detail.split(/[,/|]+/).every((tok) => tok.trim().length < 28) && !/\b(built|created|designed|reduced|improved|increased|automated|developed|analyzed|scored|tracked|implemented|managed)\b/i.test(detail);
+    return {
+      id: `proj-res-${Date.now().toString(36)}-${index}`,
+      title: title || `Resume Project ${index + 1}`,
+      stack: stack.length ? stack : ['Resume Project'],
+      impact: detail && !impactIsOnlyTags ? detail : 'Analyzed directly from your uploaded resume.',
+      link
+    };
+  }
+
+  function _parseResumeContent(resumeText, resumeFileName) {
+    const rawText = String(resumeText || '').replace(/\r/g, '');
+    const lower = rawText.toLowerCase();
+    const rawLines = rawText.split('\n');
+
+    const firstLines = rawLines.map((l) => l.trim()).filter(Boolean).slice(0, 6);
+    const emailMatch = rawText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+    const githubProfileMatch =
+      rawText.match(/(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9_-]+)(?=[\/\s,;|)]|$)/i) ||
+      null;
+    const githubUrl = githubProfileMatch ? `github.com/${githubProfileMatch[1]}` : '';
+    const linkedinProfileMatch =
+      rawText.match(/(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/([A-Za-z0-9_.-]+)/i) ||
+      null;
+    const linkedinUrl = linkedinProfileMatch ? `linkedin.com/in/${linkedinProfileMatch[1].replace(/[.,;)]+$/, '')}` : '';
+    const allUrls = rawText.match(/https?:\/\/[^\s,;|)]+/gi) || [];
+    const portfolioUrl = (
+      allUrls.find((u) => !/github\.com|linkedin\.com|mailto:/i.test(u)) || ''
+    ).replace(/[.,;)]+$/, '');
+    const gpaRawMatch = rawText.match(/(?:cgpa|gpa|sgpa|percentage)\s*[:\-–]?\s*(\d{1,3}(?:\.\d{1,2})?(?:\s*\/\s*(?:10(?:\.0)?|4(?:\.0)?)|%)?)/i);
+    const extractedGpa = gpaRawMatch
+      ? gpaRawMatch[1].replace(/\s+/g, ' ').trim()
+      : '';
+    const locLineMatch = rawText.match(/(?:^|\n)\s*(?:location|address|city)\s*[:\-–]\s*([^\n|]{3,45})/i);
+    const cityCountryMatch = !locLineMatch
+      ? firstLines.join('\n').match(/([A-Z][a-z]+(?:,\s*[A-Z][a-zA-Z\s]+){1,2}(?:,\s*(?:India|USA|UK))?)\s*(?:\n|$|\|)/)
+      : null;
+    const extractedLocation = (locLineMatch ? locLineMatch[1] : (cityCountryMatch ? cityCountryMatch[1] : '')).trim();
+    let rawCandidateName =
+      firstLines.find(
+        (l) =>
+          l.length > 2 &&
+          l.length < 64 &&
+          !l.includes('@') &&
+          !/https?:\/\/|github\.com|linkedin\.com/i.test(l) &&
+          !/^(experience|work experience|projects|skills|education|educational|summary|objective|resume|curriculum vitae|cv|contact|profile)\b/i.test(l) &&
+          !/^\+?\d[\d\s-]{6,}$/.test(l)
+      ) ||
+      (resumeFileName ? resumeFileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') : '');
+    if (extractedLocation && rawCandidateName.includes(extractedLocation)) {
+      rawCandidateName = rawCandidateName.replace(extractedLocation, '').trim();
+    }
+    const extractedName = rawCandidateName.split(/\s{2,}|\|/)[0].trim();
+
+    const skills = [];
+    RESUME_SKILL_DICTIONARY.forEach(([kw, label, cat, lvl]) => {
+      const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      let kwRegex;
+      if (/^[a-z0-9]+$/i.test(kw) && kw.length <= 4) {
+        kwRegex = new RegExp(`\\b${escaped}\\b`, 'i');
+      } else if (kw.length <= 4) {
+        kwRegex = new RegExp(`(?:^|[^a-z0-9])${escaped}(?=$|[^a-z0-9])`, 'i');
+      } else {
+        kwRegex = new RegExp(escaped, 'i');
+      }
+      if (kwRegex.test(lower)) {
+        _pushUniqueSkill(skills, label, lvl, cat);
+      }
+    });
+
+    const experience = [];
+    const projects = [];
+    const education = [];
+    const certifications = [];
+    const achievements = [];
+
+    let section = '';
+    let currentExp = null;
+    let currentProj = null;
+    let prevBlank = true;
+
+    const sectionMatchers = [
+      ['experience', /^(?:(?:work|professional|relevant|industry|internship|practical)\s*(?:&|and|\/)?\s*)*(?:experience|employment|internships?|career\s+history|work\s+history)\b/i],
+      ['projects', /^(?:(?:key|academic|personal|selected|major|software|capstone|mini)\s*(?:&|and|\/)?\s*)*projects?(?:\s+(?:undertaken|worked\s+on|done))?(?:\s*(?:&|and)\s*.*)?$/i],
+      ['skills', /^(?:(?:technical|core|key|domain|top|professional|soft|functional|computer|it)\s*(?:&|and|\/)?\s*)*(?:skills?|competencies|proficiencies|technologies|tech\s*stack)(?:\s*(?:&|and)\s*.*)?$/i],
+      ['education', /^(?:(?:academic|educational)\s*(?:&|and|\/)?\s*)*(?:education|educational\s+qualifications?|academic\s+(?:background|details?|qualifications?|record)|qualifications?|academics|schooling)\b/i],
+      ['certifications', /^(?:(?:professional|verified|online|course|technical)?\s*)*(?:certifications?|certificates?|licenses?|courses?|credentials?|trainings?)(?:\s*(?:&|and|\/)\s*.*)?$/i],
+      ['achievements', /^(?:(?:key|major|notable|academic|scholastic|leadership|co-curricular|extracurricular|extra-curricular|hackathons?|competitions?|awards?|honors?|honours?)\s*(?:&|and|\/)?\s*)*(?:achievements?|awards?|honors?|honours?|accomplishments?|recognitions?|leadership(?:\s*(?:&|and)\s*activities)?|activities|volunteering|positions\s+of\s+responsibility)(?:\s*(?:&|and|\/)\s*.*)?$/i],
+      ['other', /^(?:summary|career\s+objective|objective|profile|about\s+me|contact|personal\s+details|languages?|interests?|hobbies|declaration|references)\b/i]
+    ];
+
+    const extractInlineSkills = (txt) => {
+      const cleaned = _cleanResumeLine(txt).replace(/^[a-z0-9\s/&+-]{2,28}:\s*/i, '');
+      cleaned.split(/[,|/;•]+/).forEach((tok) => {
+        if (skills.length < 18) _pushUniqueSkill(skills, tok, 72);
+      });
+    };
+
+    rawLines.forEach((rawLine) => {
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        prevBlank = true;
+        return;
+      }
+
+      const isBullet = /^[•\-\*–\u2022\u25CF\u25E6\u007f]\s+/.test(trimmed);
+      const headingCandidate = trimmed
+        .replace(/^\d+[.)]\s*/, '')
+        .replace(/^[#*=\s]+|[#*=:.\s]+$/g, '');
+      const matchedSection =
+        !isBullet && headingCandidate.length <= 60
+          ? sectionMatchers.find(([, re]) => re.test(headingCandidate))
+          : null;
+
+      if (
+        matchedSection &&
+        ((!trimmed.includes('|') && !trimmed.includes('@') && headingCandidate.split(/\s+/).length <= 7) ||
+          /^[a-z\s&/]+:\s*$/i.test(trimmed))
+      ) {
+        section = matchedSection[0];
+        currentExp = null;
+        currentProj = null;
+        prevBlank = true;
+        return;
+      }
+
+      // Inline "Skills: A, B, C" outside Projects section captures explicit skills cleanly
+      if (/^(?:skills?|core\s*competencies)\s*:/i.test(trimmed) || (/^tech\s*stack\s*:/i.test(trimmed) && section !== 'projects')) {
+        extractInlineSkills(trimmed);
+        prevBlank = false;
+        return;
+      }
+
+      if (section === 'skills') {
+        extractInlineSkills(trimmed);
+        prevBlank = false;
+        return;
+      }
+
+      if (section === 'experience') {
+        const clean = _cleanResumeLine(trimmed);
+        const looksLikeDateOnly = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|\d{4}).{0,32}$/i.test(clean);
+        const isSecondLineOrg =
+          !isBullet &&
+          currentExp &&
+          !currentExp.org &&
+          currentExp.bullets.length === 0 &&
+          !prevBlank &&
+          clean.length < 75 &&
+          !/\b(built|led|managed|developed|created|reduced|improved|designed|handled|audited|assisted)\b/i.test(clean);
+
+        if (isBullet && currentExp) {
+          currentExp.bullets.push(clean);
+        } else if (currentExp && !isBullet && looksLikeDateOnly && currentExp.period === 'Listed on Resume') {
+          currentExp.period = clean;
+        } else if (isSecondLineOrg) {
+          const orgInfo = _parseExperienceHeader(clean);
+          currentExp.org = orgInfo.org ? `${orgInfo.role}, ${orgInfo.org}` : orgInfo.role;
+          if (orgInfo.period !== 'Listed on Resume') currentExp.period = orgInfo.period;
+        } else if (currentExp && !isBullet && (clean.length > 72 || /\b(built|led|managed|developed|created|reduced|improved|designed|handled|audited|assisted)\b/i.test(clean)) && currentExp.org) {
+          currentExp.bullets.push(clean);
+        } else {
+          currentExp = _parseExperienceHeader(trimmed);
+          experience.push(currentExp);
+          currentProj = null;
+        }
+        prevBlank = false;
+        return;
+      }
+
+      if (section === 'projects') {
+        const clean = _cleanResumeLine(trimmed);
+        const looksLikeStackLine =
+          currentProj &&
+          !isBullet &&
+          (/^(?:tech(?:\s*stack)?|stack|tools?|built\s+with|technologies)\s*:/i.test(clean) ||
+            (clean.includes(',') && clean.split(',').length >= 2 && clean.length < 75 && !/[.]$/.test(clean)));
+
+        if (isBullet && currentProj) {
+          const extraStack = _inferStackFromText(clean);
+          extraStack.forEach((tag) => {
+            if (currentProj.stack.length < 4 && !currentProj.stack.includes(tag)) {
+              if (currentProj.stack[0] === 'Resume Project') currentProj.stack = [tag];
+              else currentProj.stack.push(tag);
+            }
+          });
+          currentProj.impact =
+            currentProj.impact === 'Analyzed directly from your uploaded resume.'
+              ? clean
+              : `${currentProj.impact} • ${clean}`;
+        } else if (looksLikeStackLine) {
+          const stripped = clean.replace(/^(?:tech(?:\s*stack)?|stack|tools?|built\s+with|technologies)\s*:\s*/i, '');
+          const parsedTags = stripped.split(/[,/|]+/).map((s) => s.trim()).filter(Boolean).slice(0, 4);
+          if (parsedTags.length) currentProj.stack = parsedTags;
+        } else if (
+          currentProj &&
+          !isBullet &&
+          !prevBlank &&
+          (/^[a-z]/.test(clean) ||
+            (/\.$/.test(clean) && !/[—–|:]/.test(clean)) ||
+            clean.length > 68 ||
+            /\b(built|created|developed|designed|implemented|reduced|improved|users|system|using|allows|enables|drive|worked|conceived)\b/i.test(clean)) &&
+          !/[—–|]/.test(clean)
+        ) {
+          const extraStack = _inferStackFromText(clean);
+          extraStack.forEach((tag) => {
+            if (currentProj.stack.length < 4 && !currentProj.stack.includes(tag)) {
+              if (currentProj.stack[0] === 'Resume Project') currentProj.stack = [tag];
+              else currentProj.stack.push(tag);
+            }
+          });
+          currentProj.impact =
+            currentProj.impact === 'Analyzed directly from your uploaded resume.'
+              ? clean
+              : `${currentProj.impact} ${clean}`;
+        } else {
+          currentProj = _parseProjectHeader(trimmed, projects.length);
+          projects.push(currentProj);
+          currentExp = null;
+        }
+        prevBlank = false;
+        return;
+      }
+
+      if (section === 'education') {
+        const clean = _cleanResumeLine(trimmed);
+        const isMetaSubLine = /^(?:cgpa|gpa|sgpa|percentage|marks|score|grade|graduation|expected|passing\s*year|batch|coursework|relevant\s*courses?|specialization|branch)\s*[:\-–]/i.test(clean);
+        const isYearOnlyLine = /^(?:19|20)\d{2}(?:\s*[-–]\s*(?:(?:19|20)\d{2}|present))?$/i.test(clean);
+        const looksLikeDegreeLine = /\b(?:b\.?tech|b\.?e\.?|b\.?sc|b\.?com|b\.?c\.?a|b\.?b\.?a|m\.?tech|m\.?sc|m\.?c\.?a|m\.?b\.?a|bachelor|master|diploma|phd|class\s*(?:x|xii|10|12)|10th|12th|hsc|ssc|higher\s+secondary|secondary)\b/i.test(clean);
+        const looksLikeSchoolLine = /\b(?:university|college|institute|school|academy|polytechnic|iit|nit|iiit)\b/i.test(clean);
+
+        if (isBullet && education.length) {
+          const last = education[education.length - 1];
+          last.detail = last.detail ? `${last.detail} · ${clean}` : clean;
+        } else if (education.length && (isMetaSubLine || isYearOnlyLine)) {
+          const last = education[education.length - 1];
+          if (isYearOnlyLine || /^graduation|^expected|^batch|^passing/i.test(clean)) {
+            const yr = clean.replace(/^[^:]*:\s*/, '').trim();
+            if (last.period === 'Listed on Resume') last.period = yr;
+            else last.detail = last.detail ? `${last.detail} · ${clean}` : clean;
+          } else {
+            last.detail = last.detail ? `${last.detail} · ${clean}` : clean;
+          }
+        } else if (
+          education.length &&
+          !prevBlank &&
+          looksLikeSchoolLine &&
+          !looksLikeDegreeLine &&
+          !/\b(?:university|college|institute|school|academy|polytechnic)\b/i.test(education[education.length - 1].school)
+        ) {
+          const last = education[education.length - 1];
+          const prevTitle = last.school;
+          last.school = clean;
+          if (!last.degree || last.degree === 'Degree / Coursework') last.degree = prevTitle;
+        } else if (!isBullet && clean.length > 3) {
+          const parts = clean.split(/\s*(?:—|–|\||,)\s*/);
+          education.push({
+            school: parts[0] || clean,
+            degree: parts[1] || 'Degree / Coursework',
+            period: parts[2] || 'Listed on Resume',
+            detail: parts.slice(3).join(' · ')
+          });
+        }
+        prevBlank = false;
+        return;
+      }
+
+      if (section === 'certifications') {
+        const clean = _cleanResumeLine(trimmed);
+        if (clean.length > 2) {
+          const parts = clean.split(/\s*(?:—|–|\||by|-)\s*/i);
+          certifications.push({
+            title: parts[0] || clean,
+            issuer: parts[1] || 'Resume Credential',
+            year: (clean.match(/\b(19|20)\d{2}\b/) || ['2026'])[0]
+          });
+        }
+        prevBlank = false;
+        return;
+      }
+
+      if (section === 'achievements') {
+        const clean = _cleanResumeLine(trimmed);
+        if (clean.length > 3) achievements.push(clean);
+        prevBlank = false;
+        return;
+      }
+
+      if (!section && !isBullet) {
+        if (/^(?:email|phone|linkedin|github|portfolio|address)\s*:/i.test(trimmed) || (trimmed.includes('@') && !/\s@\s/.test(trimmed))) {
+          prevBlank = false;
+          return;
+        }
+        if (/\b(?:intern|engineer|analyst|developer|associate|coach|coordinator|manager|consultant|trainer|choreographer|fellow|lead|executive|officer)\b|\s@\s|\bat\b/i.test(trimmed)) {
+          currentExp = _parseExperienceHeader(trimmed);
+          experience.push(currentExp);
+          currentProj = null;
+        } else if (/\b(?:project|built|developed|created|designed|implemented|launched|dashboard|engine|platform|portal|system|tracker|choreographed)\b/i.test(trimmed)) {
+          currentProj = _parseProjectHeader(trimmed, projects.length);
+          projects.push(currentProj);
+          currentExp = null;
+        }
+      }
+      prevBlank = false;
+    });
+
+    experience.forEach((ex) => {
+      if (!ex.org) ex.org = 'Resume Entry';
+    });
+
+    const formattedName = extractedName
+      ? extractedName.replace(/\b\w/g, (c) => c.toUpperCase())
+      : '';
+
+    return {
+      name: formattedName,
+      email: emailMatch ? emailMatch[0] : '',
+      github: githubUrl,
+      linkedin: linkedinUrl,
+      portfolioUrl,
+      gpa: extractedGpa,
+      location: extractedLocation,
+      skills,
+      projects,
+      experience,
+      education,
+      certifications,
+      achievements
+    };
+  }
+
+  function extractResumeIntoProfile(resumeText, replaceWithParsed = true, options = {}) {
+    const preserveIdentity = Boolean(options?.preserveAccountIdentity);
+    const parsed = _parseResumeContent(resumeText);
+    const hasResumeBody = Boolean((resumeText || '').trim());
+    let addedSkills = 0;
+
+    if (replaceWithParsed && hasResumeBody) {
+      const keptVerified = state.profile.skills.filter((s) => s.verified);
+      const mergedSkills = keptVerified.map((s) => ({ ...s }));
+      parsed.skills.forEach((skillObj) => {
+        const existing = mergedSkills.find((s) => s.name.toLowerCase() === skillObj.name.toLowerCase());
+        if (!existing) {
+          mergedSkills.push(skillObj);
+          addedSkills += 1;
+        } else {
+          existing.level = Math.max(existing.level, skillObj.level);
+        }
+      });
+      state.profile.skills = mergedSkills;
+      state.profile.projects = parsed.projects.map((p) => ({ ...p, stack: [...p.stack] }));
+      state.profile.experience = parsed.experience.map((e) => ({ ...e, bullets: [...e.bullets] }));
+      state.profile.achievements = (parsed.achievements || []).slice();
+      state.profile.certifications = (parsed.certifications || []).slice();
+      if (parsed.education.length) state.profile.education = parsed.education;
+      state.profile.github = parsed.github || '';
+      state.profile.linkedin = parsed.linkedin || '';
+      state.profile.portfolioUrl = parsed.portfolioUrl || '';
+      if (parsed.gpa) state.profile.gpa = parsed.gpa;
+      else if (String(state.profile.gpa || '').trim() === '8.9 / 10.0') state.profile.gpa = '';
+      if (parsed.location) state.profile.location = parsed.location;
+      if (String(state.profile.availability || '').trim().toLowerCase() === 'open to internships & l3 roles · 2027 batch') {
+        state.profile.availability = '';
+      }
+      const curName = (state.profile.name || '').trim();
+      const isPlaceholderName = !curName || curName === 'Aarav Sharma' || curName === 'Student Builder';
+      if ((!preserveIdentity || isPlaceholderName) && parsed.name && parsed.name.split(/\s+/).length <= 4) {
+        state.profile.name = parsed.name;
+        state.profile.handle = parsed.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || state.profile.handle;
+      }
+      const curEmail = (state.profile.email || '').trim().toLowerCase();
+      if ((!preserveIdentity || !curEmail || curEmail === 'aarav.sharma@ampriora.edu') && parsed.email) {
+        state.profile.email = parsed.email;
+      }
+      if (parsed.experience.length > 0) {
+        state.profile.headline = `${parsed.experience[0].role} · ${parsed.experience[0].org}`;
+      } else if (parsed.skills.length > 0) {
+        state.profile.headline = `${parsed.skills.slice(0, 3).map((s) => s.name).join(' · ')} Candidate`;
+      }
+      state.profile.bio = `Resume-verified profile (${parsed.experience.length} experience, ${parsed.projects.length} project(s), ${state.profile.achievements.length} achievement(s), ${state.profile.skills.length} extracted skills).`;
+    } else {
+      parsed.skills.forEach((skillObj) => {
+        const existing = state.profile.skills.find((s) => s.name.toLowerCase() === skillObj.name.toLowerCase());
+        if (!existing) {
+          state.profile.skills.push(skillObj);
+          addedSkills += 1;
+        }
+      });
+    }
+
+    const totalChanges = addedSkills + parsed.projects.length + parsed.experience.length + parsed.achievements.length;
+    if (addedSkills > 0 || (replaceWithParsed && hasResumeBody)) {
+      state.profile.xp += addedSkills * 20 + parsed.projects.length * 15 + parsed.experience.length * 15 + parsed.achievements.length * 10;
+      state.activityLog.unshift({
+        text: `Synced ${parsed.skills.length} skill(s), ${parsed.projects.length} project(s), ${parsed.experience.length} experience & ${parsed.achievements.length} achievement(s) from resume`,
+        time: 'Just now',
+        type: 'profile'
+      });
+    }
+    _syncProfileToBackend();
+    notify();
+    return {
+      addedSkills,
+      skillsCount: parsed.skills.length,
+      projectsCount: parsed.projects.length,
+      experienceCount: parsed.experience.length,
+      educationCount: parsed.education.length,
+      achievementsCount: parsed.achievements.length,
+      certificationsCount: parsed.certifications.length,
+      totalChanges
+    };
+  }
+
+  function recordAssessmentResult(assessmentId, scorePct, passed, violations) {
+    const assess = window.AMPRIORA_DATA.assessments.find((a) => a.id === assessmentId);
+    state.assessmentResults[assessmentId] = {
+      score: scorePct,
+      passed,
+      violations,
+      date: new Date().toISOString().slice(0, 10)
+    };
+    if (passed && assess) {
+      const skillMap = {
+        python: 'Python',
+        'data-analyst': 'SQL & Data Analytics',
+        'frontend-react': 'JavaScript & React',
+        'cloud-devops': 'Git & CI/CD',
+        java: 'Java',
+        cpp: 'C++',
+        dsa: 'Data Structures & Algorithms',
+        sysdesign: 'System Design',
+        banking: 'Banking & Financial Literacy',
+        'financial-modeling': 'MS Excel & Modeling',
+        'banking-kyc-ops': 'KYC & Compliance Operations',
+        'ca-audit': 'Financial Risk & Accounting',
+        'banking-risk': 'Financial Risk & Accounting',
+        sports: 'Team Sports & Athletics',
+        'sports-nutrition': 'Sports Conditioning & Nutrition',
+        'sports-analytics': 'Sports Conditioning & Nutrition',
+        'sports-rehab': 'Team Sports & Athletics',
+        'sports-biomechanics': 'Sports Conditioning & Nutrition',
+        dance: 'Dance & Stage Choreography',
+        'dance-sound-light': 'Stage Blocking & Production',
+        'dance-production': 'Stage Blocking & Production',
+        'dance-pedagogy': 'Dance & Stage Choreography',
+        'dance-classical': 'Dance & Stage Choreography'
+      };
+      const targetSkill = skillMap[assessmentId] || assess.name;
+      const sk = state.profile.skills.find((s) => s.name.toLowerCase() === targetSkill.toLowerCase());
+      if (sk) {
+        sk.verified = true;
+        sk.level = Math.max(sk.level, scorePct);
+      } else {
+        state.profile.skills.push({ name: targetSkill, level: scorePct, verified: true, category: assess.domain || 'Verified' });
+      }
+      const alreadyCert = state.profile.certifications.some((c) => c.title === assess.badgeTitle);
+      if (!alreadyCert) {
+        state.profile.certifications.unshift({
+          title: assess.badgeTitle,
+          issuer: 'AMPRIORA Proctored',
+          year: '2026'
+        });
+      }
+      state.profile.xp += 250;
+      state.activityLog.unshift({
+        text: `Earned ${assess.badgeTitle} (${scorePct}% proctored)`,
+        time: 'Just now',
+        type: 'badge'
+      });
+    }
+    _apiPost('/assessments/record', {
+      assessment_id: assessmentId,
+      score_pct: scorePct,
+      passed: Boolean(passed),
+      violations: violations || 0
+    });
+    notify();
+  }
+
+  function toggleSaveOpportunity(oppId) {
+    const idx = state.savedOpportunities.indexOf(oppId);
+    const nextSaved = idx === -1;
+    if (nextSaved) state.savedOpportunities.push(oppId);
+    else state.savedOpportunities.splice(idx, 1);
+    _apiPost(`/opportunities/${encodeURIComponent(oppId)}/action`, { saved: nextSaved });
+    notify();
+  }
+
+  function postCompanyJob(job) {
+    const reqSkills = Array.isArray(job.reqSkills)
+      ? job.reqSkills
+      : String(job.reqSkills || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+    const inferredSector = _inferTrackSector({ ...job, reqSkills });
+    const posterName =
+      job.postedBy ||
+      (state.authRole === 'mentor'
+        ? `${state.mentorProfile?.name || 'Verified Mentor'} (Mentor)`
+        : 'Company / Admin Portal');
+    const created = {
+      id: 'opp-' + Date.now(),
+      type: job.type || 'Job',
+      sector: inferredSector,
+      title: job.title.trim(),
+      org: job.org.trim(),
+      location: (job.location || 'Remote').trim(),
+      deadline: (job.deadline || 'Open').trim(),
+      stipend: (job.stipend || 'Competitive').trim(),
+      eligibility: (job.eligibility || 'Open to eligible students & graduates').trim(),
+      reqSkills: reqSkills.length ? reqSkills : ['Python', 'Data Structures & Algorithms'],
+      applyUrl: (job.applyUrl || 'https://ampriora.io/apply').trim(),
+      postedBy: posterName,
+      postedAt: 'Just now'
+    };
+    state.postedOpportunities.unshift(created);
+    state.activityLog.unshift({
+      text: `${created.org} (${posterName}) posted live ${created.type}: "${created.title}" — synced to Opportunities & Dream Track`,
+      time: 'Just now',
+      type: 'opportunity'
+    });
+    _apiPost('/opportunities', {
+      id: created.id,
+      type: created.type,
+      sector: created.sector,
+      title: created.title,
+      org: created.org,
+      location: created.location,
+      deadline: created.deadline,
+      stipend: created.stipend,
+      eligibility: created.eligibility,
+      req_skills: created.reqSkills,
+      apply_url: created.applyUrl
+    });
+    notify();
+    return created;
+  }
+
+  function removePostedJob(oppId) {
+    state.postedOpportunities = state.postedOpportunities.filter((o) => o.id !== oppId);
+    if (state.profile.targetCompanyId === `live-opp-${oppId}`) {
+      state.profile.targetCompanyId = getAllTracks()[0]?.id || '';
+      _syncResumeJDForCompany(getDreamCompany());
+    }
+    _apiPost(`/opportunities/${encodeURIComponent(oppId)}`, null, 'DELETE');
+    notify();
+  }
+
+  function markAppliedOpportunity(oppId) {
+    if (!state.appliedOpportunities.includes(oppId)) {
+      state.appliedOpportunities.push(oppId);
+      const opp = state.postedOpportunities.find((o) => o.id === oppId);
+      state.profile.xp += 50;
+      state.activityLog.unshift({
+        text: `Applied to ${opp ? opp.org + ' — ' + opp.title : oppId}`,
+        time: 'Just now',
+        type: 'opportunity'
+      });
+      _apiPost(`/opportunities/${encodeURIComponent(oppId)}/action`, { applied: true });
+      notify();
+    }
+  }
+
+  function sendCollabRequest(teammateId) {
+    if (state.requestedTeammates.includes(teammateId)) return;
+    state.requestedTeammates.push(teammateId);
+    const tm = window.AMPRIORA_DATA.teammates.find((t) => t.id === teammateId);
+    if (tm) {
+      let thread = state.chats.find((c) => c.name === tm.name);
+      if (!thread) {
+        thread = {
+          id: 'chat-' + teammateId,
+          name: tm.name,
+          subtitle: tm.college,
+          avatarColor: tm.avatarColor,
+          unread: 0,
+          messages: []
+        };
+        state.chats.unshift(thread);
+      }
+      thread.messages.push({
+        from: 'me',
+        text: `Hi ${tm.name.split(' ')[0]}! I saw you're looking for ${tm.lookingFor} for ${tm.hackathon}. Let's collaborate — check out my AMPRIORA Smart Portfolio!`,
+        time: 'Just now'
+      });
+      state.activeChatId = thread.id;
+      state.activityLog.unshift({
+        text: `Sent hackathon collaboration request to ${tm.name}`,
+        time: 'Just now',
+        type: 'community'
+      });
+    }
+    notify();
+  }
+
+  function addPost(content, tag) {
+    if (!content.trim()) return;
+    state.posts.unshift({
+      id: 'post-' + Date.now(),
+      author: state.profile.name,
+      role: state.profile.headline,
+      avatarColor: '#4F46E5',
+      time: 'Just now',
+      tag: tag || 'Milestone',
+      content: content.trim(),
+      likes: 1,
+      liked: true,
+      comments: []
+    });
+    state.profile.xp += 35;
+    _apiPost('/community/posts', { tag: tag || 'Milestone', content: content.trim() });
+    notify();
+  }
+
+  function toggleLikePost(postId) {
+    const p = state.posts.find((x) => x.id === postId);
+    if (!p) return;
+    p.liked = !p.liked;
+    p.likes += p.liked ? 1 : -1;
+    if (p.liked && /^\d+$/.test(String(postId))) {
+      _apiPost(`/community/posts/${encodeURIComponent(postId)}/like`, {});
+    }
+    notify();
+  }
+
+  function addComment(postId, text) {
+    const p = state.posts.find((x) => x.id === postId);
+    if (!p || !text.trim()) return;
+    const author = state.authRole === 'mentor' ? (state.mentorProfile?.name || state.profile.name) : state.profile.name;
+    p.comments.push({ author, text: text.trim() });
+    if (/^\d+$/.test(String(postId))) {
+      _apiPost(`/community/posts/${encodeURIComponent(postId)}/comment`, { comment_text: text.trim() });
+    }
+    notify();
+  }
+
+  function startDirectChat(name, subtitle = 'AMPRIORA Peer / Mentor', avatarColor = '#4F46E5') {
+    const cleanName = (name || '').trim();
+    if (!cleanName) return null;
+    const existing = state.chats.find((c) => c.name.toLowerCase() === cleanName.toLowerCase());
+    if (existing) {
+      existing.unread = 0;
+      state.activeChatId = existing.id;
+      notify();
+      return existing;
+    }
+    const id = 'chat-' + Date.now();
+    const thread = {
+      id,
+      name: cleanName,
+      subtitle,
+      avatarColor,
+      unread: 0,
+      messages: [
+        {
+          from: 'them',
+          text: `Hey ${state.profile.name.split(' ')[0]}! Happy to connect on projects, 48h sprints, or interview prep.`,
+          time: 'Just now'
+        }
+      ]
+    };
+    state.chats.unshift(thread);
+    state.activeChatId = id;
+    notify();
+    return thread;
+  }
+
+  function sendChatMessage(threadId, text) {
+    const thread = state.chats.find((c) => c.id === threadId);
+    if (!thread || !text.trim()) return;
+    const now = new Date();
+    const hhmm = now.toTimeString().slice(0, 5);
+    thread.messages.push({ from: 'me', text: text.trim(), time: hhmm });
+    thread.unread = 0;
+    _apiPost('/community/messages', {
+      recipient_name: thread.name || 'Mentor / Peer',
+      recipient_role: thread.subtitle || '',
+      message_text: text.trim()
+    });
+    notify();
+
+    setTimeout(() => {
+      const rd = computeReadiness();
+      const replyText =
+        thread.id === 'chat-mentor'
+          ? rd.hasTarget
+            ? `Great focus! Based on your ${getDreamCompany().company} track, prioritizing ${rd.gaps[0]?.name || 'your top skill gap'} next will give you the fastest readiness jump.`
+            : 'Pick a live Mentor/Company job or set a Personal Target Goal in Dream Track so we can calculate your exact skill gap roadmap.'
+          : `Got it! Just checked your AMPRIORA profile — your ${state.profile.projects[0]?.title || 'projects'} look solid. Let's sync up on roles today.`;
+      thread.messages.push({ from: 'them', text: replyText, time: new Date().toTimeString().slice(0, 5) });
+      notify();
+    }, 650);
+  }
+
+  function addSpeechScore(entry) {
+    state.speechScores.unshift(entry);
+    boostSkill('Communication & STAR', 4, false);
+    state.profile.xp += 60;
+    state.activityLog.unshift({
+      text: `Completed Personality Coaching Drill (${entry.score}/100 confidence)`,
+      time: 'Just now',
+      type: 'personality'
+    });
+    _apiPost('/speech/record', {
+      module_id: entry.module || 'pitch',
+      score: entry.score || 75,
+      wpm: entry.wpm || 130,
+      fillers: entry.fillers || 0,
+      transcript: entry.transcript || ''
+    });
+    notify();
+  }
+
+  function recordInterviewStat(key, value, logText) {
+    if (!state.interviewStats) state.interviewStats = {};
+    state.interviewStats[key] = value;
+    state.profile.xp += 50;
+    if (key === 'hrScore' || key === 'gdScore') {
+      boostSkill('Communication & STAR', 3, false);
+    }
+    state.activityLog.unshift({
+      text: logText,
+      time: 'Just now',
+      type: 'personality'
+    });
+    _apiPost('/interviews/record', {
+      round_type: key || 'interview',
+      sector: getDreamCompany().sector || 'Tech',
+      score: Number(value) || 75,
+      notes: logText || ''
+    });
+    notify();
+  }
+
+  function applyOnboarding({ mode, form, resumeText, resumeFileName, skipBackendSignup = false }) {
+    _persistActiveUserWorkspace();
+    _resetUserWorkspace({ cleanPersonal: true });
+    if (mode === 'mentor' && form) {
+      state.authRole = 'mentor';
+      state.mentorProfile.name = (form.name || state.mentorProfile.name || 'Mentor').trim();
+      state.mentorProfile.email = (form.email || state.mentorProfile.email).trim();
+      state.mentorProfile.title = (form.headline || `${form.domain || 'Multi-Domain'} Mentor`).trim();
+      state.mentorProfile.bio = (form.bio || '').trim();
+      state.mentorProfile.expertise = (form.skillsCsv || form.domain || 'Reviews & Coaching')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      state.mentorProfile.verificationStatus = 'pending';
+      state.mentorProfile.proofUrl = (form.proofUrl || '').trim();
+      state.mentorProfile.yearsExp = (form.yearsExp || '').trim();
+      state.isAuthenticated = true;
+      state.currentView = 'mentor-dashboard';
+      _saveLocalAccount({
+        email: state.mentorProfile.email,
+        password: form.password || 'ampriora2026',
+        role: 'mentor',
+        name: state.mentorProfile.name,
+        mentorProfileSnapshot: state.mentorProfile,
+        workspaceSnapshot: _captureUserWorkspace()
+      });
+      if (form.email && !skipBackendSignup) {
+        _apiPost('/auth/signup', {
+          name: state.mentorProfile.name,
+          email: state.mentorProfile.email,
+          password: form.password || 'ampriora2026',
+          role: 'mentor',
+          university: form.domain || '',
+          headline: state.mentorProfile.title,
+          bio: state.mentorProfile.bio,
+          proof_url: state.mentorProfile.proofUrl,
+          years_exp: state.mentorProfile.yearsExp,
+          skills: state.mentorProfile.expertise
+        }).then((res) => {
+          if (res && res.token) {
+            try {
+              localStorage.setItem(TOKEN_KEY, res.token);
+            } catch (_) {}
+            hydrateFromBackend();
+          }
+        });
+      } else if (skipBackendSignup) {
+        hydrateFromBackend();
+      }
+      notify();
+      return { ok: true, resumeNameMismatch: false, extractedName: '', accountName: state.mentorProfile.name };
+    }
+    state.authRole = 'student';
+    let resumeNameMismatch = false;
+    let extractedName = '';
+    if (mode === 'resume') {
+      const parsed = _parseResumeContent(resumeText, resumeFileName);
+      const detectedSkills = parsed.skills.map((s) => ({ ...s, category: s.category || 'Extracted' }));
+
+      const registeredName = (form?.name || '').trim();
+      extractedName = (parsed.name || '').trim();
+      resumeNameMismatch = Boolean(registeredName && extractedName && registeredName.toLowerCase() !== extractedName.toLowerCase());
+
+      state.profile.email = (form?.email || state.profile.email || '').trim();
+      state.profile.name = registeredName || extractedName || state.profile.name || 'Student Builder';
+      state.profile.handle = state.profile.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'student';
+      state.profile.skills = detectedSkills;
+      state.profile.projects = parsed.projects.map((p) => ({ ...p, stack: [...p.stack] }));
+      state.profile.experience = parsed.experience.map((e) => ({ ...e, bullets: [...e.bullets] }));
+      state.profile.education =
+        parsed.education && parsed.education.length
+          ? parsed.education
+          : form?.university
+          ? [{ school: form.university, degree: 'Student / Candidate', period: '', detail: '' }]
+          : [];
+      state.profile.certifications = (parsed.certifications || []).slice();
+      state.profile.achievements = (parsed.achievements || []).slice();
+      state.profile.github = parsed.github || '';
+      state.profile.linkedin = parsed.linkedin || '';
+      state.profile.portfolioUrl = parsed.portfolioUrl || '';
+      state.profile.gpa = parsed.gpa || '';
+      state.profile.location = parsed.location || '';
+
+      if (parsed.experience.length > 0) {
+        state.profile.headline = `${parsed.experience[0].role}${parsed.experience[0].org ? ` · ${parsed.experience[0].org}` : ''}`;
+      } else if (detectedSkills.length > 0) {
+        state.profile.headline = `${detectedSkills.slice(0, 2).map((s) => s.name).join(' & ')} Candidate`;
+      } else {
+        state.profile.headline = `${form?.university ? `${form.university} ` : ''}Student Candidate`;
+      }
+      state.profile.bio = `Resume-verified profile (${parsed.experience.length} experience, ${parsed.projects.length} project(s), ${state.profile.achievements.length} achievement(s), ${detectedSkills.length} extracted skills).`;
+
+      if (form?.targetCompanyId) state.profile.targetCompanyId = form.targetCompanyId;
+      if (form?.university) state.profile.university = form.university;
+      state.activityLog.unshift({
+        text: `Auto-extracted ${detectedSkills.length} skills, ${parsed.projects.length} project(s), ${parsed.experience.length} experience & ${state.profile.achievements.length} achievement(s) from uploaded resume`,
+        time: 'Just now',
+        type: 'profile'
+      });
+    } else if (form) {
+      state.profile.email = (form.email || state.profile.email || '').trim();
+      state.profile.name = (form.name || state.profile.name || 'Student Builder').trim();
+      state.profile.handle = state.profile.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'student';
+      state.profile.university = form.university || '';
+      state.profile.headline = form.headline || `${form.university ? `${form.university} ` : ''}Student Candidate`;
+      state.profile.bio = form.headline ? `${form.headline}${form.university ? ` · ${form.university}` : ''}` : 'AMPRIORA Student Profile';
+      state.profile.targetCompanyId = form.targetCompanyId || '';
+      state.profile.education = form.university
+        ? [{ school: form.university, degree: form.headline || 'Student / Candidate', period: '', detail: '' }]
+        : [];
+      if (form.skillsCsv) {
+        state.profile.skills = form.skillsCsv
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((name) => ({ name, level: 68, verified: false, category: 'Self-Reported' }));
+      }
+      if (form.projectTitle) {
+        state.profile.projects.unshift({
+          id: 'proj-' + Date.now(),
+          title: form.projectTitle,
+          stack: (form.skillsCsv || 'Project').split(',').slice(0, 3).map((s) => s.trim()),
+          impact: form.projectImpact || 'Built and deployed end-to-end as a core student capstone.',
+          link: ''
+        });
+      }
+    }
+    state.isAuthenticated = true;
+    state.currentView = defaultViewForRole(state.authRole);
+    _saveLocalAccount({
+      email: state.profile.email,
+      password: form?.password || 'ampriora2026',
+      role: 'student',
+      name: state.profile.name,
+      profileSnapshot: state.profile,
+      workspaceSnapshot: _captureUserWorkspace()
+    });
+    if (form && form.email) {
+      if (skipBackendSignup) {
+        _syncProfileToBackend();
+      } else {
+        _apiPost('/auth/signup', {
+          name: state.profile.name,
+          email: state.profile.email,
+          password: form.password || 'ampriora2026',
+          role: 'student',
+          university: state.profile.university || '',
+          headline: state.profile.headline || '',
+          target_company_id: state.profile.targetCompanyId || '',
+          skills: state.profile.skills.map((s) => s.name),
+          project_title: form.projectTitle || ''
+        }).then((res) => {
+          if (res && res.token) {
+            try {
+              localStorage.setItem(TOKEN_KEY, res.token);
+            } catch (_) {}
+            _syncProfileToBackend();
+          }
+        });
+      }
+    }
+    notify();
+    return {
+      ok: true,
+      resumeNameMismatch,
+      extractedName,
+      accountName: state.profile.name
+    };
+  }
+
+  function getAllProofSprints() {
+    return [...(state.customProofSprints || []), ...(window.AMPRIORA_DATA.proofSprints || [])];
+  }
+
+  function startProofSprint(sprintId) {
+    const sprint = getAllProofSprints().find((s) => s.id === sprintId);
+    if (!sprint) return null;
+    if (!state.activeSprintTimers) state.activeSprintTimers = {};
+    const now = Date.now();
+    state.activeSprintTimers[sprintId] = {
+      startedAt: now,
+      endsAt: now + 48 * 3600 * 1000
+    };
+    state.activityLog.unshift({
+      text: `Started 48-hour clock on Proof Sprint: ${sprint.title}`,
+      time: 'Just now',
+      type: 'roadmap'
+    });
+    _syncProfileToBackend();
+    notify();
+    return state.activeSprintTimers[sprintId];
+  }
+
+  function getSprintRemainingLabel(sprintId) {
+    const timer = (state.activeSprintTimers || {})[sprintId];
+    if (!timer || !timer.endsAt) return '';
+    const diffMs = timer.endsAt - Date.now();
+    if (diffMs <= 0) return 'Window Elapsed';
+    const hrs = Math.floor(diffMs / 3600000);
+    const mins = Math.floor((diffMs % 3600000) / 60000);
+    return `${hrs}h ${String(mins).padStart(2, '0')}m left`;
+  }
+
+  function toggleSprintStep(sprintId, stepIdx) {
+    if (!state.sprintStepProgress) state.sprintStepProgress = {};
+    const list = Array.isArray(state.sprintStepProgress[sprintId]) ? state.sprintStepProgress[sprintId] : [];
+    const pos = list.indexOf(stepIdx);
+    if (pos === -1) list.push(stepIdx);
+    else list.splice(pos, 1);
+    state.sprintStepProgress[sprintId] = list;
+    _syncProfileToBackend();
+    notify();
+  }
+
+  function createCustomProofSprint({ title, sector, difficulty, rewardXp, skillBoost, brief, deliverable, rubricCsv, stepsCsv }) {
+    const cleanTitle = (title || '').trim();
+    if (!cleanTitle) return null;
+    if (!Array.isArray(state.customProofSprints)) state.customProofSprints = [];
+    const sec = (sector || 'Tech').trim();
+    const id = 'sprint-custom-' + Date.now();
+    const parsedRubric = (rubricCsv || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const rubric = (parsedRubric.length ? parsedRubric : ['Technical / Domain Accuracy', 'Measurable Proof Outcome', 'Clarity of Write-up']).slice(0, 3).map((label, idx, arr) => ({
+      label,
+      weight: idx === 0 ? 40 : idx === arr.length - 1 ? 25 : 35
+    }));
+    const parsedSteps = (stepsCsv || '')
+      .split(/\n|;/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const steps = parsedSteps.length
+      ? parsedSteps.slice(0, 4)
+      : [
+          `Review ${cleanTitle} brief and define test cases`,
+          'Build or audit the core deliverable cleanly',
+          'Summarize results with measurable metrics & proof link'
+        ];
+    const sprint = {
+      id,
+      isCustom: true,
+      postedBy: state.authRole === 'mentor' ? (state.mentorProfile?.name || 'Verified Mentor') : 'Admin / Company Portal',
+      sector: sec,
+      difficulty: difficulty || 'Intermediate',
+      title: cleanTitle,
+      duration: '48 Hours',
+      rewardXp: Number(rewardXp) || 85,
+      badgeTitle: `48h Sprint · ${cleanTitle.slice(0, 28)}`,
+      skillBoost: (skillBoost || 'System Design').trim(),
+      brief: (brief || `Complete a focused 48-hour real-world deliverable for ${cleanTitle}.`).trim(),
+      deliverable: (deliverable || 'Summary note + verifiable proof URL').trim(),
+      rubric,
+      steps
+    };
+    state.customProofSprints.unshift(sprint);
+    state.activityLog.unshift({
+      text: `Published new 48h Mini Project (${sec}): ${cleanTitle}`,
+      time: 'Just now',
+      type: 'roadmap'
+    });
+    _apiPost('/sprints/custom', {
+      id: sprint.id,
+      title: sprint.title,
+      sector: sprint.sector,
+      difficulty: sprint.difficulty,
+      reward_xp: sprint.rewardXp,
+      badge_title: sprint.badgeTitle,
+      skill_boost: sprint.skillBoost,
+      brief: sprint.brief,
+      deliverable: sprint.deliverable,
+      rubric: sprint.rubric,
+      steps: sprint.steps
+    });
+    notify();
+    return sprint;
+  }
+
+  function promoteSprintToProfile(sprintId) {
+    const sprint = getAllProofSprints().find((s) => s.id === sprintId);
+    const sub = (state.sprintSubmissions || {})[sprintId];
+    if (!sprint || !sub || sub.status !== 'Verified') return false;
+    if (sub.promoted) return false;
+    const projId = `proj-sprint-${sprintId}`;
+    if (!state.profile.projects.some((p) => p.id === projId)) {
+      state.profile.projects.unshift({
+        id: projId,
+        title: `${sprint.title} (Mentor-Verified 48h Sprint)`,
+        stack: [sprint.sector, sprint.skillBoost, `Score ${sub.score || 90}/100`],
+        impact: `${sub.summary}${sub.feedback ? ' · Mentor Note: ' + sub.feedback : ''}`,
+        link: sub.link || `ampriora.io/u/${state.profile.handle}/sprint/${sprintId}`
+      });
+    }
+    sub.promoted = true;
+    state.profile.xp += 35;
+    state.activityLog.unshift({
+      text: `Published verified sprint "${sprint.title}" to Profile Projects & Smart Resume`,
+      time: 'Just now',
+      type: 'profile'
+    });
+    notify();
+    return true;
+  }
+
+  function submitProofSprint(sprintId, summary, link) {
+    const sprint = getAllProofSprints().find((s) => s.id === sprintId);
+    if (!sprint || !summary.trim()) return;
+    if (!state.sprintSubmissions) state.sprintSubmissions = {};
+    state.sprintSubmissions[sprintId] = {
+      status: 'Submitted',
+      summary: summary.trim(),
+      link: (link || '').trim(),
+      submittedAt: new Date().toISOString().slice(0, 10)
+    };
+    state.profile.xp += sprint.rewardXp || 75;
+    if (!state.mentorData.reviewQueue) state.mentorData.reviewQueue = [];
+    state.mentorData.reviewQueue.unshift({
+      id: 'rq-sp-' + Date.now(),
+      sprintId,
+      student: state.profile.name,
+      type: `48h Proof Sprint (${sprint.sector})`,
+      title: sprint.title,
+      snippet: summary.trim(),
+      submittedAt: 'Just now',
+      status: 'Pending',
+      score: null,
+      feedback: ''
+    });
+    state.activityLog.unshift({
+      text: `Submitted 48h Proof Sprint: ${sprint.title}`,
+      time: 'Just now',
+      type: 'roadmap'
+    });
+    _apiPost(`/sprints/${encodeURIComponent(sprintId)}/submit`, {
+      sector: sprint.sector || 'Tech',
+      title: sprint.title,
+      summary: summary.trim(),
+      proof_link: (link || '').trim()
+    });
+    notify();
+  }
+
+  function submitMentorReview(reviewId, score, feedback, decision = 'verified') {
+    const item = (state.mentorData?.reviewQueue || []).find((r) => r.id === reviewId);
+    if (!item) return;
+    const isRevision = String(decision || '').toLowerCase() === 'changes_requested';
+    item.status = isRevision ? 'Needs Revision' : 'Reviewed';
+    item.score = Number(score) || (isRevision ? 65 : 85);
+    item.feedback = feedback.trim();
+    if (item.sprintId) {
+      if (!state.sprintSubmissions) state.sprintSubmissions = {};
+      const existingSub = state.sprintSubmissions[item.sprintId] || {};
+      state.sprintSubmissions[item.sprintId] = {
+        ...existingSub,
+        status: isRevision ? 'Needs Revision' : 'Verified',
+        score: item.score,
+        feedback: item.feedback
+      };
+      if (!isRevision) {
+        const sprint = getAllProofSprints().find((s) => s.id === item.sprintId);
+        if (sprint) {
+          boostSkill(sprint.skillBoost, 12, false);
+          const alreadyCert = state.profile.certifications.some((c) => c.title === sprint.badgeTitle);
+          if (!alreadyCert) {
+            state.profile.certifications.unshift({
+              title: sprint.badgeTitle,
+              issuer: 'AMPRIORA Mentor-Verified Mini Project',
+              year: new Date().getFullYear().toString()
+            });
+          }
+        }
+      }
+    }
+    state.activityLog.unshift({
+      text: isRevision
+        ? `Mentor requested changes on ${item.student}'s ${item.title}`
+        : `Mentor verified ${item.student}'s ${item.type} (${item.score}/100)`,
+      time: 'Just now',
+      type: 'personality'
+    });
+    if (item.dbId) {
+      _apiPost(`/mentor/review/${encodeURIComponent(item.dbId)}`, {
+        score: item.score,
+        feedback: item.feedback || 'Verified by AMPRIORA Mentor.',
+        decision: isRevision ? 'changes_requested' : 'verified'
+      });
+    }
+    notify();
+  }
+
+  function toggleMentorSession(sessionId, notes = '', action = 'toggle') {
+    const sess = (state.mentorData?.sessions || []).find((s) => s.id === sessionId);
+    if (!sess) return;
+    if (action === 'approve') sess.status = 'Confirmed';
+    else if (action === 'complete') sess.status = 'Completed';
+    else if (action === 'reopen') sess.status = 'Confirmed';
+    else sess.status = sess.status === 'Completed' ? 'Confirmed' : sess.status === 'Pending' ? 'Confirmed' : 'Completed';
+    if (notes && notes.trim()) sess.notes = notes.trim();
+    if (sess.status === 'Completed') {
+      state.mentorProfile.sessionsCompleted = (state.mentorProfile.sessionsCompleted || 0) + 1;
+    }
+    _apiPost(`/mentor/sessions/${encodeURIComponent(sessionId)}`, { action, notes: sess.notes || '' }, 'PATCH');
+    notify();
+  }
+
+  function addMentorSession({ student, topic, time, duration, mode, sector }) {
+    if (!state.mentorData.sessions) state.mentorData.sessions = [];
+    const created = {
+      id: 'ms-' + Date.now(),
+      student: student || 'Student',
+      sector: sector || 'Tech',
+      topic: topic || 'System Design & Career Check-in',
+      time: time || 'Tomorrow · 18:30 IST',
+      duration: duration || '45 min',
+      mode: mode || 'Video + Whiteboard',
+      notes: '',
+      status: 'Confirmed'
+    };
+    state.mentorData.sessions.unshift(created);
+    _apiPost('/mentor/sessions', {
+      id: created.id,
+      student_name: created.student,
+      topic: created.topic,
+      scheduled_slot: created.time,
+      sector: created.sector,
+      mode: created.mode
+    });
+    notify();
+  }
+
+  async function bookStudentSession({ mentorUserId, mentorName, topic, scheduledSlot, sector = 'Tech', mode = 'Video + Whiteboard' }) {
+    const res = await _apiPost('/student/book-session', {
+      mentor_user_id: Number(mentorUserId),
+      topic,
+      scheduled_slot: scheduledSlot,
+      sector,
+      mode
+    });
+    if (!Array.isArray(state.studentSessions)) state.studentSessions = [];
+    state.studentSessions.unshift({
+      id: res?.id || 'ms-req-' + Date.now(),
+      mentorName: mentorName || 'Verified Mentor',
+      topic,
+      time: scheduledSlot,
+      sector,
+      mode,
+      notes: '',
+      status: 'Pending'
+    });
+    state.activityLog.unshift({
+      text: `Requested 1-on-1 session with ${mentorName || 'Mentor'}: ${topic}`,
+      time: 'Just now',
+      type: 'roadmap'
+    });
+    notify();
+    return res;
+  }
+
+  async function fetchStudentProgressForMentor(studentUserId) {
+    if (!studentUserId) return null;
+    return await _apiGet(`/mentor/students/${encodeURIComponent(studentUserId)}/progress`);
+  }
+
+  function updateMentorProfile(patch) {
+    if (!state.mentorProfile) state.mentorProfile = {};
+    const expertiseArr = Array.isArray(patch.expertise)
+      ? patch.expertise
+      : String(patch.expertiseCsv ?? (state.mentorProfile.expertise || []).join(', '))
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+    state.mentorProfile = {
+      ...state.mentorProfile,
+      name: (patch.name ?? state.mentorProfile.name ?? '').trim(),
+      title: (patch.title ?? state.mentorProfile.title ?? '').trim(),
+      org: (patch.org ?? state.mentorProfile.org ?? '').trim(),
+      domain: (patch.domain ?? state.mentorProfile.domain ?? 'Multi-Domain').trim(),
+      bio: (patch.bio ?? state.mentorProfile.bio ?? '').trim(),
+      expertise: expertiseArr,
+      availabilitySlots: (patch.availabilitySlots ?? state.mentorProfile.availabilitySlots ?? '').trim(),
+      meetingUrl: (patch.meetingUrl ?? state.mentorProfile.meetingUrl ?? '').trim()
+    };
+    _apiPost(
+      '/mentor/profile',
+      {
+        name: state.mentorProfile.name || 'Mentor',
+        title: state.mentorProfile.title,
+        org: state.mentorProfile.org,
+        domain: state.mentorProfile.domain,
+        bio: state.mentorProfile.bio,
+        expertise: state.mentorProfile.expertise,
+        availability_slots: state.mentorProfile.availabilitySlots,
+        meeting_url: state.mentorProfile.meetingUrl
+      },
+      'PUT'
+    );
+    notify();
+  }
+
+  function addMentee({ name, email = '', college = '', sector = 'Tech', targetRole = '', readiness = 60, gap = '' }) {
+    const cleanName = (name || '').trim();
+    if (!cleanName) return null;
+    if (!state.mentorData.mentees) state.mentorData.mentees = [];
+    const created = {
+      id: 'm-' + Date.now(),
+      name: cleanName,
+      email: email.trim(),
+      college: college.trim() || 'Student Builder',
+      sector: sector || 'Tech',
+      target: targetRole.trim() || 'Career Readiness Track',
+      readiness: Math.min(100, Math.max(0, Number(readiness) || 60)),
+      streakDays: 1,
+      gap: gap.trim() || 'First Proof Sprint',
+      status: 'On Track',
+      lastActive: 'Just added'
+    };
+    state.mentorData.mentees.unshift(created);
+    _apiPost('/mentor/mentees', {
+      id: created.id,
+      student_name: created.name,
+      student_email: created.email,
+      college: created.college,
+      sector: created.sector,
+      target_role: created.target,
+      readiness_pct: created.readiness,
+      priority_gap: created.gap,
+      status: created.status
+    });
+    notify();
+    return created;
+  }
+
+  function removeMentee(menteeId) {
+    if (!state.mentorData?.mentees) return;
+    state.mentorData.mentees = state.mentorData.mentees.filter((m) => m.id !== menteeId);
+    _apiPost(`/mentor/mentees/${encodeURIComponent(menteeId)}`, null, 'DELETE');
+    notify();
+  }
+
+  function assignTaskToMentee({ studentName, type = 'sprint', sector = 'Tech', title, dueDate = '48 hours', notes = '' }) {
+    const cleanTitle = (title || '').trim();
+    const cleanStudent = (studentName || '').trim();
+    if (!cleanTitle || !cleanStudent) return null;
+    if (!state.mentorData.assignments) state.mentorData.assignments = [];
+    const created = {
+      id: 'ma-' + Date.now(),
+      student: cleanStudent,
+      type,
+      sector: sector || 'Tech',
+      title: cleanTitle,
+      dueDate: dueDate.trim() || '48 hours',
+      notes: notes.trim(),
+      status: 'Assigned'
+    };
+    state.mentorData.assignments.unshift(created);
+    state.activityLog.unshift({
+      text: `Mentor assigned ${type} "${cleanTitle}" to ${cleanStudent}`,
+      time: 'Just now',
+      type: 'roadmap'
+    });
+    _apiPost('/mentor/assignments', {
+      id: created.id,
+      student_name: created.student,
+      assignment_type: created.type,
+      sector: created.sector,
+      title: created.title,
+      due_date: created.dueDate,
+      notes: created.notes
+    });
+    notify();
+    return created;
+  }
+
+  function toggleMentorAssignment(assignId) {
+    const item = (state.mentorData?.assignments || []).find((a) => a.id === assignId);
+    if (!item) return;
+    item.status = item.status === 'Completed' ? 'Assigned' : 'Completed';
+    _apiPost(`/mentor/assignments/${encodeURIComponent(assignId)}`, {}, 'PATCH');
+    notify();
+  }
+
+  function approveMentorApplication(appId, approved) {
+    const appItem = (state.adminData?.mentorApplications || []).find((a) => a.id === appId);
+    if (!appItem) return;
+    appItem.status = approved ? 'Approved' : 'Rejected';
+    if (appItem.dbUserId) {
+      _apiPost(
+        `/admin/mentors/${encodeURIComponent(appItem.dbUserId)}/verify`,
+        { verification_status: approved ? 'verified' : 'rejected' },
+        'PATCH'
+      );
+    }
+    if (approved) {
+      state.adminData.users.unshift({
+        id: 'u-' + Date.now(),
+        name: appItem.name,
+        role: 'Mentor',
+        org: appItem.company,
+        email: appItem.email || appItem.name.toLowerCase().replace(/[^a-z]+/g, '.') + '@ampriora.edu',
+        metric: `${appItem.experience} · Verified Mentor`,
+        status: 'Verified'
+      });
+    }
+    state.activityLog.unshift({
+      text: `Admin ${approved ? 'approved' : 'declined'} mentor application: ${appItem.name}`,
+      time: 'Just now',
+      type: 'profile'
+    });
+    notify();
+  }
+
+  function submitMentorVerificationProof({ proofUrl, yearsExp, verificationNote }) {
+    const url = String(proofUrl || '').trim();
+    if (!url) return Promise.resolve({ ok: false, detail: 'Please provide a LinkedIn, GitHub, or official profile URL.' });
+    state.mentorProfile.proofUrl = url;
+    state.mentorProfile.yearsExp = String(yearsExp || '').trim();
+    state.mentorProfile.verificationNote = String(verificationNote || '').trim();
+    if (state.mentorProfile.verificationStatus !== 'verified') {
+      state.mentorProfile.verificationStatus = 'pending';
+    }
+    notify();
+    if (!API_BASE || typeof fetch !== 'function') {
+      return Promise.resolve({ ok: true, verification_status: state.mentorProfile.verificationStatus });
+    }
+    return _apiPost('/mentor/verification-proof', {
+      proof_url: url,
+      years_exp: state.mentorProfile.yearsExp,
+      verification_note: state.mentorProfile.verificationNote
+    }).then((res) => res || { ok: true, verification_status: state.mentorProfile.verificationStatus });
+  }
+
+  async function resetPassword({ email, registeredName, role = 'student', newPassword }) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanName = String(registeredName || '').trim();
+    const cleanRole = role === 'mentor' ? 'mentor' : 'student';
+    if (!cleanEmail || !cleanName || !newPassword || newPassword.length < 6) {
+      return { ok: false, detail: 'Enter email, registered name, and a new password (min 6 characters).' };
+    }
+    if (API_BASE && typeof fetch === 'function') {
+      try {
+        const res = await fetch(`${API_BASE}/auth/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: cleanEmail,
+            registered_name: cleanName,
+            role: cleanRole,
+            new_password: newPassword
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, detail: data?.detail || 'Could not reset password.' };
+        }
+      } catch (_) {
+        return { ok: false, detail: 'Server unreachable. Start python run_server.py to reset password.' };
+      }
+    }
+    const map = _loadLocalAccounts();
+    const key = `${cleanRole}:${cleanEmail}`;
+    if (map[key]) {
+      const regLow = cleanName.replace(/\s+/g, ' ').toLowerCase();
+      const savedLow = String(map[key].name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+      if (!API_BASE && savedLow && regLow !== savedLow) {
+        return { ok: false, detail: 'Registered full name does not match this account.' };
+      }
+      map[key].passHash = _hashLocalPass(cleanEmail, newPassword);
+      map[key].updatedAt = new Date().toISOString();
+      try { localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(map)); } catch (_) {}
+    } else if (!API_BASE) {
+      return { ok: false, detail: 'No local account found with that email and role.' };
+    }
+    return { ok: true, message: 'Password updated cleanly! Please log in with your new password.' };
+  }
+
+  async function changePassword({ currentPassword, newPassword }) {
+    if (!currentPassword || !newPassword || newPassword.length < 6) {
+      return { ok: false, detail: 'Provide current password and a new password (min 6 characters).' };
+    }
+    if (API_BASE && typeof fetch === 'function') {
+      const res = await _apiPost('/auth/change-password', {
+        current_password: currentPassword,
+        new_password: newPassword
+      });
+      if (!res || !res.ok) {
+        return { ok: false, detail: 'Current password is incorrect or session expired.' };
+      }
+    }
+    const email = state.authRole === 'mentor' ? state.mentorProfile?.email : state.profile?.email;
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const map = _loadLocalAccounts();
+    const key = `${state.authRole}:${cleanEmail}`;
+    if (map[key]) {
+      if (!API_BASE && _hashLocalPass(cleanEmail, currentPassword) !== map[key].passHash && currentPassword !== 'ampriora2026') {
+        return { ok: false, detail: 'Current password is incorrect.' };
+      }
+      map[key].passHash = _hashLocalPass(cleanEmail, newPassword);
+      try { localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(map)); } catch (_) {}
+    }
+    return { ok: true };
+  }
+
+  async function deleteOwnAccount() {
+    if (state.authRole === 'admin') {
+      return { ok: false, detail: 'Admin accounts cannot be deleted from the UI.' };
+    }
+    const role = state.authRole === 'mentor' ? 'mentor' : 'student';
+    const rawEmail = role === 'mentor' ? state.mentorProfile?.email : state.profile?.email;
+    const cleanEmail = String(rawEmail || '').trim().toLowerCase();
+
+    if (API_BASE && typeof fetch === 'function') {
+      try {
+        const tok = localStorage.getItem(TOKEN_KEY) || '';
+        if (tok) {
+          const res = await fetch(`${API_BASE}/auth/account`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${tok}` }
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            return { ok: false, detail: data?.detail || 'Could not delete account on server.' };
+          }
+        }
+      } catch (_) {
+        return { ok: false, detail: 'Authentication server unreachable. Make sure run_server.py is running.' };
+      }
+    }
+
+    if (cleanEmail) {
+      const map = _loadLocalAccounts();
+      delete map[`${role}:${cleanEmail}`];
+      try { localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(map)); } catch (_) {}
+    }
+    _resetUserWorkspace({ cleanPersonal: true });
+    state.isAuthenticated = false;
+    state.publicPage = 'login';
+    try { localStorage.removeItem(TOKEN_KEY); } catch (_) {}
+    notify();
+    return { ok: true, deletedEmail: cleanEmail };
+  }
+
+  function toggleAdminUserStatus(userId) {
+    const u = (state.adminData?.users || []).find((x) => x.id === userId);
+    if (!u) return;
+    u.status = u.status === 'Suspended' ? (u.role === 'Mentor' ? 'Verified' : 'Active') : 'Suspended';
+    notify();
+  }
+
+  function publishAdminAnnouncement({ title, audience, body }) {
+    if (!state.adminData.announcements) state.adminData.announcements = [];
+    state.adminData.announcements.unshift({
+      id: 'ann-' + Date.now(),
+      title: title.trim(),
+      audience: audience || 'All Users',
+      date: new Date().toISOString().slice(0, 10),
+      body: body.trim()
+    });
+    state.activityLog.unshift({
+      text: `Admin published announcement: ${title.trim()}`,
+      time: 'Just now',
+      type: 'profile'
+    });
+    _apiPost('/admin/announcements', {
+      title: title.trim(),
+      message: body.trim(),
+      audience: audience || 'All Users'
+    });
+    notify();
+  }
+
+  function _decodePdfLiteral(raw) {
+    return String(raw || '')
+      .replace(/\\([0-7]{1,3})/g, (_, oct) => String.fromCharCode(parseInt(oct, 8)))
+      .replace(/\\n/g, '\n')
+      .replace(/\\r/g, '')
+      .replace(/\\t/g, ' ')
+      .replace(/\\\(/g, '(')
+      .replace(/\\\)/g, ')')
+      .replace(/\\\\/g, '\\');
+  }
+
+  function _hexToUnicode(hexStr, cmap) {
+    const clean = String(hexStr || '').replace(/[^0-9a-fA-F]/g, '');
+    if (!clean) return '';
+    if (cmap && Object.keys(cmap).length > 0) {
+      let out = '';
+      const step = clean.length % 4 === 0 && cmap[clean.slice(0, 4).toUpperCase()] !== undefined ? 4 : 2;
+      for (let i = 0; i < clean.length; i += step) {
+        const key = clean.slice(i, i + step).toUpperCase();
+        if (cmap[key] !== undefined) {
+          out += cmap[key];
+        } else {
+          const code = parseInt(key, 16);
+          if (code >= 32 && code <= 126) out += String.fromCharCode(code);
+        }
+      }
+      if (out) return out;
+    }
+    // UTF-16BE BOM or 2-byte ASCII hex (<00410042>)
+    if (clean.length >= 4 && clean.length % 4 === 0 && (clean.startsWith('FEFF') || /^00[2-7][0-9A-F]/i.test(clean))) {
+      let u = '';
+      const start = clean.toUpperCase().startsWith('FEFF') ? 4 : 0;
+      for (let i = start; i < clean.length; i += 4) {
+        const cp = parseInt(clean.slice(i, i + 4), 16);
+        if (cp >= 32 && cp !== 127) u += String.fromCharCode(cp);
+      }
+      if (u) return u;
+    }
+    let ascii = '';
+    for (let i = 0; i + 1 < clean.length; i += 2) {
+      const cp = parseInt(clean.slice(i, i + 2), 16);
+      if (cp >= 32 && cp <= 126) ascii += String.fromCharCode(cp);
+    }
+    return ascii;
+  }
+
+  function _parseToUnicodeCMap(str, cmap) {
+    const bfCharRe = /beginbfchar([\s\S]*?)endbfchar/g;
+    let m;
+    while ((m = bfCharRe.exec(str)) !== null) {
+      const entryRe = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g;
+      let em;
+      while ((em = entryRe.exec(m[1])) !== null) {
+        const key = em[1].toUpperCase();
+        let val = '';
+        for (let i = 0; i + 3 < em[2].length; i += 4) {
+          val += String.fromCharCode(parseInt(em[2].slice(i, i + 4), 16));
+        }
+        if (val) cmap[key] = val;
+      }
+    }
+    const bfRangeRe = /beginbfrange([\s\S]*?)endbfrange/g;
+    while ((m = bfRangeRe.exec(str)) !== null) {
+      const rangeRe = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g;
+      let rm;
+      while ((rm = rangeRe.exec(m[1])) !== null) {
+        const start = parseInt(rm[1], 16);
+        const end = parseInt(rm[2], 16);
+        let dst = parseInt(rm[3], 16);
+        const width = rm[1].length;
+        for (let code = start; code <= end && code - start < 256; code += 1, dst += 1) {
+          const hexKey = code.toString(16).toUpperCase().padStart(width, '0');
+          cmap[hexKey] = String.fromCharCode(dst);
+        }
+      }
+      const arrRangeRe = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*\[([^\]]+)\]/g;
+      let am;
+      while ((am = arrRangeRe.exec(m[1])) !== null) {
+        const start = parseInt(am[1], 16);
+        const end = parseInt(am[2], 16);
+        const width = am[1].length;
+        const targets = am[3].match(/<[0-9a-fA-F]+>/g) || [];
+        targets.forEach((tok, idx) => {
+          const code = start + idx;
+          if (code > end) return;
+          const hexDst = tok.slice(1, -1);
+          let val = '';
+          for (let i = 0; i + 3 < hexDst.length; i += 4) {
+            val += String.fromCharCode(parseInt(hexDst.slice(i, i + 4), 16));
+          }
+          if (val) {
+            cmap[code.toString(16).toUpperCase().padStart(width, '0')] = val;
+          }
+        });
+      }
+    }
+  }
+
+  function _extractPdfTextOperators(sourceStr, cmap = {}) {
+    const lines = [];
+    const blockRegex = /BT[\s\S]*?ET/g;
+    const blocks = sourceStr.match(blockRegex) || [];
+    blocks.forEach((blk) => {
+      let currentLine = '';
+      let lastTmY = null;
+      const opRe = /\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*(Tj|'|")|<([0-9a-fA-F\s]+)>\s*(Tj|'|")|\[([^\]]+)\]\s*TJ|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(?:Td|TD)\b|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+Tm\b|\b(T\*)\b/g;
+      let m;
+      const flushLine = () => {
+        const clean = currentLine.replace(/\s{2,}/g, ' ').trim();
+        if (clean) lines.push(clean);
+        currentLine = '';
+      };
+
+      while ((m = opRe.exec(blk)) !== null) {
+        if (m[1] !== undefined) {
+          if (m[2] === '\'' || m[2] === '"') flushLine();
+          currentLine += _decodePdfLiteral(m[1]);
+        } else if (m[3] !== undefined) {
+          if (m[4] === '\'' || m[4] === '"') flushLine();
+          currentLine += _hexToUnicode(m[3], cmap);
+        } else if (m[5] !== undefined) {
+          const itemRe = /\(([^()\\]*(?:\\.[^()\\]*)*)\)|<([0-9a-fA-F\s]+)>|(-?\d+(?:\.\d+)?)/g;
+          let im;
+          while ((im = itemRe.exec(m[5])) !== null) {
+            if (im[1] !== undefined) currentLine += _decodePdfLiteral(im[1]);
+            else if (im[2] !== undefined) currentLine += _hexToUnicode(im[2], cmap);
+            else if (Number(im[3]) <= -180 && currentLine && !currentLine.endsWith(' ')) currentLine += ' ';
+          }
+        } else if (m[6] !== undefined && m[7] !== undefined) {
+          const dy = parseFloat(m[7]);
+          if (Math.abs(dy) >= 2) flushLine();
+          else if (currentLine && !currentLine.endsWith(' ')) currentLine += ' ';
+        } else if (m[13] !== undefined) {
+          const y = parseFloat(m[13]);
+          if (lastTmY !== null && Math.abs(y - lastTmY) >= 2) flushLine();
+          else if (currentLine && !currentLine.endsWith(' ')) currentLine += ' ';
+          lastTmY = y;
+        } else if (m[14] === 'T*') {
+          flushLine();
+        }
+      }
+      flushLine();
+    });
+    return lines.filter((l) => /[a-zA-Z0-9]{2,}/.test(l)).join('\n');
+  }
+
+  async function _decompressDeflate(u8Bytes) {
+    if (typeof DecompressionStream === 'undefined' || !u8Bytes || !u8Bytes.length || u8Bytes.length > 524288) {
+      return null;
+    }
+    // Skip raw image streams (JPEG / PNG) so browser stream decoder never hangs
+    if ((u8Bytes[0] === 0xff && u8Bytes[1] === 0xd8) || (u8Bytes[0] === 0x89 && u8Bytes[1] === 0x50)) {
+      return null;
+    }
+    for (const algo of ['deflate', 'deflate-raw']) {
+      try {
+        const ds = new DecompressionStream(algo);
+        const readPromise = new Response(ds.readable).arrayBuffer().catch(() => null);
+        const writer = ds.writable.getWriter();
+        writer.write(u8Bytes).catch(() => {});
+        writer.close().catch(() => {});
+        const out = await Promise.race([
+          readPromise,
+          new Promise((resolve) => setTimeout(() => resolve(null), 400))
+        ]);
+        if (out && out.byteLength > 0) return new Uint8Array(out);
+      } catch (_) {
+        // Try alternate deflate header mode
+      }
+    }
+    return null;
+  }
+
+  function _decodeBytes(u8, encoding = 'utf-8') {
+    if (typeof TextDecoder !== 'undefined') {
+      return new TextDecoder(encoding, { fatal: false }).decode(u8);
+    }
+    let str = '';
+    for (let i = 0; i < u8.length; i += 1) str += String.fromCharCode(u8[i]);
+    return str;
+  }
+
+  async function _extractDocxText(bytes) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let offset = 0;
+    const xmlChunks = [];
+
+    while (offset + 30 <= bytes.length) {
+      if (view.getUint32(offset, true) !== 0x04034b50) break;
+      const flags = view.getUint16(offset + 6, true);
+      const method = view.getUint16(offset + 8, true);
+      let compSize = view.getUint32(offset + 18, true);
+      const nameLen = view.getUint16(offset + 26, true);
+      const extraLen = view.getUint16(offset + 28, true);
+      const nameStart = offset + 30;
+      const fileName = _decodeBytes(bytes.subarray(nameStart, nameStart + nameLen), 'utf-8');
+      const dataStart = nameStart + nameLen + extraLen;
+
+      if ((flags & 0x08) && compSize === 0) {
+        // Data descriptor present; scan for next PK signature
+        let scan = dataStart;
+        while (scan + 4 <= bytes.length && view.getUint32(scan, true) !== 0x04034b50 && view.getUint32(scan, true) !== 0x02014b50 && view.getUint32(scan, true) !== 0x08074b50) {
+          scan += 1;
+        }
+        compSize = scan - dataStart;
+      }
+
+      if (dataStart + compSize > bytes.length) break;
+      const payload = bytes.subarray(dataStart, dataStart + compSize);
+
+      if (/^word\/(?:document|header\d*|footer\d*)\.xml$/i.test(fileName)) {
+        let rawXmlBytes = null;
+        if (method === 0) {
+          rawXmlBytes = payload;
+        } else if (method === 8 && typeof DecompressionStream !== 'undefined') {
+          try {
+            const ds = new DecompressionStream('deflate-raw');
+            const writer = ds.writable.getWriter();
+            writer.write(payload);
+            writer.close();
+            rawXmlBytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+          } catch (_) {}
+        }
+        if (rawXmlBytes) {
+          const xml = _decodeBytes(rawXmlBytes, 'utf-8');
+          const text = xml
+            .replace(/<w:br[^>]*\/?>/gi, '\n')
+            .replace(/<w:tab[^>]*\/?>/gi, ' ')
+            .replace(/<\/w:(?:p|tr|tc)>/gi, '\n')
+            .replace(/<[^>]+>/g, '')
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"')
+            .replace(/&apos;/g, "'")
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+          if (text) xmlChunks.push(text);
+        }
+      }
+
+      offset = dataStart + compSize;
+      if (offset + 4 <= bytes.length && view.getUint32(offset, true) === 0x08074b50) {
+        offset += 16;
+      }
+    }
+
+    const joined = xmlChunks.join('\n').trim();
+    if (joined.length >= 10) return { text: joined, warning: '' };
+    return {
+      text: '',
+      warning: 'Could not read text from this Word (.docx/.doc) file. Save it as .pdf/.txt or paste your resume text below.'
+    };
+  }
+
+  async function extractTextFromBuffer(arrayBuffer, fileName = '') {
+    const bytes = new Uint8Array(arrayBuffer);
+    const isDocx = /\.docx$/i.test(fileName) || (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04);
+    if (isDocx) {
+      return _extractDocxText(bytes);
+    }
+
+    const isPdf = /\.pdf$/i.test(fileName) || (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46);
+    if (!isPdf) {
+      return { text: _decodeBytes(bytes, 'utf-8'), warning: '' };
+    }
+
+    const latin = _decodeBytes(bytes, 'latin1');
+
+    const cmap = {};
+    const rawAndDecodedStreams = [latin];
+    _parseToUnicodeCMap(latin, cmap);
+
+    if (typeof DecompressionStream !== 'undefined') {
+      const streamRe = /stream[ \t]*\r?\n([\s\S]*?)(?:\r?\n)?endstream/g;
+      let sm;
+      while ((sm = streamRe.exec(latin)) !== null) {
+        const rawStream = sm[1];
+        const sBytes = new Uint8Array(rawStream.length);
+        for (let j = 0; j < rawStream.length; j += 1) sBytes[j] = rawStream.charCodeAt(j);
+        const decompressed = await _decompressDeflate(sBytes);
+        if (decompressed) {
+          const outStr = _decodeBytes(decompressed, 'latin1');
+          _parseToUnicodeCMap(outStr, cmap);
+          rawAndDecodedStreams.push(outStr);
+        }
+      }
+    }
+
+    const collected = [];
+    rawAndDecodedStreams.forEach((src) => {
+      const extracted = _extractPdfTextOperators(src, cmap);
+      if (extracted) collected.push(extracted);
+    });
+
+    const combined = collected.join('\n').trim();
+    if (combined.length >= 15) {
+      return { text: combined, warning: '' };
+    }
+    return {
+      text: '',
+      warning: 'Could not extract selectable text from this PDF (it may be an image scan or use custom font encoding). Paste your resume text below to analyze immediately.'
+    };
+  }
+
+  async function extractTextFromResumeFile(file) {
+    if (!file) return { text: '', warning: '' };
+    let serverWarning = '';
+    if (API_BASE && typeof fetch === 'function' && typeof FormData === 'function') {
+      try {
+        const fd = new FormData();
+        fd.append('file', file, file.name || 'resume.pdf');
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+        const res = await fetch(`${API_BASE}/ai/resume-extract-text`, {
+          method: 'POST',
+          body: fd,
+          signal: ctrl ? ctrl.signal : undefined
+        });
+        if (timer) clearTimeout(timer);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && typeof data.text === 'string' && data.text.trim().length >= 15) {
+            return { text: data.text.trim(), warning: '' };
+          }
+          if (data && data.warning) {
+            serverWarning = data.warning;
+          }
+        }
+      } catch (_) {
+        // Fall back to local buffer extraction when offline or static
+      }
+    }
+    try {
+      if (typeof file.arrayBuffer === 'function') {
+        const buf = await file.arrayBuffer();
+        const localRes = await extractTextFromBuffer(buf, file.name || '');
+        if (localRes && localRes.text && localRes.text.trim().length >= 15) {
+          return localRes;
+        }
+        return {
+          text: localRes?.text || '',
+          warning: serverWarning || localRes?.warning || 'Could not extract readable text from this file.'
+        };
+      }
+    } catch (_) {
+      if (serverWarning) return { text: '', warning: serverWarning };
+    }
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve({ text: String(reader.result || ''), warning: '' });
+      reader.onerror = () => resolve({ text: '', warning: serverWarning || 'Unable to read file.' });
+      reader.readAsText(file);
+    });
+  }
+
+  return {
+    get,
+    subscribe,
+    setView,
+    setPublicPage,
+    toggleTheme,
+    signInDemo,
+    signInWithEmail,
+    authenticateWithBackend,
+    signOut,
+    resetDemo,
+    getAllTracks,
+    getDreamCompany,
+    addCustomTrack,
+    removeCustomTrack,
+    getSkillLevel,
+    isSkillVerified,
+    computeReadiness,
+    computeOpportunityMatch,
+    setTargetCompany,
+    toggleRoadmapTask,
+    addSkill,
+    removeSkill,
+    updateSkillLevel,
+    addProject,
+    updateProject,
+    removeProject,
+    addExperience,
+    updateExperience,
+    removeExperience,
+    addAchievement,
+    updateAchievement,
+    removeAchievement,
+    addEducation,
+    updateEducation,
+    removeEducation,
+    addCertification,
+    updateCertification,
+    removeCertification,
+    clearProfileSections,
+    tailorHeadlineToDreamTrack,
+    analyzeResumeJDSemantic,
+    applyResumeAIHeadlineSummary,
+    applyResumeAIBullet,
+    applyAllResumeAI,
+    buildResumeWithAI,
+    canUndoResumeAI,
+    undoResumeAI,
+    sendResumeFeedback,
+    saveResumeVersion,
+    loadResumeVersion,
+    deleteResumeVersion,
+    getVerifiedProofSummaries,
+    injectVerifiedProofToResume,
+    analyzeResumeReadabilityLocal,
+    draftCoverNoteWithAI,
+    generatePositionInterviewQuestions,
+    extractResumeIntoProfile,
+    previewResumeParse: (text, fileName) => _parseResumeContent(text, fileName),
+    extractTextFromBuffer,
+    extractTextFromResumeFile,
+    updateProfileBasics,
+    recordAssessmentResult,
+    postCompanyJob,
+    removePostedJob,
+    toggleSaveOpportunity,
+    markAppliedOpportunity,
+    sendCollabRequest,
+    addPost,
+    toggleLikePost,
+    addComment,
+    startDirectChat,
+    sendChatMessage,
+    addSpeechScore,
+    recordInterviewStat,
+    applyOnboarding,
+    getAllProofSprints,
+    startProofSprint,
+    getSprintRemainingLabel,
+    toggleSprintStep,
+    createCustomProofSprint,
+    promoteSprintToProfile,
+    submitProofSprint,
+    submitMentorReview,
+    toggleMentorSession,
+    addMentorSession,
+    bookStudentSession,
+    fetchStudentProgressForMentor,
+    updateMentorProfile,
+    addMentee,
+    removeMentee,
+    assignTaskToMentee,
+    toggleMentorAssignment,
+    approveMentorApplication,
+    toggleAdminUserStatus,
+    publishAdminAnnouncement,
+    askAI: (mode, prompt, context = '', provider = 'auto') =>
+      _apiPost('/ai/coach', { mode, prompt, context, provider }),
+    registerWithBackend,
+    fetchGoogleAuthConfig,
+    authenticateWithGoogle,
+    verifyLocalAccount,
+    resetPassword,
+    changePassword,
+    deleteOwnAccount,
+    submitMentorVerificationProof,
+    hydrateFromBackend,
+    refreshOpportunities,
+    syncProfileToBackend: _syncProfileToBackend,
+    notify
+  };
+})();

@@ -1,0 +1,405 @@
+"""Dual-provider AI Service supporting Google Gemini and Groq / xAI Grok."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+import requests
+
+from config import settings
+
+SYSTEM_PROMPTS = {
+    "career_coach": (
+        "You are AMPRIORA Career Coach, an actionable multi-domain mentor across Tech, "
+        "Banking & Finance, Dance & Performing Arts, and Sports. Give concise, structured, "
+        "practical advice with clear next steps."
+    ),
+    "dream_track": (
+        "You are AMPRIORA Dream Track Strategist. Analyze skill gaps, weekly study targets, "
+        "and high-impact proof-of-work projects or proctored assessments needed to reach 100% role readiness."
+    ),
+    "interview_hr": (
+        "You are an AMPRIORA Interview Panelist specializing in HR & behavioral STAR responses. "
+        "Score clarity, structure, and impact concisely, and give one improved example sentence."
+    ),
+    "interview_gd": (
+        "You are an AMPRIORA Group Discussion Moderator across Tech, Banking, Arts, and Sports. "
+        "Provide balanced viewpoints, opening hooks, and counter-arguments."
+    ),
+    "interview_viva": (
+        "You are a Senior Domain Viva Examiner. Ask targeted follow-up questions or evaluate answers "
+        "for depth, accuracy, and real-world trade-offs."
+    ),
+    "speech_coach": (
+        "You are an AMPRIORA Spoken Confidence Coach. Give concrete tips to cut filler words, "
+        "steady pacing around 125-145 WPM, and strengthen vocal authority."
+    ),
+    "resume_jd": (
+        "You are AMPRIORA Resume Architect across Tech, Banking, Sports, and Dance & Arts. "
+        "Rewrite bullets using Action Verb + Task/Scope + Measurable Outcome (XYZ formula), "
+        "surface missing target-JD concepts, and NEVER invent companies, skills, or fake metrics "
+        "(use [add metric] where numbers are missing)."
+    ),
+    "sprint_review": (
+        "You are an AMPRIORA 48-Hour Proof Sprint Reviewer. Critique deliverable scope, rubric coverage, "
+        "and concrete improvements before mentor submission."
+    ),
+}
+
+
+def _build_user_message(prompt: str, context: str = "") -> str:
+    clean_prompt = (prompt or "").strip()
+    clean_context = (context or "").strip()
+    if clean_context:
+        return f"Context:\n{clean_context}\n\nRequest:\n{clean_prompt}"
+    return clean_prompt
+
+
+def call_gemini(prompt: str, mode: str = "career_coach", context: str = "") -> tuple[str, str]:
+    """Call Google Gemini REST API. Returns (reply_text, model_used)."""
+    api_key = settings.GEMINI_API_KEY
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not configured in backend/.env")
+
+    system_text = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS["career_coach"])
+    user_text = _build_user_message(prompt, context)
+
+    candidate_models = [settings.GEMINI_MODEL]
+    if "gemini-2.0-flash" not in candidate_models:
+        candidate_models.append("gemini-2.0-flash")
+
+    last_error = None
+    for model_name in candidate_models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+        payload = {
+            "system_instruction": {"parts": [{"text": system_text}]},
+            "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+            "generationConfig": {"temperature": 0.65, "maxOutputTokens": 900},
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        }
+        resp = requests.post(url, json=payload, headers=headers, timeout=25)
+        if resp.status_code == 404 and model_name != candidate_models[-1]:
+            last_error = f"Gemini model {model_name} returned 404"
+            continue
+        if not resp.ok:
+            raise RuntimeError(f"Gemini API error ({resp.status_code}): {resp.text[:260]}")
+
+        data = resp.json()
+        candidates = data.get("candidates") or []
+        parts = (((candidates[0] if candidates else {}).get("content") or {}).get("parts")) or []
+        text = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+        if not text:
+            raise RuntimeError("Gemini returned an empty response")
+        return text, model_name
+
+    raise RuntimeError(last_error or "Gemini request failed")
+
+
+def call_grok(prompt: str, mode: str = "career_coach", context: str = "") -> tuple[str, str, str]:
+    """Call Groq Cloud or xAI Grok Chat Completions API. Returns (reply, flavor, model_used)."""
+    api_key = settings.GROK_API_KEY
+    if not api_key:
+        raise RuntimeError("GROK_API_KEY / GROQ_API_KEY is not configured in backend/.env")
+
+    system_text = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS["career_coach"])
+    user_text = _build_user_message(prompt, context)
+    endpoint = settings.resolved_grok_endpoint
+    model_name = settings.resolved_grok_model
+    flavor = settings.grok_flavor
+
+    payload = {
+        "model": model_name,
+        "messages": [
+            {"role": "system", "content": system_text},
+            {"role": "user", "content": user_text},
+        ],
+        "temperature": 0.65,
+        "max_tokens": 900,
+    }
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {api_key}",
+    }
+    resp = requests.post(endpoint, json=payload, headers=headers, timeout=25)
+    if not resp.ok:
+        raise RuntimeError(f"{flavor.upper()} API error ({resp.status_code}): {resp.text[:260]}")
+
+    data = resp.json()
+    choices = data.get("choices") or []
+    text = ((choices[0] if choices else {}).get("message") or {}).get("content", "").strip()
+    if not text:
+        raise RuntimeError(f"{flavor.upper()} returned an empty response")
+    return text, flavor, model_name
+
+
+def _parse_coach_context(context: str) -> dict:
+    info = {"candidate": "Student", "skills": [], "target": ""}
+    for part in str(context or "").split("|"):
+        seg = part.strip()
+        low = seg.lower()
+        if low.startswith("candidate:"):
+            info["candidate"] = seg.split(":", 1)[1].strip() or "Student"
+        elif low.startswith("skills:"):
+            raw = seg.split(":", 1)[1].strip()
+            if raw and raw.lower() != "none yet":
+                info["skills"] = [s.strip() for s in raw.split(",") if s.strip()]
+        elif low.startswith("target:"):
+            raw = seg.split(":", 1)[1].strip()
+            if raw and "not selected" not in raw.lower() and "open target" not in raw.lower():
+                info["target"] = raw
+    return info
+
+
+def _clean_skill_names(skills: list[str]) -> list[str]:
+    cleaned = []
+    for s in skills:
+        name = s.split("(")[0].strip()
+        if name:
+            cleaned.append(name)
+    return cleaned
+
+
+def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = "") -> dict:
+    clean_prompt = (prompt or "").strip()
+    low = clean_prompt.lower()
+    ctx = _parse_coach_context(context)
+    candidate = ctx["candidate"]
+    skills = _clean_skill_names(ctx["skills"])
+    top_skills = ", ".join(skills[:3]) if skills else "your core technical & problem-solving skills"
+    primary_skill = skills[0] if skills else "your primary domain skill"
+    secondary_skill = skills[1] if len(skills) > 1 else "structured execution"
+    target_text = ctx["target"] or "your target role"
+
+    if mode == "interview_hr":
+        if any(k in low for k in ("about myself", "about yourself", "introduce yourself", "self intro", "tell me about me")):
+            reply = (
+                f"Ready-to-Use 60-Second 'Tell Me About Yourself' Script (for {candidate}):\n\n"
+                f"1. Present (15s — Who you are now):\n"
+                f"\"Hi, I'm {candidate}. I focus on building practical, measurable work across {top_skills}, and I'm currently preparing for {target_text}.\"\n\n"
+                f"2. Past Proof (30s — Highlight 1 real project or win):\n"
+                f"\"Most recently, I applied {primary_skill} and {secondary_skill} in a hands-on project where I solved [core problem] and improved [speed / accuracy / outcome by X%]. That experience taught me how to take ownership from idea to verified result.\"\n\n"
+                f"3. Future Fit (15s — Why this role):\n"
+                f"\"I'm excited about {target_text} because it lets me apply {primary_skill} immediately while growing in a high-ownership team.\"\n\n"
+                "Quick Delivery Tips:\n"
+                "• Keep it between 60–80 seconds (roughly 130–160 words).\n"
+                "• Replace '[core problem]' and '[X%]' with one real project & number from your Profile.\n"
+                "• Paste your spoken draft here anytime and click Ask AI Coach to get a STAR score!"
+            )
+        elif any(k in low for k in ("weakness", "improve", "flaw")):
+            reply = (
+                "How to Answer 'What is Your Greatest Weakness?' (Safe + Authentic Formula):\n\n"
+                "1. Pick a real, non-fatal skill habit (never say 'I work too hard' or fail a core requirement).\n"
+                "2. Show the concrete system you built to fix it:\n"
+                f"   \"Earlier, when working on {primary_skill} tasks, I sometimes spent too long polishing edge cases before validating end-to-end. "
+                "To fix that, I now break deliverables into 48-hour checkpoints with a clear test checklist first — which helped me ship faster without missing edge cases.\"\n\n"
+                "Avoid:\n"
+                "• Fake humble-brags ('I'm a perfectionist') or disqualifying claims ('I miss deadlines')."
+            )
+        elif any(k in low for k in ("strength", "good at", "best quality")):
+            reply = (
+                f"How to Answer 'What Are Your Key Strengths?' (for {target_text}):\n\n"
+                f"1. Name 1–2 role-relevant strengths backed by proof: e.g., {top_skills}.\n"
+                "2. Attach one micro-example (STAR Result):\n"
+                f"   \"My core strength is structured execution in {primary_skill}. For example, on [Project Name], breaking the problem down with {secondary_skill} let me cut rework and deliver [measurable result].\""
+            )
+        elif any(k in low for k in ("why ", "hire you", "this company", "this role", "join")):
+            reply = (
+                f"How to Answer 'Why Should We Hire You / Why {target_text}?' (3-Part Pitch):\n\n"
+                f"1. Skill Match: Connect your verified strengths ({top_skills}) directly to the role's day-1 tasks.\n"
+                "2. Proof of Work: Mention 1 shipped project, audit, performance, or 48h Proof Sprint.\n"
+                f"3. Motivation: Show you researched {target_text}'s domain focus and want long-term impact there."
+            )
+        elif len(clean_prompt.split()) >= 14:
+            words = len(clean_prompt.split())
+            has_num = any(ch.isdigit() for ch in clean_prompt)
+            has_action = any(
+                v in low
+                for v in ("built", "designed", "led", "reduced", "improved", "created", "analyzed", "automated", "delivered", "implemented")
+            )
+            has_result = any(r in low for r in ("%", "result", "impact", "saved", "increased", "decreased", "outcome", "achieved"))
+            score = 45 + (15 if words >= 35 else 5) + (15 if has_num else 0) + (15 if has_action else 0) + (10 if has_result else 0)
+            missing = []
+            if not has_action:
+                missing.append("strong action verbs ('Built', 'Automated', 'Analyzed', 'Led')")
+            if not has_num or not has_result:
+                missing.append("a clear Result metric (%, time saved, latency, users, or revenue impact)")
+            if words < 35:
+                missing.append("more concrete Action detail (aim for 45–110 words)")
+            reply = (
+                f"Draft HR Answer Evaluation — Estimated Score: {min(96, score)}%\n\n"
+                f"• Word count: {words} words ({'Good length' if 35 <= words <= 140 else 'Expand to ~50–100 words for strong STAR depth'}).\n"
+                f"• Action ownership: {'Detected' if has_action else 'Needs stronger first-person action verbs'}.\n"
+                f"• Quantified Result: {'Detected' if (has_num and has_result) else 'Missing — add at least 1 number or % outcome'}.\n\n"
+                + (
+                    "Priority Fixes:\n• Add " + "\n• Add ".join(missing)
+                    if missing
+                    else "Strong STAR balance! Deliver clearly at ~135 WPM."
+                )
+            )
+        else:
+            reply = (
+                f"HR & STAR Interview Framework for: \"{clean_prompt}\" ({target_text})\n\n"
+                "Use the 4-step STAR structure in 60–90 seconds:\n"
+                f"1. Situation (10s): Briefly set the context (college project, internship, or team challenge).\n"
+                f"2. Task (10s): State the exact goal or constraint you owned.\n"
+                f"3. Action (35s): Explain step-by-step what YOU built/did using {primary_skill} & {secondary_skill}.\n"
+                "4. Result (15s): Close with a concrete before/after metric or lesson applied.\n\n"
+                "Tip: Type your draft answer above and click Ask AI Coach to get an instant score and feedback."
+            )
+    elif mode == "dream_track" or any(k in low for k in ("roadmap", "7-day", "7 day", "plan", "gap")):
+        reply = (
+            f"Focused 7-Day Career Roadmap — {target_text}\n\n"
+            f"Current Profile Snapshot: {candidate} | Core Skills: {top_skills}\n\n"
+            f"• Day 1–2 (Close Core Skill Gap): Focus on {primary_skill} — review core fundamentals and build 2 focused practice outputs.\n"
+            f"• Day 3 (Earn Verified Credential): Open Skill Assessments → filter by your domain & level → pass the {primary_skill} test to unlock a Verified badge.\n"
+            f"• Day 4–5 (Build Proof of Work): Start a matching 48h Proof Sprint and promote the finished deliverable to your Profile.\n"
+            f"• Day 6 (Tailor Resume & Interview Prep): Open AI Resume Builder → click '+ Inject Verified Proof' → run 1 HR & 1 Domain Viva simulation.\n"
+            "• Day 7 (Final Polish): Rehearse your 30-second pitch in Speaking Coach and verify Dream Track readiness."
+        )
+    elif mode == "interview_gd":
+        reply = (
+            f"Group Discussion Playbook — Topic: \"{clean_prompt}\"\n\n"
+            "1. 20-Second Opening Hook (PREP Formula):\n"
+            f"   \"This issue comes down to balancing speed/innovation with measurable accountability. From a {primary_skill} lens, the real differentiator is...\"\n\n"
+            "2. Points FOR (Support):\n"
+            "   • Higher efficiency, scalability, and measurable user/customer value.\n"
+            "   • Creates new specialist roles when paired with upskilling.\n\n"
+            "3. Points AGAINST (Balanced Trade-Offs):\n"
+            "   • Implementation cost, privacy/compliance risk, and skill-transition gaps.\n\n"
+            "4. Winning Moderator Move (Summary):\n"
+            "   Acknowledge 1 peer point by name, combine both sides into an actionable recommendation, and close cleanly."
+        )
+    elif mode == "interview_viva":
+        reply = (
+            f"Domain Viva Examiner Breakdown — Topic: \"{clean_prompt}\"\n\n"
+            f"1. Core Principle: Define \"{clean_prompt[:60]}\" in 2 crisp sentences before jumping into implementation.\n"
+            f"2. Real-World Trade-Offs: Explain time vs. space / cost vs. reliability / accuracy vs. latency using {primary_skill}.\n"
+            "3. Edge Cases Examiners Probe:\n"
+            "   • What happens under invalid inputs, peak load, or regulatory/failure conditions?\n"
+            "   • How would you verify or benchmark that your solution works?\n\n"
+            "Practice Answering These 2 Follow-Ups:\n"
+            f"   Q1: Why choose this approach over a simpler alternative in {target_text}?\n"
+            "   Q2: What single metric proves your design improved the system?"
+        )
+    elif mode == "resume_jd":
+        reply = (
+            f"ATS Resume Bullet Upgrade (XYZ Formula) — {target_text}\n\n"
+            "Rewrite Format:\n"
+            "\"[Strong Action Verb] + [What You Built/Owned] + using [Tool/Method] + achieving [Measurable Outcome / %]\"\n\n"
+            "Example Template (fill only with your real metrics):\n"
+            f"• Engineered/Delivered [feature or analysis] using {primary_skill} & {secondary_skill}, improving [latency / accuracy / turnaround] by [X% or hours saved].\n\n"
+            "Tip: Avoid generic fillers ('hardworking', 'team player') and click '+ Inject Verified Proof' in AI Resume Builder."
+        )
+    elif mode == "speech_coach":
+        reply = (
+            "Spoken Confidence & Delivery Plan:\n\n"
+            "• Target Pace: 125–145 words per minute (clear, calm authority).\n"
+            "• Cut Fillers: Replace 'um / like / basically' with a clean 0.5-second silent pause.\n"
+            "• Structure: State your headline first, give 1 concrete example, and drop pitch slightly on the final word."
+        )
+    elif mode == "sprint_review":
+        reply = (
+            "48-Hour Proof Sprint Pre-Submission Checklist:\n\n"
+            "1. Problem & Scope (30%): Is the objective stated clearly in 2–3 lines?\n"
+            f"2. Working Deliverable / Proof Link (40%): Does your link show real code, analysis, financial sheet, or media utilizing {primary_skill}?\n"
+            "3. Measurable Outcome & Next Step (30%): Include 1 concrete result or rubric check before submitting for Mentor review."
+        )
+    else:
+        reply = (
+            f"Actionable Guidance for \"{clean_prompt}\" ({target_text}):\n\n"
+            f"1. Leverage your active profile skills ({top_skills}) by pairing each with 1 verified assessment or project link.\n"
+            "2. Focus this week on closing your largest Dream Track gap + completing 1 48-Hour Proof Sprint.\n"
+            "3. Run 1 targeted Interview Suite round (HR or Domain Viva) to validate how clearly you explain your work."
+        )
+
+    status_note = (
+        f"\n\n---\nMode: Smart Local Coach (No Gemini/Groq API key set in backend/.env yet — run `python setup_env.py` in backend/ to enable Live Gemini/Groq AI.)"
+        if not errors
+        else f"\n\n---\nMode: Smart Local Coach (Live API note: {errors[-1][:140]})"
+    )
+
+    return {
+        "reply": reply + status_note,
+        "provider_used": "offline-fallback",
+        "model_used": "smart-local-coach-v2",
+        "errors": errors,
+    }
+
+
+def generate_ai_response(
+    prompt: str,
+    mode: str = "career_coach",
+    context: str = "",
+    provider: str = "auto",
+    user_id: Optional[int] = None,
+) -> dict:
+    """Route an AI request through Gemini and/or Groq/Grok with clean failover."""
+    req_provider = (provider or "auto").strip().lower()
+    clean_mode = (mode or "career_coach").strip().lower()
+    errors: list[str] = []
+
+    if req_provider == "gemini":
+        order = ["gemini", "grok"] if settings.GROK_API_KEY else ["gemini"]
+    elif req_provider in ("grok", "groq"):
+        order = ["grok", "gemini"] if settings.GEMINI_API_KEY else ["grok"]
+    else:
+        order = []
+        if settings.GEMINI_API_KEY:
+            order.append("gemini")
+        if settings.GROK_API_KEY:
+            order.append("grok")
+
+    result: Optional[dict] = None
+    for target in order:
+        try:
+            if target == "gemini":
+                text, model_used = call_gemini(prompt, mode=clean_mode, context=context)
+                result = {
+                    "reply": text,
+                    "provider_used": "gemini",
+                    "model_used": model_used,
+                    "errors": errors,
+                }
+                break
+            if target == "grok":
+                text, flavor, model_used = call_grok(prompt, mode=clean_mode, context=context)
+                result = {
+                    "reply": text,
+                    "provider_used": flavor,
+                    "model_used": model_used,
+                    "errors": errors,
+                }
+                break
+        except Exception as exc:
+            errors.append(str(exc))
+
+    if result is None:
+        result = _offline_fallback(prompt, clean_mode, errors, context=context)
+
+    # Best-effort audit log to MySQL (non-fatal if DB isn't initialized in unit tests)
+    try:
+        from database import execute
+
+        execute(
+            """
+            INSERT INTO ai_request_logs
+                (user_id, mode, provider_requested, provider_used, model_used, prompt_preview, status)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                user_id,
+                clean_mode,
+                req_provider,
+                result["provider_used"],
+                result["model_used"],
+                (prompt or "")[:480],
+                "fallback" if result["provider_used"] == "offline-fallback" else "ok",
+            ),
+        )
+    except Exception:
+        pass
+
+    return result

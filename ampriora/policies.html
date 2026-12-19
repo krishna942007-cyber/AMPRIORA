@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AMPRIORA — Trust, Legal &amp; Policies Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="landing-wrap" style="min-height:100vh; padding-bottom:64px;">
+    <header class="landing-nav">
+      <a href="index.html?reveal=1" class="brand-mark" id="pol-brand-link">
+        <span class="brand-cube">A↗</span>
+        <span>AMPRIORA</span>
+      </a>
+      <nav class="landing-links" id="pol-nav-links">
+        <a href="index.html?reveal=1">Home</a>
+        <a href="login.html">Log In</a>
+        <a href="signup.html">Create Account</a>
+      </nav>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <button type="button" class="btn btn-outline btn-sm" id="pol-theme-btn">☾ Dark</button>
+        <a href="login.html" class="btn btn-primary btn-sm" id="pol-portal-btn" style="text-decoration:none;">Open Portal →</a>
+      </div>
+    </header>
+
+    <main style="max-width:1060px; margin:0 auto; padding:32px 24px 0;">
+      <div id="pol-back-bar" style="margin-bottom:16px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <a href="index.html?reveal=1" class="btn btn-outline btn-sm" id="pol-back-btn" style="text-decoration:none;">← Back to Home</a>
+      </div>
+      <div style="margin-bottom:28px;">
+        <span class="pill pill-lime">AMPRIORA Governance · Effective December 2026</span>
+        <h1 style="font-size:2.35rem; margin-top:10px; margin-bottom:8px;">Trust, Legal &amp; Policies Center</h1>
+        <p style="color:var(--ink-muted); max-width:74ch; font-size:0.98rem;">
+          Clear, plain-language rules governing Students, Mentors, AI coaching, proctored credentials, live job postings, and Indian regulatory compliance across Tech, Banking, Sports, and Dance &amp; Arts.
+        </p>
+      </div>
+
+      <div class="card" style="padding:16px 20px; margin-bottom:24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div class="tab-strip" style="margin-bottom:0;" id="pol-tabs">
+          <button type="button" class="tab-btn active" data-cat="all">All (10)</button>
+          <button type="button" class="tab-btn" data-cat="student">Student</button>
+          <button type="button" class="tab-btn" data-cat="mentor">Mentor</button>
+          <button type="button" class="tab-btn" data-cat="platform">Platform &amp; AI</button>
+          <button type="button" class="tab-btn" data-cat="legal">Safety, Refunds &amp; Grievance</button>
+        </div>
+        <input class="input" id="pol-search" placeholder="Search policy (e.g. DPDP, intern, refund, AI)..." style="max-width:300px;" />
+      </div>
+
+      <div id="pol-list" style="display:flex; flex-direction:column; gap:18px;"></div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const POLICIES = [
+        {
+          id: 'privacy',
+          num: '01',
+          cat: 'platform',
+          badge: 'DPDP Act, 2023 & IT Act, 2000',
+          title: 'Privacy & Data Protection Policy',
+          summary: 'How AMPRIORA collects, secures, minimizes, and deletes personal, educational, and verification data.',
+          points: [
+            'Data Collected & Purpose: Account details (name, email, college/organization), uploaded resumes, skill scores, Dream Track targets, 48-hour Proof Sprint submissions, speech transcripts, and proctoring focus flags are used solely to deliver career tracking, verification, and mentorship.',
+            'No Data Selling: Student resumes, test scores, and private contact details are never sold or rented to third-party advertisers or unauthorized brokers. Public QR Proof Passports only show items you choose to keep on your profile.',
+            'Sensitive Verification Cleanup: Documents submitted for Mentor identity/tenure verification (such as relieving letters or IDs) are deleted immediately after verification — only a verified boolean and non-sensitive audit hash are retained.',
+            'User Rights & Under-18 Consent: Users may edit, clear (Start Blank), or request account deletion anytime. Under India’s Digital Personal Data Protection (DPDP) Act, 2023, verifiable parental/guardian consent is required for users under 18.',
+            'DPDP Compliance Timeline: AMPRIORA aligns notice, consent, security safeguards, data principal rights, and breach reporting ahead of India’s scheduled Phase 3 DPDP enforcement on 13 May 2027.'
+          ]
+        },
+        {
+          id: 'terms',
+          num: '02',
+          cat: 'platform',
+          badge: 'Platform Terms & Domain Disclaimers',
+          title: 'Terms & Conditions of Use',
+          summary: 'Eligibility, role boundaries, intellectual property rights, and domain-specific disclaimers.',
+          points: [
+            'Strict Role Separation: Accounts are role-scoped into Student, Mentor, and database-provisioned Admin tiers. Users may only maintain one authentic account and may not probe, spoof, or bypass portal role restrictions.',
+            'User Intellectual Property: Students retain ownership of their own projects, code repositories, portfolios, and 48-hour Proof Sprint deliverables submitted on AMPRIORA.',
+            'Banking Domain Disclaimer: Finance, KYC, credit, and banking readiness modules on AMPRIORA are educational tools only and do not substitute for statutory certifications (such as NISM, RBI, or IBPS exams).',
+            'Sports & Dance Physical Safety Disclaimer: Athletic conditioning and dance choreography drills are performed at the participant’s own discretion with proper warm-up and qualified supervision; AMPRIORA is not liable for physical injury during offline practice.'
+          ]
+        },
+        {
+          id: 'student-conduct',
+          num: '03',
+          cat: 'student',
+          badge: 'Student Policies & Integrity',
+          title: 'Student Code of Conduct & Proctored Integrity Policy',
+          summary: 'Expectations for registration accuracy, respectful conduct, proctored assessments, and Proof Sprints.',
+          points: [
+            'Accurate Registration: Students must provide accurate personal, academic, and skill details and must not fabricate degrees, internships, or projects.',
+            'Proctored Test Integrity: During timed skill assessments and adaptive Voice Viva, tab-switching (3-strike Focus Shield), copy-pasting answers, external AI assistance, or proxy test-taking is strictly prohibited.',
+            'Proof Sprint Originality & Badge Revocation: All 48-hour Proof Sprint submissions must be original work. Plagiarism or cheating invalidates the test/sprint, triggers a retake cooldown, and allows AMPRIORA to revoke Verified Badges.',
+            'Session Etiquette & Feedback: Students must attend scheduled 1-on-1 mentoring sessions on time, cooperate respectfully, and submit honest mentor ratings/feedback.'
+          ]
+        },
+        {
+          id: 'mentor-policy',
+          num: '04',
+          cat: 'mentor',
+          badge: 'Mentor Verification & Conduct',
+          title: 'Mentor Verification & Code of Conduct Policy',
+          summary: 'Strict verification standards, truthfulness, confidentiality, attendance, and conflict-of-interest rules.',
+          points: [
+            'Employer-Backed Verification (No Intern-as-Employee Misrepresentation): Industry Mentor status requires verified full-time practitioner credentials (e.g., official corporate/institutional email OTP, relieving/experience letter, service history, or partner invite). Brief internships, traineeships, or campus ambassador roles do not qualify as full-time Industry Mentors.',
+            'Non-Misrepresentation & Accuracy: Mentors must never fake titles, company history, or qualifications, and must deliver evidence-based, constructive career guidance.',
+            'Student Confidentiality: Mentors may not download, leak, sell, or share student resumes, transcripts, or personal details outside AMPRIORA.',
+            'Attendance & Conflict of Interest: Mentors must honor confirmed 1-on-1 sessions (or reschedule in advance) and disclose any financial, recruiting, or personal conflicts of interest.',
+            'Zero Off-Platform Fees or Unpaid Commercial Labor: Mentors may never demand money from students outside AMPRIORA and may not assign commercial client work disguised as 48-hour Proof Sprints.'
+          ]
+        },
+        {
+          id: 'job-authenticity',
+          num: '05',
+          cat: 'mentor',
+          badge: 'Verified Hiring Standards',
+          title: 'Job & Opportunity Authenticity Policy',
+          summary: 'Rules governing live jobs, internships, and fellowships visible in Opportunities and Dream Track.',
+          points: [
+            'Verified Publishers Only: Students cannot publish company jobs. Only verified Mentors and Admin-approved partner recruiters may publish openings.',
+            'Accurate Role Disclosure: Every posting must state the authentic organization name, role, location, eligibility, compensation/stipend, and application deadline.',
+            'Zero Pay-to-Work Scams: Job listings requiring registration fees, security deposits, unpaid training fees, or MLM recruitment are strictly banned and removed immediately.'
+          ]
+        },
+        {
+          id: 'ai-policy',
+          num: '06',
+          cat: 'platform',
+          badge: 'AI & Career Roadmap Governance',
+          title: 'AI Transparency & Career Roadmap Policy',
+          summary: 'How Google Gemini and Groq/Grok assist users — and boundaries around accuracy and sensitive data.',
+          points: [
+            'Clear AI Disclosure: Users are notified when AI Coach, JD Resume Optimizer, or AI Review Drafts use Google Gemini or Groq/Grok rather than a human mentor.',
+            'No Hallucinated Credentials: AI suggestions only organize and improve the candidate’s actual skills and projects and never fabricate employers, degrees, or metrics.',
+            'Human Control & Right to Challenge: AI never makes final hiring, admission, or disciplinary decisions. Students may report or challenge inaccurate roadmaps, scores, or feedback.',
+            'Prompt Safety Warning: Users must never enter government ID numbers (Aadhaar/PAN), bank account credentials, or confidential corporate source code/secrets into AI Coach prompts.'
+          ]
+        },
+        {
+          id: 'no-guarantee',
+          num: '07',
+          cat: 'student',
+          badge: 'Placement Accountability & Top-MNC Disclaimer',
+          title: 'Placement Responsibility, Branded-Company Disclaimer & Mentor Replacement Policy',
+          summary: 'Explains student accountability for following the AMPRIORA roadmap, excludes job guarantees at branded MNCs, and covers mentor replacement.',
+          points: [
+            'Student Roadmap Accountability (No Responsibility on Student Inaction): Once a student logs in, AMPRIORA provides a complete personalized roadmap, skill-gap diagnostics, 48-hour Proof Sprints, mock interviews, and mentorship. If the student does not take the roadmap seriously, skips practice/assessments, or fails to prepare consistently and consequently does not obtain a job or internship, AMPRIORA bears no responsibility for the missed outcome.',
+            'No Job Guarantee for Branded Companies: Registration or roadmap completion on AMPRIORA carries no job or internship guarantee at branded companies such as Google, Microsoft, Amazon, or any other global or domestic employer. Final shortlisting and offers depend solely on each company’s independent hiring bar and the candidate’s own interview performance.',
+            'No Misleading Placement Claims: Neither AMPRIORA nor Mentors may advertise false "100% placement guarantee" claims; AMPRIORA measures and verifies readiness rather than controlling external corporate hiring decisions.',
+            'Mentor Replacement Policy: If an assigned mentor is unresponsive, misses confirmed sessions, or proves unsuitable, students may request a replacement via Grievance/Feedback. After review, AMPRIORA assigns an alternative mentor subject to availability.'
+          ]
+        },
+        {
+          id: 'safety-antifraud',
+          num: '08',
+          cat: 'legal',
+          badge: 'POSH Act, 2013 & Anti-Fraud',
+          title: 'Anti-Fraud & Student Safety Policy',
+          summary: 'Zero-tolerance enforcement against fake documents, scams, harassment, and unsafe conduct.',
+          points: [
+            'Zero Fraud Tolerance: Fake experience certificates, forged IDs, fake job offers, and unauthorized payment demands result in immediate permanent suspension.',
+            'Student Safety & Respect: Harassment, discrimination, hate speech, intimidation, or sexual harassment (aligned with India’s POSH Act, 2013 where applicable) are strictly prohibited across Community, DMs, and 1-on-1 calls.',
+            'Private Contact Protection: Personal phone numbers and home addresses should not be solicited in public feeds or unmoderated DMs; misconduct can be reported immediately for Admin action.'
+          ]
+        },
+        {
+          id: 'refunds',
+          num: '09',
+          cat: 'legal',
+          badge: 'Consumer Protection & 2026 E-Commerce Rules',
+          title: 'Refund, Cancellation & Transparent Pricing Policy',
+          summary: 'Current free beta access, future refund rules, and dark-pattern-free pricing commitments.',
+          points: [
+            'Current Beta Access: Core Student and Mentor dashboard tools are currently provided free of charge during pilot/beta testing.',
+            'Paid Services & Refunds (Upon Launch): Any future paid mentorship plans, proctored vouchers, or certifications will display total fees, prior price comparisons (lowest 30-day prior price where discounted), cancellation windows, and pro-rata/unused-session refund eligibility before checkout.',
+            'No Dark Patterns Compliance: Under India’s Consumer Protection Act, 2019 and the Consumer Protection (E-Commerce) (Amendment) Rules, 2026 (notified 9 Sep 2026, effective 1 Jan 2027), AMPRIORA prohibits false urgency timers, hidden fees, pre-checked paid add-ons, and misleading search rankings.'
+          ]
+        },
+        {
+          id: 'grievance-security',
+          num: '10',
+          cat: 'legal',
+          badge: 'Grievance Officer & Platform Security',
+          title: 'Grievance Redressal & Platform Security Policy',
+          summary: 'Complaint timelines, Grievance Officer contact, NCH alignment, and technical security safeguards.',
+          points: [
+            'Grievance Officer Details: Complaints regarding data privacy, mentor misconduct, fake listings, refunds, or account suspension can be emailed to grievance@ampriora.io (AMPRIORA Grievance Redressal Desk).',
+            'Mandatory 48-Hour Acknowledgement & 30-Day Resolution: Complaints are acknowledged within 48 hours (with a written copy of the recorded complaint provided to the complainant) and resolved within 1 month (30 days) of receipt, aligned with National Consumer Helpline (NCH) escalation standards.',
+            'Technical Security Controls: Passwords are protected via PBKDF2-HMAC-SHA256 salted hashing, public Admin login/signup endpoints are disabled at the server layer, bearer session tokens are enforced against MySQL, and suspected breaches are investigated and notified promptly under IT Act, 2000 & DPDP requirements.'
+          ]
+        }
+      ];
+
+      // Sync theme & authenticated dashboard navigation with main app storage
+      let savedState = {};
+      let savedToken = '';
+      try {
+        savedState = JSON.parse(localStorage.getItem('ampriora_state_v3') || '{}');
+        if (savedState.theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+      } catch (_) {}
+      try {
+        savedToken = (localStorage.getItem('ampriora_auth_token_v1') || '').trim();
+      } catch (_) {}
+
+      const fromParam = new URLSearchParams(window.location.search).get('from') || '';
+      const hasDashboardSession =
+        fromParam === 'dashboard' ||
+        Boolean(savedState && savedState.isAuthenticated) ||
+        Boolean(savedToken && savedState && savedState.authRole);
+
+      const brandLink = document.getElementById('pol-brand-link');
+      const navLinks = document.getElementById('pol-nav-links');
+      const portalBtn = document.getElementById('pol-portal-btn');
+      const backBtn = document.getElementById('pol-back-btn');
+
+      if (hasDashboardSession) {
+        const role = savedState && savedState.authRole;
+        const dashLabel =
+          role === 'mentor'
+            ? '← Back to Mentor Dashboard'
+            : role === 'admin'
+              ? '← Back to Admin Dashboard'
+              : '← Back to Main Dashboard';
+        if (brandLink) brandLink.setAttribute('href', 'dashboard.html');
+        if (navLinks) {
+          navLinks.innerHTML = '<a href="dashboard.html">Main Dashboard</a>';
+        }
+        if (portalBtn) {
+          portalBtn.setAttribute('href', 'dashboard.html');
+          portalBtn.textContent = dashLabel;
+        }
+        if (backBtn) {
+          backBtn.setAttribute('href', 'dashboard.html');
+          backBtn.className = 'btn btn-primary btn-sm';
+          backBtn.textContent = dashLabel;
+        }
+      } else if (fromParam === 'login') {
+        if (backBtn) {
+          backBtn.setAttribute('href', 'login.html');
+          backBtn.textContent = '← Back to Log In';
+        }
+      }
+
+      const themeBtn = document.getElementById('pol-theme-btn');
+      const syncThemeBtn = () => {
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        themeBtn.textContent = isDark ? '☀ Light' : '☾ Dark';
+      };
+      syncThemeBtn();
+      themeBtn.onclick = () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        syncThemeBtn();
+      };
+
+      let activeCat = 'all';
+      let query = '';
+      const listEl = document.getElementById('pol-list');
+
+      function renderPolicies() {
+        const q = query.trim().toLowerCase();
+        const items = POLICIES.filter((p) => {
+          const catOk = activeCat === 'all' || p.cat === activeCat;
+          if (!catOk) return false;
+          if (!q) return true;
+          return (
+            p.title.toLowerCase().includes(q) ||
+            p.summary.toLowerCase().includes(q) ||
+            p.badge.toLowerCase().includes(q) ||
+            p.points.some((pt) => pt.toLowerCase().includes(q))
+          );
+        });
+
+        if (!items.length) {
+          listEl.innerHTML = `<div class="card" style="padding:28px; text-align:center; color:var(--ink-muted);">No policy sections match "<strong>${query.replace(/</g, '&lt;')}</strong>".</div>`;
+          return;
+        }
+
+        listEl.innerHTML = items
+          .map(
+            (p) => `
+          <article class="card" id="${p.id}" style="padding:24px; scroll-margin-top:88px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+              <span class="mono pill pill-accent">POLICY ${p.num}</span>
+              <span class="pill pill-emerald">${p.badge}</span>
+            </div>
+            <h2 style="font-size:1.35rem; margin-bottom:6px;">${p.title}</h2>
+            <p style="font-size:0.9rem; color:var(--ink-muted); margin-bottom:14px;">${p.summary}</p>
+            <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:8px; font-size:0.88rem; line-height:1.55;">
+              ${p.points.map((pt) => `<li>${pt}</li>`).join('')}
+            </ul>
+          </article>
+        `
+          )
+          .join('');
+      }
+
+      document.getElementById('pol-tabs').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-cat]');
+        if (!btn) return;
+        activeCat = btn.getAttribute('data-cat');
+        document.querySelectorAll('#pol-tabs .tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        renderPolicies();
+      });
+
+      document.getElementById('pol-search').addEventListener('input', (e) => {
+        query = e.target.value || '';
+        renderPolicies();
+      });
+
+      renderPolicies();
+      if (window.location.hash) {
+        const target = document.getElementById(window.location.hash.slice(1));
+        if (target) target.scrollIntoView();
+      }
+    })();
+  </script>
+</body>
+</html>

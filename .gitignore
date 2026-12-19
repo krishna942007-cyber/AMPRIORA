@@ -1,0 +1,18 @@
+# Secrets & local environment
+backend/.env
+.env
+
+# Python caches & virtual environments
+**/__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+
+# Logs, OS files & scratch
+*.log
+.DS_Store
+Thumbs.db
+node_modules/
+ampriora_share.zip

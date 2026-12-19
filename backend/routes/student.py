@@ -1,0 +1,733 @@
+"""Student workspace API routes: profile, skills, roadmap, Dream Tracks, assessments, speech, interviews, sprints."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+
+from database import execute, fetch_all, fetch_one
+from security import get_current_user
+
+router = APIRouter(prefix="/api", tags=["student"])
+
+
+class SkillInput(BaseModel):
+    name: str = Field(..., min_length=1, max_length=150)
+    level: int = Field(default=65, ge=0, le=100)
+    category: str = "Technical"
+    verified: bool = False
+
+
+class ProfileUpdate(BaseModel):
+    name: Optional[str] = None
+    university: Optional[str] = None
+    headline: Optional[str] = None
+    bio: Optional[str] = None
+    target_company_id: Optional[str] = None
+    weekly_study_hours: Optional[int] = Field(default=None, ge=1, le=80)
+    links: Optional[dict[str, str]] = None
+
+
+class ProfileItemInput(BaseModel):
+    item_type: str  # project | experience | achievement | education | certification
+    external_id: str = ""
+    title: str = Field(..., min_length=1, max_length=220)
+    subtitle: str = ""
+    period: str = ""
+    description: str = ""
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class RoadmapToggleRequest(BaseModel):
+    task_id: str = Field(..., min_length=1, max_length=120)
+    completed: bool = True
+
+
+class DreamTrackInput(BaseModel):
+    id: str = ""
+    company: str = Field(..., min_length=1, max_length=160)
+    role_title: str = Field(..., min_length=1, max_length=180)
+    sector: str = "Tech"
+    location: str = "India / Hybrid"
+    avg_comp: str = "Competitive"
+    required_skills: list[dict[str, Any]] = Field(default_factory=list)
+    weekly_tasks: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class AssessmentRecordRequest(BaseModel):
+    assessment_id: str = Field(..., min_length=1, max_length=100)
+    sector: str = "Tech"
+    score_pct: int = Field(..., ge=0, le=100)
+    passed: bool = False
+    violations: int = Field(default=0, ge=0)
+    skill_name: Optional[str] = None
+    badge_title: Optional[str] = None
+
+
+class SpeechRecordRequest(BaseModel):
+    module_id: str = "pitch"
+    score: int = Field(..., ge=0, le=100)
+    wpm: int = Field(default=130, ge=20, le=350)
+    fillers: int = Field(default=0, ge=0)
+    transcript: str = ""
+
+
+class InterviewRecordRequest(BaseModel):
+    round_type: str = Field(..., min_length=1, max_length=80)
+    sector: str = "Tech"
+    score: int = Field(default=0, ge=0, le=100)
+    notes: str = ""
+
+
+class SprintSubmitRequest(BaseModel):
+    sector: str = "Tech"
+    title: str = Field(..., min_length=1, max_length=220)
+    summary: str = Field(..., min_length=1, max_length=5000)
+    proof_link: str = ""
+
+
+@router.get("/profile")
+def get_profile(user: dict = Depends(get_current_user)) -> dict:
+    profile = fetch_one("SELECT * FROM student_profiles WHERE user_id = %s", (user["id"],))
+    skills = fetch_all(
+        "SELECT id, name, level, category, verified FROM user_skills WHERE user_id = %s ORDER BY level DESC",
+        (user["id"],),
+    )
+    items = fetch_all(
+        "SELECT id, item_type, external_id, title, subtitle, period, description, metadata_json "
+        "FROM profile_items WHERE user_id = %s ORDER BY created_at DESC",
+        (user["id"],),
+    )
+    return {"user": user, "profile": profile, "skills": skills, "items": items}
+
+
+@router.put("/profile")
+def update_profile(payload: ProfileUpdate, user: dict = Depends(get_current_user)) -> dict:
+    if payload.name and payload.name.strip():
+        execute("UPDATE users SET name = %s WHERE id = %s", (payload.name.strip(), user["id"]))
+
+    current = fetch_one("SELECT * FROM student_profiles WHERE user_id = %s", (user["id"],))
+    if not current:
+        execute(
+            "INSERT INTO student_profiles (user_id, handle) VALUES (%s, %s)",
+            (user["id"], re.sub(r"[^a-z0-9]+", "-", user["name"].lower()).strip("-") or "student"),
+        )
+        current = fetch_one("SELECT * FROM student_profiles WHERE user_id = %s", (user["id"],))
+
+    links_json = (
+        json.dumps(payload.links)
+        if payload.links is not None
+        else (current.get("links_json") if isinstance(current.get("links_json"), str) else json.dumps(current.get("links_json") or {}))
+    )
+
+    execute(
+        """
+        UPDATE student_profiles
+        SET university = %s,
+            headline = %s,
+            bio = %s,
+            target_company_id = %s,
+            weekly_study_hours = %s,
+            links_json = %s
+        WHERE user_id = %s
+        """,
+        (
+            payload.university if payload.university is not None else current.get("university", ""),
+            payload.headline if payload.headline is not None else current.get("headline", ""),
+            payload.bio if payload.bio is not None else current.get("bio", ""),
+            payload.target_company_id if payload.target_company_id is not None else current.get("target_company_id", ""),
+            payload.weekly_study_hours if payload.weekly_study_hours is not None else current.get("weekly_study_hours", 10),
+            links_json,
+            user["id"],
+        ),
+    )
+    return {"ok": True}
+
+
+@router.post("/profile/skills")
+def upsert_skill(payload: SkillInput, user: dict = Depends(get_current_user)) -> dict:
+    clean_name = payload.name.strip()
+    existing = fetch_one(
+        "SELECT id, level, verified FROM user_skills WHERE user_id = %s AND LOWER(name) = %s",
+        (user["id"], clean_name.lower()),
+    )
+    if existing:
+        new_level = max(int(existing["level"]), payload.level)
+        new_verified = 1 if (existing["verified"] or payload.verified) else 0
+        execute(
+            "UPDATE user_skills SET level = %s, category = %s, verified = %s WHERE id = %s",
+            (new_level, payload.category, new_verified, existing["id"]),
+        )
+    else:
+        execute(
+            "INSERT INTO user_skills (user_id, name, level, category, verified) VALUES (%s, %s, %s, %s, %s)",
+            (user["id"], clean_name, payload.level, payload.category, 1 if payload.verified else 0),
+        )
+        execute("UPDATE student_profiles SET xp = xp + 40 WHERE user_id = %s", (user["id"],))
+    return {"ok": True, "name": clean_name}
+
+
+@router.delete("/profile/skills/{skill_name}")
+def delete_skill(skill_name: str, user: dict = Depends(get_current_user)) -> dict:
+    execute(
+        "DELETE FROM user_skills WHERE user_id = %s AND LOWER(name) = %s",
+        (user["id"], skill_name.strip().lower()),
+    )
+    return {"ok": True}
+
+
+@router.post("/profile/items", status_code=status.HTTP_201_CREATED)
+def add_profile_item(payload: ProfileItemInput, user: dict = Depends(get_current_user)) -> dict:
+    valid_types = {"project", "experience", "achievement", "education", "certification"}
+    clean_type = payload.item_type.strip().lower()
+    if clean_type not in valid_types:
+        raise HTTPException(status_code=400, detail=f"item_type must be one of {sorted(valid_types)}")
+
+    item_id = execute(
+        """
+        INSERT INTO profile_items (user_id, item_type, external_id, title, subtitle, period, description, metadata_json)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            user["id"],
+            clean_type,
+            payload.external_id.strip(),
+            payload.title.strip(),
+            payload.subtitle.strip(),
+            payload.period.strip(),
+            payload.description.strip(),
+            json.dumps(payload.metadata),
+        ),
+    )
+    return {"ok": True, "id": item_id}
+
+
+@router.delete("/profile/items/{item_id}")
+def delete_profile_item(item_id: int, user: dict = Depends(get_current_user)) -> dict:
+    execute(
+        "DELETE FROM profile_items WHERE id = %s AND user_id = %s",
+        (item_id, user["id"]),
+    )
+    return {"ok": True}
+
+
+@router.post("/roadmap/toggle")
+def toggle_roadmap(payload: RoadmapToggleRequest, user: dict = Depends(get_current_user)) -> dict:
+    if payload.completed:
+        execute(
+            """
+            INSERT INTO roadmap_progress (user_id, task_id, completed)
+            VALUES (%s, %s, 1)
+            ON DUPLICATE KEY UPDATE completed = 1
+            """,
+            (user["id"], payload.task_id),
+        )
+        execute("UPDATE student_profiles SET xp = xp + 120 WHERE user_id = %s", (user["id"],))
+    else:
+        execute(
+            "DELETE FROM roadmap_progress WHERE user_id = %s AND task_id = %s",
+            (user["id"], payload.task_id),
+        )
+        execute(
+            "UPDATE student_profiles SET xp = GREATEST(0, xp - 120) WHERE user_id = %s",
+            (user["id"],),
+        )
+    return {"ok": True, "task_id": payload.task_id, "completed": payload.completed}
+
+
+@router.get("/tracks")
+def list_tracks(user: dict = Depends(get_current_user)) -> dict:
+    rows = fetch_all(
+        "SELECT * FROM dream_tracks WHERE user_id = %s ORDER BY created_at DESC",
+        (user["id"],),
+    )
+    return {"tracks": rows}
+
+
+@router.post("/tracks", status_code=status.HTTP_201_CREATED)
+def create_track(payload: DreamTrackInput, user: dict = Depends(get_current_user)) -> dict:
+    track_id = payload.id.strip() or f"goal-{user['id']}-{re.sub(r'[^a-z0-9]+', '-', payload.company.lower()).strip('-')}"
+    execute(
+        """
+        INSERT INTO dream_tracks
+            (id, user_id, company, role_title, sector, location, avg_comp, required_skills_json, weekly_tasks_json)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON DUPLICATE KEY UPDATE
+            role_title = VALUES(role_title),
+            sector = VALUES(sector),
+            required_skills_json = VALUES(required_skills_json),
+            weekly_tasks_json = VALUES(weekly_tasks_json)
+        """,
+        (
+            track_id[:120],
+            user["id"],
+            payload.company.strip(),
+            payload.role_title.strip(),
+            payload.sector.strip(),
+            payload.location.strip(),
+            payload.avg_comp.strip(),
+            json.dumps(payload.required_skills),
+            json.dumps(payload.weekly_tasks),
+        ),
+    )
+    return {"ok": True, "id": track_id}
+
+
+@router.delete("/tracks/{track_id}")
+def delete_track(track_id: str, user: dict = Depends(get_current_user)) -> dict:
+    execute(
+        "DELETE FROM dream_tracks WHERE id = %s AND user_id = %s",
+        (track_id, user["id"]),
+    )
+    return {"ok": True}
+
+
+@router.post("/assessments/record")
+def record_assessment(payload: AssessmentRecordRequest, user: dict = Depends(get_current_user)) -> dict:
+    execute(
+        """
+        INSERT INTO assessment_records (user_id, assessment_id, sector, score_pct, passed, violations)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        """,
+        (
+            user["id"],
+            payload.assessment_id,
+            payload.sector,
+            payload.score_pct,
+            1 if payload.passed else 0,
+            payload.violations,
+        ),
+    )
+    if payload.passed:
+        execute("UPDATE student_profiles SET xp = xp + 250 WHERE user_id = %s", (user["id"],))
+        if payload.skill_name:
+            execute(
+                """
+                INSERT INTO user_skills (user_id, name, level, category, verified)
+                VALUES (%s, %s, %s, %s, 1)
+                ON DUPLICATE KEY UPDATE level = GREATEST(level, VALUES(level)), verified = 1
+                """,
+                (user["id"], payload.skill_name, max(82, payload.score_pct), payload.sector),
+            )
+    return {"ok": True, "passed": payload.passed}
+
+
+@router.get("/assessments")
+def list_assessments(user: dict = Depends(get_current_user)) -> dict:
+    rows = fetch_all(
+        "SELECT assessment_id, sector, score_pct, passed, violations, taken_at "
+        "FROM assessment_records WHERE user_id = %s ORDER BY taken_at DESC",
+        (user["id"],),
+    )
+    return {"assessments": rows}
+
+
+@router.post("/speech/record")
+def record_speech(payload: SpeechRecordRequest, user: dict = Depends(get_current_user)) -> dict:
+    execute(
+        """
+        INSERT INTO speech_sessions (user_id, module_id, score, wpm, fillers, transcript)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        """,
+        (
+            user["id"],
+            payload.module_id,
+            payload.score,
+            payload.wpm,
+            payload.fillers,
+            payload.transcript,
+        ),
+    )
+    execute("UPDATE student_profiles SET xp = xp + 60 WHERE user_id = %s", (user["id"],))
+    return {"ok": True}
+
+
+@router.get("/speech/history")
+def list_speech_history(user: dict = Depends(get_current_user)) -> dict:
+    rows = fetch_all(
+        "SELECT id, module_id, score, wpm, fillers, transcript, recorded_at "
+        "FROM speech_sessions WHERE user_id = %s ORDER BY recorded_at DESC LIMIT 30",
+        (user["id"],),
+    )
+    return {"sessions": rows}
+
+
+@router.post("/interviews/record")
+def record_interview(payload: InterviewRecordRequest, user: dict = Depends(get_current_user)) -> dict:
+    execute(
+        """
+        INSERT INTO interview_records (user_id, round_type, sector, score, notes)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        (user["id"], payload.round_type, payload.sector, payload.score, payload.notes),
+    )
+    execute("UPDATE student_profiles SET xp = xp + 50 WHERE user_id = %s", (user["id"],))
+    return {"ok": True}
+
+
+@router.post("/sprints/{sprint_id}/submit")
+def submit_sprint(
+    sprint_id: str,
+    payload: SprintSubmitRequest,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    sub_id = execute(
+        """
+        INSERT INTO sprint_submissions (user_id, sprint_id, sector, title, summary, proof_link, status)
+        VALUES (%s, %s, %s, %s, %s, %s, 'Pending')
+        """,
+        (
+            user["id"],
+            sprint_id,
+            payload.sector,
+            payload.title.strip(),
+            payload.summary.strip(),
+            payload.proof_link.strip(),
+        ),
+    )
+    return {"ok": True, "submission_id": sub_id, "status": "Pending"}
+
+
+@router.get("/sprints/submissions")
+def list_sprint_submissions(user: dict = Depends(get_current_user)) -> dict:
+    rows = fetch_all(
+        "SELECT * FROM sprint_submissions WHERE user_id = %s ORDER BY submitted_at DESC",
+        (user["id"],),
+    )
+    return {"submissions": rows}
+
+
+class ProfileFullSync(BaseModel):
+    name: Optional[str] = None
+    university: Optional[str] = None
+    headline: Optional[str] = None
+    bio: Optional[str] = None
+    target_company_id: Optional[str] = None
+    weekly_study_hours: Optional[int] = Field(default=None, ge=1, le=80)
+    links: Optional[dict[str, Any]] = None
+    skills: Optional[list[SkillInput]] = None
+    items: Optional[list[ProfileItemInput]] = None
+
+
+def _parse_json_field(val: Any, default: Any):
+    if val is None:
+        return default
+    if isinstance(val, (dict, list)):
+        return val
+    try:
+        return json.loads(val)
+    except Exception:
+        return default
+
+
+@router.post("/profile/sync")
+def sync_full_profile(payload: ProfileFullSync, user: dict = Depends(get_current_user)) -> dict:
+    """Persist full profile basics, skills, and projects/experience/education/certs cleanly."""
+    if payload.name and payload.name.strip():
+        execute("UPDATE users SET name = %s WHERE id = %s", (payload.name.strip()[:160], user["id"]))
+
+    current = fetch_one("SELECT * FROM student_profiles WHERE user_id = %s", (user["id"],))
+    if not current:
+        handle = re.sub(r"[^a-z0-9]+", "-", (payload.name or user["name"]).lower()).strip("-") or "student"
+        execute("INSERT INTO student_profiles (user_id, handle) VALUES (%s, %s)", (user["id"], handle[:120]))
+        current = fetch_one("SELECT * FROM student_profiles WHERE user_id = %s", (user["id"],)) or {}
+
+    old_links = _parse_json_field(current.get("links_json"), {})
+    if not isinstance(old_links, dict):
+        old_links = {}
+    if payload.links is not None:
+        merged_links = {**old_links, **payload.links}
+        # Server-managed mentor verification flags cannot be self-elevated via profile sync
+        for protected_key in ("verification_status", "email_domain_type"):
+            if protected_key in old_links:
+                merged_links[protected_key] = old_links[protected_key]
+        links_json = json.dumps(merged_links)
+    else:
+        links_json = json.dumps(old_links)
+    execute(
+        """
+        UPDATE student_profiles
+        SET university = %s,
+            headline = %s,
+            bio = %s,
+            target_company_id = %s,
+            weekly_study_hours = %s,
+            links_json = %s
+        WHERE user_id = %s
+        """,
+        (
+            (payload.university if payload.university is not None else current.get("university", ""))[:200],
+            (payload.headline if payload.headline is not None else current.get("headline", ""))[:255],
+            payload.bio if payload.bio is not None else current.get("bio", ""),
+            (payload.target_company_id if payload.target_company_id is not None else current.get("target_company_id", ""))[:120],
+            payload.weekly_study_hours if payload.weekly_study_hours is not None else int(current.get("weekly_study_hours") or 10),
+            links_json,
+            user["id"],
+        ),
+    )
+
+    if payload.skills is not None:
+        execute("DELETE FROM user_skills WHERE user_id = %s", (user["id"],))
+        for sk in payload.skills:
+            clean = sk.name.strip()[:150]
+            if clean:
+                execute(
+                    """
+                    INSERT INTO user_skills (user_id, name, level, category, verified)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE level = VALUES(level), category = VALUES(category), verified = VALUES(verified)
+                    """,
+                    (user["id"], clean, sk.level, sk.category[:80], 1 if sk.verified else 0),
+                )
+
+    if payload.items is not None:
+        valid_types = {"project", "experience", "achievement", "education", "certification"}
+        execute("DELETE FROM profile_items WHERE user_id = %s", (user["id"],))
+        for it in payload.items:
+            t = it.item_type.strip().lower()
+            if t in valid_types and it.title.strip():
+                execute(
+                    """
+                    INSERT INTO profile_items (user_id, item_type, external_id, title, subtitle, period, description, metadata_json)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        user["id"],
+                        t,
+                        it.external_id[:100],
+                        it.title.strip()[:220],
+                        it.subtitle[:220],
+                        it.period[:120],
+                        it.description,
+                        json.dumps(it.metadata),
+                    ),
+                )
+
+    return {"ok": True}
+
+
+@router.get("/state/bootstrap")
+def bootstrap_state(user: dict = Depends(get_current_user)) -> dict:
+    """Return full hydrated workspace state from MySQL for the active user."""
+    uid = user["id"]
+    profile = fetch_one("SELECT * FROM student_profiles WHERE user_id = %s", (uid,)) or {}
+    if profile:
+        profile["links"] = _parse_json_field(profile.get("links_json"), {})
+
+    skills = fetch_all(
+        "SELECT id, name, level, category, verified FROM user_skills WHERE user_id = %s ORDER BY level DESC",
+        (uid,),
+    )
+    items = fetch_all(
+        "SELECT id, item_type, external_id, title, subtitle, period, description, metadata_json "
+        "FROM profile_items WHERE user_id = %s ORDER BY id ASC",
+        (uid,),
+    )
+    for it in items:
+        it["metadata"] = _parse_json_field(it.get("metadata_json"), {})
+
+    tracks = fetch_all("SELECT * FROM dream_tracks WHERE user_id = %s ORDER BY created_at DESC", (uid,))
+    for tr in tracks:
+        tr["requiredSkills"] = _parse_json_field(tr.get("required_skills_json"), [])
+        tr["weeklyTasks"] = _parse_json_field(tr.get("weekly_tasks_json"), [])
+
+    roadmap_rows = fetch_all(
+        "SELECT task_id FROM roadmap_progress WHERE user_id = %s AND completed = 1",
+        (uid,),
+    )
+    assessments = fetch_all(
+        "SELECT assessment_id, sector, score_pct, passed, violations, taken_at "
+        "FROM assessment_records WHERE user_id = %s ORDER BY taken_at DESC",
+        (uid,),
+    )
+    opps = fetch_all("SELECT * FROM opportunities ORDER BY created_at DESC")
+    for op in opps:
+        op["reqSkills"] = _parse_json_field(op.get("req_skills_json"), [])
+
+    opp_actions = fetch_all(
+        "SELECT opportunity_id, saved, applied FROM opportunity_actions WHERE user_id = %s",
+        (uid,),
+    )
+    sprints = fetch_all(
+        "SELECT * FROM sprint_submissions WHERE user_id = %s ORDER BY submitted_at DESC",
+        (uid,),
+    )
+    speech = fetch_all(
+        "SELECT id, module_id, score, wpm, fillers, transcript, recorded_at "
+        "FROM speech_sessions WHERE user_id = %s ORDER BY recorded_at DESC LIMIT 30",
+        (uid,),
+    )
+    posts = fetch_all("SELECT * FROM community_posts ORDER BY created_at DESC LIMIT 40")
+    comments_by_post: dict[int, list[dict]] = {}
+    try:
+        comment_rows = fetch_all("SELECT * FROM community_comments ORDER BY created_at ASC LIMIT 300")
+        for cm in comment_rows:
+            pid = int(cm["post_id"])
+            comments_by_post.setdefault(pid, []).append(
+                {"by": cm["author_name"], "text": cm["comment_text"]}
+            )
+    except Exception:
+        pass
+    for pt in posts:
+        pt["comments"] = comments_by_post.get(int(pt["id"]), [])
+
+    direct_messages = []
+    try:
+        direct_messages = fetch_all(
+            "SELECT * FROM direct_messages WHERE sender_user_id = %s ORDER BY created_at ASC LIMIT 100",
+            (uid,),
+        )
+    except Exception:
+        pass
+
+    announcements = fetch_all("SELECT * FROM admin_announcements ORDER BY created_at DESC LIMIT 15")
+
+    mentor_queue = []
+    mentor_sessions = []
+    mentor_mentees = []
+    mentor_assignments = []
+    registered_students = []
+    student_sessions = []
+    mentors_directory = []
+    custom_sprints = []
+
+    try:
+        cs_rows = fetch_all("SELECT * FROM custom_sprints ORDER BY created_at DESC LIMIT 60")
+        for cs in cs_rows:
+            custom_sprints.append(
+                {
+                    "id": cs["id"],
+                    "isCustom": True,
+                    "postedBy": cs.get("posted_by") or "Verified Mentor",
+                    "sector": cs.get("sector") or "Tech",
+                    "difficulty": cs.get("difficulty") or "Intermediate",
+                    "title": cs["title"],
+                    "duration": "48 Hours",
+                    "rewardXp": int(cs.get("reward_xp") or 85),
+                    "badgeTitle": cs.get("badge_title") or f"48h Project · {cs['title'][:28]}",
+                    "skillBoost": cs.get("skill_boost") or "System Design",
+                    "brief": cs.get("brief") or "",
+                    "deliverable": cs.get("deliverable") or "Summary note + proof URL",
+                    "rubric": _parse_json_field(cs.get("rubric_json"), []),
+                    "steps": _parse_json_field(cs.get("steps_json"), []),
+                }
+            )
+    except Exception:
+        custom_sprints = []
+
+    try:
+        mentor_rows = fetch_all(
+            """
+            SELECT u.id, u.name, sp.university AS domain, sp.headline AS title, sp.links_json
+            FROM users u
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            WHERE u.role = 'mentor' AND u.status = 'active'
+            ORDER BY u.id ASC LIMIT 30
+            """
+        )
+        for mr in mentor_rows:
+            links = mr.get("links_json")
+            if isinstance(links, str):
+                try:
+                    links = json.loads(links)
+                except Exception:
+                    links = {}
+            links = links if isinstance(links, dict) else {}
+            if str(links.get("verification_status") or "verified").lower() == "verified":
+                mentors_directory.append(
+                    {
+                        "id": int(mr["id"]),
+                        "name": mr["name"],
+                        "title": mr.get("title") or "Industry Mentor",
+                        "domain": mr.get("domain") or "Multi-Domain",
+                        "org": links.get("org") or "",
+                        "availability_slots": links.get("availability_slots") or "Tue & Thu · 18:00–20:00 IST",
+                        "meeting_url": links.get("meeting_url") or "",
+                    }
+                )
+    except Exception:
+        mentors_directory = []
+
+    if user["role"] in ("mentor", "admin"):
+        mentor_queue = fetch_all(
+            """
+            SELECT ss.*, u.name AS student_name, u.email AS student_email
+            FROM sprint_submissions ss
+            JOIN users u ON u.id = ss.user_id
+            ORDER BY FIELD(ss.status, 'Pending', 'Active', 'Needs Revision', 'Verified'), ss.submitted_at DESC
+            """
+        )
+        if user["role"] == "admin":
+            mentor_sessions = fetch_all("SELECT * FROM mentor_sessions ORDER BY created_at DESC")
+        else:
+            mentor_sessions = fetch_all(
+                "SELECT * FROM mentor_sessions WHERE mentor_user_id = %s ORDER BY created_at DESC",
+                (uid,),
+            )
+        mentor_mentees = fetch_all(
+            "SELECT * FROM mentor_mentees WHERE mentor_user_id = %s ORDER BY created_at DESC",
+            (uid,),
+        )
+        mentor_assignments = fetch_all(
+            "SELECT * FROM mentor_assignments WHERE mentor_user_id = %s ORDER BY created_at DESC",
+            (uid,),
+        )
+        registered_students = fetch_all(
+            """
+            SELECT u.id, u.name, u.email, sp.university, sp.headline, sp.target_company_id, sp.xp, sp.streak_days
+            FROM users u
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            WHERE u.role = 'student' AND u.status = 'active'
+            ORDER BY u.created_at DESC
+            LIMIT 60
+            """
+        )
+    else:
+        mentor_assignments = fetch_all(
+            "SELECT * FROM mentor_assignments WHERE LOWER(student_name) = %s ORDER BY created_at DESC",
+            (user["name"].strip().lower(),),
+        )
+        student_sessions = fetch_all(
+            """
+            SELECT ms.*, u.name AS mentor_name
+            FROM mentor_sessions ms
+            LEFT JOIN users u ON u.id = ms.mentor_user_id
+            WHERE LOWER(ms.student_name) = %s
+            ORDER BY ms.created_at DESC
+            """,
+            (user["name"].strip().lower(),),
+        )
+
+    return {
+        "user": {
+            "id": user["id"],
+            "name": user["name"],
+            "email": user["email"],
+            "role": user["role"],
+        },
+        "profile": profile,
+        "skills": skills,
+        "items": items,
+        "tracks": tracks,
+        "completed_roadmap_tasks": [r["task_id"] for r in roadmap_rows],
+        "assessments": assessments,
+        "opportunities": opps,
+        "opportunity_actions": opp_actions,
+        "sprint_submissions": sprints,
+        "custom_sprints": custom_sprints,
+        "speech_sessions": speech,
+        "community_posts": posts,
+        "direct_messages": direct_messages,
+        "announcements": announcements,
+        "mentors_directory": mentors_directory,
+        "student_sessions": student_sessions,
+        "mentor_queue": mentor_queue,
+        "mentor_sessions": mentor_sessions,
+        "mentor_mentees": mentor_mentees,
+        "mentor_assignments": mentor_assignments,
+        "registered_students": registered_students,
+    }

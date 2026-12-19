@@ -1,0 +1,852 @@
+"""Platform routes: Live Opportunities, Community & DMs, Mentor Review Queue, Admin Portal."""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+
+from database import execute, fetch_all, fetch_one
+from security import get_current_user, get_optional_user, require_roles
+
+router = APIRouter(prefix="/api", tags=["platform"])
+
+
+class OpportunityInput(BaseModel):
+    id: str = ""
+    type: str = "Job"
+    sector: str = "Auto"
+    title: str = Field(..., min_length=1, max_length=200)
+    org: str = Field(..., min_length=1, max_length=160)
+    location: str = "Remote"
+    deadline: str = "Open"
+    stipend: str = "Competitive"
+    eligibility: str = ""
+    req_skills: list[str] = Field(default_factory=list)
+    apply_url: str = "https://ampriora.io/apply"
+
+
+class OpportunityActionInput(BaseModel):
+    saved: Optional[bool] = None
+    applied: Optional[bool] = None
+
+
+class PostInput(BaseModel):
+    tag: str = "General"
+    content: str = Field(..., min_length=1, max_length=3000)
+
+
+class PostCommentInput(BaseModel):
+    comment_text: str = Field(..., min_length=1, max_length=1200)
+
+
+class MentorVerifyPatch(BaseModel):
+    verification_status: str  # verified | rejected | pending
+
+
+class MentorProofInput(BaseModel):
+    proof_url: str = Field(..., min_length=3, max_length=300)
+    years_exp: str = ""
+    verification_note: str = ""
+
+
+class DirectMessageInput(BaseModel):
+    recipient_name: str = Field(..., min_length=1, max_length=160)
+    recipient_role: str = ""
+    message_text: str = Field(..., min_length=1, max_length=2000)
+
+
+class MentorReviewInput(BaseModel):
+    score: int = Field(..., ge=0, le=100)
+    feedback: str = Field(..., min_length=1, max_length=2000)
+    decision: str = "verified"  # verified | changes_requested
+
+
+class MentorSessionInput(BaseModel):
+    id: str = ""
+    student_name: str = Field(..., min_length=1, max_length=160)
+    topic: str = Field(..., min_length=1, max_length=220)
+    scheduled_slot: str = Field(..., min_length=1, max_length=120)
+    sector: str = "Tech"
+    mode: str = "Video + Coaching"
+
+
+class MentorSessionPatchInput(BaseModel):
+    action: str = "toggle"  # toggle | approve | complete | reopen
+    notes: str = ""
+
+
+class StudentBookSessionInput(BaseModel):
+    mentor_user_id: int
+    topic: str = Field(..., min_length=2, max_length=220)
+    scheduled_slot: str = Field(..., min_length=2, max_length=120)
+    sector: str = "Tech"
+    mode: str = "Video + Whiteboard"
+
+
+class CustomSprintInput(BaseModel):
+    id: str = ""
+    title: str = Field(..., min_length=2, max_length=220)
+    sector: str = "Tech"
+    difficulty: str = "Intermediate"
+    reward_xp: int = Field(default=85, ge=25, le=300)
+    badge_title: str = ""
+    skill_boost: str = "System Design"
+    brief: str = Field(..., min_length=5, max_length=2500)
+    deliverable: str = "Summary note + verifiable proof URL"
+    rubric: list[dict] = Field(default_factory=list)
+    steps: list[str] = Field(default_factory=list)
+
+
+class MentorProfileUpdate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=160)
+    title: str = ""
+    org: str = ""
+    domain: str = "Multi-Domain"
+    bio: str = ""
+    expertise: list[str] = Field(default_factory=list)
+    availability_slots: str = ""
+    meeting_url: str = ""
+
+
+class MentorMenteeInput(BaseModel):
+    id: str = ""
+    student_name: str = Field(..., min_length=1, max_length=160)
+    student_email: str = ""
+    college: str = ""
+    sector: str = "Tech"
+    target_role: str = ""
+    readiness_pct: int = Field(default=60, ge=0, le=100)
+    priority_gap: str = ""
+    status: str = "On Track"
+
+
+class MentorAssignmentInput(BaseModel):
+    id: str = ""
+    student_name: str = Field(..., min_length=1, max_length=160)
+    assignment_type: str = "sprint"  # sprint | assessment | milestone
+    sector: str = "Tech"
+    title: str = Field(..., min_length=1, max_length=220)
+    due_date: str = "48 hours"
+    notes: str = ""
+
+
+class UserStatusPatch(BaseModel):
+    status: str  # active | suspended
+
+
+class AnnouncementInput(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    message: str = Field(..., min_length=1, max_length=3000)
+    audience: str = "All Users"
+
+
+def _infer_sector(sector: str, title: str, org: str, skills: list[str]) -> str:
+    clean = (sector or "").strip()
+    if clean and clean.lower() != "auto":
+        return clean
+    blob = f"{title} {org} {' '.join(skills)}".lower()
+    if any(k in blob for k in ("bank", "kyc", "credit", "audit", "finance", "tally", "nism", "hdfc", "icici", "sbi", "axis", "kotak")):
+        return "Banking"
+    if any(k in blob for k in ("sport", "coach", "athlet", "cricket", "football", "badminton", "fitness")):
+        return "Sports"
+    if any(k in blob for k in ("dance", "choreo", "stage", "kathak", "bharatanatyam", "performing arts")):
+        return "Dance & Arts"
+    return "Tech"
+
+
+@router.get("/opportunities")
+def list_opportunities(sector: Optional[str] = None) -> dict:
+    if sector and sector.lower() != "all":
+        rows = fetch_all(
+            "SELECT * FROM opportunities WHERE sector = %s ORDER BY created_at DESC",
+            (sector,),
+        )
+    else:
+        rows = fetch_all("SELECT * FROM opportunities ORDER BY created_at DESC")
+    for op in rows:
+        raw = op.get("req_skills_json")
+        if isinstance(raw, list):
+            op["reqSkills"] = raw
+        elif isinstance(raw, str):
+            try:
+                op["reqSkills"] = json.loads(raw)
+            except Exception:
+                op["reqSkills"] = []
+        else:
+            op["reqSkills"] = []
+    return {"opportunities": rows}
+
+
+def _parse_json_dict(val) -> dict:
+    if isinstance(val, dict):
+        return dict(val)
+    if isinstance(val, str) and val.strip():
+        try:
+            parsed = json.loads(val)
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            return {}
+    return {}
+
+
+@router.post("/opportunities", status_code=status.HTTP_201_CREATED)
+def create_opportunity(
+    payload: OpportunityInput,
+    user: Optional[dict] = Depends(get_optional_user),
+) -> dict:
+    # Enforce the business rule: students never post company jobs/internships.
+    if user and user["role"] == "student":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only verified Mentors or Company/Admin portals can publish opportunities.",
+        )
+    if user and user["role"] == "mentor":
+        try:
+            sp = fetch_one("SELECT links_json FROM student_profiles WHERE user_id = %s", (user["id"],))
+            links = _parse_json_dict((sp or {}).get("links_json"))
+            vstat = str(links.get("verification_status") or "").strip().lower()
+            if vstat in ("pending", "rejected"):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Mentor account is pending Admin verification. Submit verification proof and wait for Admin approval before posting student jobs.",
+                )
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+
+    poster_id = int(user["id"]) if user else None
+    poster_label = f"{user['name']} ({user['role'].title()})" if user else "Company / Admin Portal"
+    inferred_sector = _infer_sector(payload.sector, payload.title, payload.org, payload.req_skills)
+    clean_id = (payload.id or "").strip()[:100]
+    opp_id = clean_id or f"opp-{int(time.time() * 1000)}"
+
+    execute(
+        """
+        INSERT INTO opportunities
+            (id, posted_by_user_id, posted_by_label, opp_type, sector, title, org, location, deadline, stipend, eligibility, req_skills_json, apply_url)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            opp_id,
+            poster_id,
+            poster_label,
+            payload.type.strip(),
+            inferred_sector,
+            payload.title.strip(),
+            payload.org.strip(),
+            payload.location.strip(),
+            payload.deadline.strip(),
+            payload.stipend.strip(),
+            payload.eligibility.strip(),
+            json.dumps(payload.req_skills or ["Python", "Communication & STAR"]),
+            payload.apply_url.strip(),
+        ),
+    )
+    return {"ok": True, "id": opp_id, "sector": inferred_sector}
+
+
+@router.delete("/opportunities/{opp_id}")
+def delete_opportunity(
+    opp_id: str,
+    user: dict = Depends(require_roles("mentor", "admin")),
+) -> dict:
+    execute("DELETE FROM opportunities WHERE id = %s", (opp_id,))
+    return {"ok": True}
+
+
+@router.post("/opportunities/{opp_id}/action")
+def act_on_opportunity(
+    opp_id: str,
+    payload: OpportunityActionInput,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    current = fetch_one(
+        "SELECT saved, applied FROM opportunity_actions WHERE user_id = %s AND opportunity_id = %s",
+        (user["id"], opp_id),
+    )
+    saved = int(payload.saved) if payload.saved is not None else int((current or {}).get("saved", 0))
+    applied = int(payload.applied) if payload.applied is not None else int((current or {}).get("applied", 0))
+
+    execute(
+        """
+        INSERT INTO opportunity_actions (user_id, opportunity_id, saved, applied)
+        VALUES (%s, %s, %s, %s)
+        ON DUPLICATE KEY UPDATE saved = VALUES(saved), applied = VALUES(applied)
+        """,
+        (user["id"], opp_id, saved, applied),
+    )
+    return {"ok": True, "saved": bool(saved), "applied": bool(applied)}
+
+
+@router.get("/community/posts")
+def list_posts() -> dict:
+    rows = fetch_all("SELECT * FROM community_posts ORDER BY created_at DESC LIMIT 50")
+    return {"posts": rows}
+
+
+@router.post("/community/posts", status_code=status.HTTP_201_CREATED)
+def create_post(payload: PostInput, user: dict = Depends(get_current_user)) -> dict:
+    post_id = execute(
+        "INSERT INTO community_posts (user_id, author_name, tag, content) VALUES (%s, %s, %s, %s)",
+        (user["id"], user["name"], payload.tag.strip(), payload.content.strip()),
+    )
+    return {"ok": True, "id": post_id}
+
+
+@router.post("/community/posts/{post_id}/like")
+def like_post(post_id: int, user: dict = Depends(get_current_user)) -> dict:
+    execute("UPDATE community_posts SET likes_count = likes_count + 1 WHERE id = %s", (post_id,))
+    return {"ok": True}
+
+
+@router.post("/community/posts/{post_id}/comment", status_code=status.HTTP_201_CREATED)
+def comment_on_post(
+    post_id: int,
+    payload: PostCommentInput,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    cid = execute(
+        "INSERT INTO community_comments (post_id, user_id, author_name, comment_text) VALUES (%s, %s, %s, %s)",
+        (post_id, user["id"], user["name"], payload.comment_text.strip()),
+    )
+    return {"ok": True, "id": cid}
+
+
+@router.get("/community/messages")
+def list_direct_messages(user: dict = Depends(get_current_user)) -> dict:
+    rows = fetch_all(
+        "SELECT * FROM direct_messages WHERE sender_user_id = %s ORDER BY created_at DESC LIMIT 100",
+        (user["id"],),
+    )
+    return {"messages": rows}
+
+
+@router.post("/community/messages", status_code=status.HTTP_201_CREATED)
+def send_direct_message(
+    payload: DirectMessageInput,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    msg_id = execute(
+        """
+        INSERT INTO direct_messages (sender_user_id, recipient_name, recipient_role, message_text)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (
+            user["id"],
+            payload.recipient_name.strip(),
+            payload.recipient_role.strip(),
+            payload.message_text.strip(),
+        ),
+    )
+    return {"ok": True, "id": msg_id}
+
+
+@router.get("/mentor/queue")
+def mentor_review_queue(user: dict = Depends(require_roles("mentor", "admin"))) -> dict:
+    rows = fetch_all(
+        """
+        SELECT ss.*, u.name AS student_name, u.email AS student_email
+        FROM sprint_submissions ss
+        JOIN users u ON u.id = ss.user_id
+        ORDER BY FIELD(ss.status, 'Pending', 'Active', 'Verified'), ss.submitted_at DESC
+        """
+    )
+    return {"queue": rows}
+
+
+@router.post("/mentor/review/{submission_id}")
+def submit_mentor_review(
+    submission_id: int,
+    payload: MentorReviewInput,
+    user: dict = Depends(require_roles("mentor", "admin")),
+) -> dict:
+    sub = fetch_one("SELECT * FROM sprint_submissions WHERE id = %s", (submission_id,))
+    if not sub:
+        raise HTTPException(status_code=404, detail="Submission not found.")
+
+    is_revision = payload.decision.strip().lower() in ("changes_requested", "revision", "needs_revision")
+    next_status = "Needs Revision" if is_revision else "Verified"
+    execute(
+        """
+        UPDATE sprint_submissions
+        SET status = %s, score = %s, feedback = %s, reviewed_by = %s, reviewed_at = NOW()
+        WHERE id = %s
+        """,
+        (next_status, payload.score, payload.feedback.strip(), user["id"], submission_id),
+    )
+    if not is_revision:
+        execute("UPDATE student_profiles SET xp = xp + 180 WHERE user_id = %s", (sub["user_id"],))
+    return {"ok": True, "status": next_status}
+
+
+@router.get("/mentor/sessions")
+def list_mentor_sessions(user: dict = Depends(require_roles("mentor", "admin"))) -> dict:
+    if user["role"] == "admin":
+        rows = fetch_all("SELECT * FROM mentor_sessions ORDER BY created_at DESC")
+    else:
+        rows = fetch_all(
+            "SELECT * FROM mentor_sessions WHERE mentor_user_id = %s ORDER BY created_at DESC",
+            (user["id"],),
+        )
+    return {"sessions": rows}
+
+
+@router.post("/mentor/sessions", status_code=status.HTTP_201_CREATED)
+def create_mentor_session(
+    payload: MentorSessionInput,
+    user: dict = Depends(require_roles("mentor", "admin")),
+) -> dict:
+    sess_id = payload.id.strip()[:100] or f"ms-{int(time.time() * 1000)}"
+    execute(
+        """
+        INSERT INTO mentor_sessions (id, mentor_user_id, student_name, sector, topic, scheduled_slot, mode, status)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, 'Confirmed')
+        """,
+        (
+            sess_id,
+            user["id"],
+            payload.student_name.strip()[:160],
+            (payload.sector or "Tech").strip()[:80],
+            payload.topic.strip()[:220],
+            payload.scheduled_slot.strip()[:120],
+            (payload.mode or "Video + Coaching").strip()[:120],
+        ),
+    )
+    return {"ok": True, "id": sess_id}
+
+
+@router.patch("/mentor/sessions/{session_id}")
+def toggle_mentor_session_status(
+    session_id: str,
+    payload: Optional[MentorSessionPatchInput] = None,
+    user: dict = Depends(require_roles("mentor", "admin")),
+) -> dict:
+    row = fetch_one(
+        "SELECT id, mentor_user_id, status, mentor_notes FROM mentor_sessions WHERE id = %s",
+        (session_id,),
+    )
+    if not row:
+        return {"ok": True}
+    if user["role"] != "admin" and row.get("mentor_user_id") not in (None, user["id"]):
+        raise HTTPException(status_code=403, detail="Cannot modify another mentor's session.")
+    cur_status = row["status"]
+    action = (payload.action if payload else "toggle").strip().lower()
+    if action == "approve":
+        next_status = "Confirmed"
+    elif action == "complete":
+        next_status = "Completed"
+    elif action == "reopen":
+        next_status = "Confirmed"
+    else:
+        next_status = "Confirmed" if cur_status == "Completed" else "Completed" if cur_status in ("Confirmed", "Upcoming") else "Confirmed"
+    notes = (payload.notes.strip()[:2000] if payload and payload.notes else (row.get("mentor_notes") or ""))
+    execute(
+        "UPDATE mentor_sessions SET status = %s, mentor_notes = %s WHERE id = %s",
+        (next_status, notes, session_id),
+    )
+    return {"ok": True, "status": next_status, "mentor_notes": notes}
+
+
+@router.post("/student/book-session", status_code=status.HTTP_201_CREATED)
+def student_book_session(
+    payload: StudentBookSessionInput,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    mentor = fetch_one(
+        "SELECT id, name FROM users WHERE id = %s AND role = 'mentor' AND status = 'active'",
+        (payload.mentor_user_id,),
+    )
+    if not mentor:
+        raise HTTPException(status_code=404, detail="Active mentor not found.")
+    sess_id = f"ms-req-{int(time.time() * 1000)}"
+    execute(
+        """
+        INSERT INTO mentor_sessions (id, mentor_user_id, student_name, sector, topic, scheduled_slot, mode, status)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, 'Pending')
+        """,
+        (
+            sess_id,
+            int(mentor["id"]),
+            user["name"][:160],
+            (payload.sector or "Tech").strip()[:80],
+            payload.topic.strip()[:220],
+            payload.scheduled_slot.strip()[:120],
+            (payload.mode or "Video + Whiteboard").strip()[:120],
+        ),
+    )
+    return {"ok": True, "id": sess_id, "mentor_name": mentor["name"], "status": "Pending"}
+
+
+@router.put("/mentor/profile")
+def update_mentor_profile(
+    payload: MentorProfileUpdate,
+    user: dict = Depends(require_roles("mentor", "admin")),
+) -> dict:
+    execute("UPDATE users SET name = %s WHERE id = %s", (payload.name.strip()[:160], user["id"]))
+    existing = fetch_one("SELECT user_id, links_json FROM student_profiles WHERE user_id = %s", (user["id"],))
+    old_links = _parse_json_dict((existing or {}).get("links_json"))
+    merged_links = {
+        **old_links,
+        "org": payload.org.strip(),
+        "expertise": payload.expertise,
+        "availability_slots": payload.availability_slots.strip(),
+        "meeting_url": payload.meeting_url.strip(),
+    }
+    meta_links = json.dumps(merged_links)
+    if existing:
+        execute(
+            """
+            UPDATE student_profiles
+            SET university = %s, headline = %s, bio = %s, links_json = %s
+            WHERE user_id = %s
+            """,
+            (
+                payload.domain.strip()[:200],
+                payload.title.strip()[:255],
+                payload.bio.strip(),
+                meta_links,
+                user["id"],
+            ),
+        )
+    else:
+        execute(
+            """
+            INSERT INTO student_profiles (user_id, handle, university, headline, bio, links_json)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            (
+                user["id"],
+                f"mentor-{user['id']}",
+                payload.domain.strip()[:200],
+                payload.title.strip()[:255],
+                payload.bio.strip(),
+                meta_links,
+            ),
+        )
+    return {"ok": True}
+
+
+@router.post("/mentor/verification-proof")
+def submit_mentor_verification_proof(
+    payload: MentorProofInput,
+    user: dict = Depends(require_roles("mentor")),
+) -> dict:
+    sp = fetch_one("SELECT user_id, links_json FROM student_profiles WHERE user_id = %s", (user["id"],))
+    links = _parse_json_dict((sp or {}).get("links_json"))
+    cur_stat = str(links.get("verification_status") or "pending").lower()
+    next_stat = "verified" if cur_stat == "verified" else "pending"
+    links.update(
+        {
+            "verification_status": next_stat,
+            "proof_url": payload.proof_url.strip()[:300],
+            "years_exp": payload.years_exp.strip()[:60],
+            "verification_note": payload.verification_note.strip()[:500],
+        }
+    )
+    if sp:
+        execute("UPDATE student_profiles SET links_json = %s WHERE user_id = %s", (json.dumps(links), user["id"]))
+    else:
+        execute(
+            "INSERT INTO student_profiles (user_id, handle, links_json) VALUES (%s, %s, %s)",
+            (user["id"], f"mentor-{user['id']}", json.dumps(links)),
+        )
+    return {"ok": True, "verification_status": next_stat}
+
+
+@router.get("/mentor/mentees")
+def list_mentor_mentees(user: dict = Depends(require_roles("mentor", "admin"))) -> dict:
+    assigned = fetch_all(
+        "SELECT * FROM mentor_mentees WHERE mentor_user_id = %s ORDER BY created_at DESC",
+        (user["id"],),
+    )
+    registered_students = fetch_all(
+        """
+        SELECT u.id, u.name, u.email, sp.university, sp.headline, sp.target_company_id, sp.xp, sp.streak_days
+        FROM users u
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
+        WHERE u.role = 'student' AND u.status = 'active'
+        ORDER BY u.created_at DESC
+        LIMIT 50
+        """
+    )
+    return {"mentees": assigned, "registered_students": registered_students}
+
+
+@router.post("/mentor/mentees", status_code=status.HTTP_201_CREATED)
+def add_mentor_mentee(
+    payload: MentorMenteeInput,
+    user: dict = Depends(require_roles("mentor", "admin")),
+) -> dict:
+    mentee_id = payload.id.strip()[:100] or f"m-{int(time.time() * 1000)}"
+    execute(
+        """
+        INSERT INTO mentor_mentees
+            (id, mentor_user_id, student_name, student_email, college, sector, target_role, readiness_pct, priority_gap, status)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON DUPLICATE KEY UPDATE
+            target_role = VALUES(target_role),
+            priority_gap = VALUES(priority_gap),
+            status = VALUES(status)
+        """,
+        (
+            mentee_id,
+            user["id"],
+            payload.student_name.strip()[:160],
+            payload.student_email.strip()[:190],
+            payload.college.strip()[:180],
+            payload.sector.strip()[:80],
+            payload.target_role.strip()[:200],
+            payload.readiness_pct,
+            payload.priority_gap.strip()[:160],
+            payload.status.strip()[:60],
+        ),
+    )
+    return {"ok": True, "id": mentee_id}
+
+
+@router.delete("/mentor/mentees/{mentee_id}")
+def remove_mentor_mentee(
+    mentee_id: str,
+    user: dict = Depends(require_roles("mentor", "admin")),
+) -> dict:
+    execute(
+        "DELETE FROM mentor_mentees WHERE id = %s AND mentor_user_id = %s",
+        (mentee_id, user["id"]),
+    )
+    return {"ok": True}
+
+
+@router.get("/mentor/assignments")
+def list_mentor_assignments(user: dict = Depends(require_roles("mentor", "admin"))) -> dict:
+    rows = fetch_all(
+        "SELECT * FROM mentor_assignments WHERE mentor_user_id = %s ORDER BY created_at DESC",
+        (user["id"],),
+    )
+    return {"assignments": rows}
+
+
+@router.post("/mentor/assignments", status_code=status.HTTP_201_CREATED)
+def create_mentor_assignment(
+    payload: MentorAssignmentInput,
+    user: dict = Depends(require_roles("mentor", "admin")),
+) -> dict:
+    clean_type = payload.assignment_type.strip().lower()
+    if clean_type not in ("sprint", "assessment", "milestone"):
+        clean_type = "sprint"
+    assign_id = payload.id.strip()[:100] or f"ma-{int(time.time() * 1000)}"
+    execute(
+        """
+        INSERT INTO mentor_assignments
+            (id, mentor_user_id, student_name, assignment_type, sector, title, due_date, notes, status)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'Assigned')
+        """,
+        (
+            assign_id,
+            user["id"],
+            payload.student_name.strip()[:160],
+            clean_type,
+            payload.sector.strip()[:80],
+            payload.title.strip()[:220],
+            payload.due_date.strip()[:80],
+            payload.notes.strip(),
+        ),
+    )
+    return {"ok": True, "id": assign_id}
+
+
+@router.patch("/mentor/assignments/{assign_id}")
+def toggle_mentor_assignment(
+    assign_id: str,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    row = fetch_one("SELECT status FROM mentor_assignments WHERE id = %s", (assign_id,))
+    if not row:
+        return {"ok": True}
+    next_status = "Assigned" if row["status"] == "Completed" else "Completed"
+    execute("UPDATE mentor_assignments SET status = %s WHERE id = %s", (next_status, assign_id))
+    return {"ok": True, "status": next_status}
+
+
+@router.get("/mentor/students/{student_user_id}/progress")
+def get_student_progress_for_mentor(
+    student_user_id: int,
+    user: dict = Depends(require_roles("mentor", "admin")),
+) -> dict:
+    stu = fetch_one(
+        "SELECT id, name, email, role, status, created_at FROM users WHERE id = %s AND role = 'student'",
+        (student_user_id,),
+    )
+    if not stu:
+        raise HTTPException(status_code=404, detail="Student not found.")
+    sp = fetch_one("SELECT * FROM student_profiles WHERE user_id = %s", (student_user_id,)) or {}
+    skills = fetch_all("SELECT name, level, category, verified FROM user_skills WHERE user_id = %s ORDER BY level DESC", (student_user_id,))
+    items = fetch_all(
+        "SELECT item_type, title, subtitle, period FROM profile_items WHERE user_id = %s ORDER BY id DESC LIMIT 12",
+        (student_user_id,),
+    )
+    submissions = fetch_all(
+        "SELECT id, sprint_id, sector, title, status, score, submitted_at FROM sprint_submissions WHERE user_id = %s ORDER BY submitted_at DESC LIMIT 8",
+        (student_user_id,),
+    )
+    return {
+        "student": stu,
+        "profile": {
+            "university": sp.get("university", ""),
+            "headline": sp.get("headline", ""),
+            "target_company_id": sp.get("target_company_id", ""),
+            "xp": int(sp.get("xp") or 0),
+            "streak_days": int(sp.get("streak_days") or 0),
+        },
+        "skills": skills,
+        "items": items,
+        "submissions": submissions,
+    }
+
+
+@router.post("/sprints/custom", status_code=status.HTTP_201_CREATED)
+def create_custom_sprint_route(
+    payload: CustomSprintInput,
+    user: dict = Depends(require_roles("mentor", "admin")),
+) -> dict:
+    sprint_id = payload.id.strip()[:100] or f"sprint-custom-{int(time.time() * 1000)}"
+    badge_title = payload.badge_title.strip()[:180] or f"48h Project · {payload.title.strip()[:28]}"
+    execute(
+        """
+        INSERT INTO custom_sprints
+            (id, created_by_user_id, posted_by, sector, difficulty, title, reward_xp, badge_title, skill_boost, brief, deliverable, rubric_json, steps_json)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            sprint_id,
+            user["id"],
+            user["name"][:160],
+            payload.sector.strip()[:80] or "Tech",
+            payload.difficulty.strip()[:60] or "Intermediate",
+            payload.title.strip()[:220],
+            payload.reward_xp,
+            badge_title,
+            payload.skill_boost.strip()[:160] or "System Design",
+            payload.brief.strip()[:2500],
+            payload.deliverable.strip()[:255],
+            json.dumps(payload.rubric),
+            json.dumps(payload.steps),
+        ),
+    )
+    return {"ok": True, "id": sprint_id}
+
+
+@router.delete("/sprints/custom/{sprint_id}")
+def delete_custom_sprint_route(
+    sprint_id: str,
+    user: dict = Depends(require_roles("mentor", "admin")),
+) -> dict:
+    if user["role"] == "admin":
+        execute("DELETE FROM custom_sprints WHERE id = %s", (sprint_id,))
+    else:
+        execute("DELETE FROM custom_sprints WHERE id = %s AND created_by_user_id = %s", (sprint_id, user["id"]))
+    return {"ok": True}
+
+
+@router.get("/admin/overview")
+def admin_overview(user: dict = Depends(require_roles("admin"))) -> dict:
+    users = fetch_all(
+        "SELECT id, name, email, role, status, created_at FROM users ORDER BY created_at DESC"
+    )
+    mentor_rows = fetch_all(
+        """
+        SELECT u.id, u.name, u.email, u.status, u.created_at, sp.headline, sp.university, sp.links_json
+        FROM users u
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
+        WHERE u.role = 'mentor'
+        ORDER BY u.created_at DESC
+        """
+    )
+    mentor_apps = []
+    for m in mentor_rows:
+        links = _parse_json_dict(m.get("links_json"))
+        mentor_apps.append(
+            {
+                "id": int(m["id"]),
+                "name": m["name"],
+                "email": m["email"],
+                "domain": m.get("university") or "Multi-Domain",
+                "headline": m.get("headline") or "Mentor Applicant",
+                "verification_status": links.get("verification_status") or "verified",
+                "email_domain_type": links.get("email_domain_type") or "corporate",
+                "proof_url": links.get("proof_url") or "",
+                "years_exp": links.get("years_exp") or "",
+                "verification_note": links.get("verification_note") or "",
+            }
+        )
+    opp_count = fetch_one("SELECT COUNT(*) AS cnt FROM opportunities") or {"cnt": 0}
+    sprint_count = fetch_one("SELECT COUNT(*) AS cnt FROM sprint_submissions") or {"cnt": 0}
+    ai_count = fetch_one("SELECT COUNT(*) AS cnt FROM ai_request_logs") or {"cnt": 0}
+    return {
+        "users": users,
+        "mentor_applications": mentor_apps,
+        "metrics": {
+            "total_users": len(users),
+            "opportunities": int(opp_count["cnt"]),
+            "sprint_submissions": int(sprint_count["cnt"]),
+            "ai_requests": int(ai_count["cnt"]),
+            "pending_mentors": sum(1 for a in mentor_apps if a["verification_status"] == "pending"),
+        },
+    }
+
+
+@router.patch("/admin/mentors/{target_user_id}/verify")
+def verify_mentor_account(
+    target_user_id: int,
+    payload: MentorVerifyPatch,
+    user: dict = Depends(require_roles("admin")),
+) -> dict:
+    clean = payload.verification_status.strip().lower()
+    if clean not in ("verified", "rejected", "pending"):
+        raise HTTPException(status_code=400, detail="verification_status must be 'verified', 'rejected', or 'pending'.")
+    sp = fetch_one("SELECT user_id, links_json FROM student_profiles WHERE user_id = %s", (target_user_id,))
+    links = _parse_json_dict((sp or {}).get("links_json"))
+    links["verification_status"] = clean
+    if sp:
+        execute("UPDATE student_profiles SET links_json = %s WHERE user_id = %s", (json.dumps(links), target_user_id))
+    else:
+        execute(
+            "INSERT INTO student_profiles (user_id, handle, links_json) VALUES (%s, %s, %s)",
+            (target_user_id, f"mentor-{target_user_id}", json.dumps(links)),
+        )
+    return {"ok": True, "verification_status": clean}
+
+
+@router.patch("/admin/users/{target_user_id}/status")
+def update_user_status(
+    target_user_id: int,
+    payload: UserStatusPatch,
+    user: dict = Depends(require_roles("admin")),
+) -> dict:
+    clean_status = payload.status.strip().lower()
+    if clean_status not in ("active", "suspended"):
+        raise HTTPException(status_code=400, detail="Status must be 'active' or 'suspended'.")
+    execute("UPDATE users SET status = %s WHERE id = %s", (clean_status, target_user_id))
+    return {"ok": True, "status": clean_status}
+
+
+@router.get("/admin/announcements")
+def list_announcements() -> dict:
+    rows = fetch_all("SELECT * FROM admin_announcements ORDER BY created_at DESC LIMIT 20")
+    return {"announcements": rows}
+
+
+@router.post("/admin/announcements", status_code=status.HTTP_201_CREATED)
+def publish_announcement(
+    payload: AnnouncementInput,
+    user: dict = Depends(require_roles("admin")),
+) -> dict:
+    ann_id = execute(
+        "INSERT INTO admin_announcements (author_user_id, title, message, audience) VALUES (%s, %s, %s, %s)",
+        (user["id"], payload.title.strip(), payload.message.strip(), payload.audience.strip()),
+    )
+    return {"ok": True, "id": ann_id}

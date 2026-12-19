@@ -1,0 +1,1405 @@
+/**
+ * AMPRIORA — Dedicated Mentor & Admin Dashboards
+ * Separate role-scoped workspaces accessible via unified role-based login.
+ */
+window.AMPRIORA_ROLES = (function () {
+  const S = window.AMPRIORA_STATE;
+  const D = window.AMPRIORA_DATA;
+
+  let menteeFilter = '';
+  let mentorSectorFilter = 'All';
+  let adminUserRoleFilter = 'All';
+  let adminUserQuery = '';
+
+  const MENTOR_SECTORS = ['All', 'Tech', 'Banking', 'Sports', 'Dance & Arts'];
+
+  function _inferSector(textOrObj) {
+    if (textOrObj && typeof textOrObj === 'object' && textOrObj.sector) return textOrObj.sector;
+    const blob = String(typeof textOrObj === 'object' ? JSON.stringify(textOrObj) : textOrObj || '').toLowerCase();
+    if (/(bank|kyc|credit|audit|finance|tally|nism|hdfc|icici|sbi|axis|kotak)/i.test(blob)) return 'Banking';
+    if (/(sport|coach|athlet|cricket|football|badminton|fitness)/i.test(blob)) return 'Sports';
+    if (/(dance|choreo|stage|kathak|bharatanatyam|performing arts)/i.test(blob)) return 'Dance & Arts';
+    return 'Tech';
+  }
+
+  function _renderSectorTabs(items = []) {
+    return `
+      <div class="tab-strip" style="margin-bottom:16px;">
+        ${MENTOR_SECTORS.map((sec) => {
+          const cnt =
+            sec === 'All'
+              ? items.length
+              : items.filter((item) => _inferSector(item) === sec).length;
+          return `
+            <button type="button" class="tab-btn ${mentorSectorFilter === sec ? 'active' : ''}"
+              onclick="AMPRIORA_ROLES.setMentorSector('${sec}')">
+              ${esc(sec)}${items.length ? ` (${cnt})` : ''}
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function esc(str) {
+    return window.AMPRIORA_UI.esc(str);
+  }
+
+  /* ==========================================================================
+     MENTOR WORKSPACE (Assigned Mentees, Review Queue, 1-on-1 Sessions)
+     ========================================================================== */
+  function renderMentorDashboard() {
+    const st = S.get();
+    const mp = st.mentorProfile || D.mentorProfile;
+    const md = st.mentorData || D.mentorSuite;
+    const allMentees = md.mentees || [];
+    const allSessions = md.sessions || [];
+    const allQueue = md.reviewQueue || [];
+    const allAssignments = md.assignments || [];
+    const allOpps = st.postedOpportunities || [];
+
+    const bySector = (arr) =>
+      mentorSectorFilter === 'All' ? arr : arr.filter((x) => _inferSector(x) === mentorSectorFilter);
+
+    const mentees = bySector(allMentees);
+    const sessions = bySector(allSessions);
+    const pendingReviews = bySector(allQueue).filter((r) => r.status === 'Pending');
+    const assignments = bySector(allAssignments);
+    const postedOpps = bySector(allOpps);
+
+    const avgReadiness = mentees.length
+      ? Math.round(mentees.reduce((acc, m) => acc + (Number(m.readiness) || 0), 0) / mentees.length)
+      : null;
+    const expertiseList = Array.isArray(mp.expertise) ? mp.expertise : [];
+    const verStatus = (mp.verificationStatus || 'verified').toLowerCase();
+    const isVerifiedMentor = verStatus === 'verified';
+
+    return `
+      <div class="view-header">
+        <div>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <span class="pill pill-lime">Mentor Workspace · ${esc(mp.domain || 'Multi-Domain')}</span>
+            <span class="pill ${isVerifiedMentor ? 'pill-emerald' : verStatus === 'rejected' ? 'pill-coral' : 'pill-amber'}">
+              ${isVerifiedMentor ? '✓ Admin Verified Mentor' : verStatus === 'rejected' ? '⚠ Verification Declined' : '⏳ Pending Admin Verification'}
+            </span>
+          </div>
+          <h1 style="margin-top:8px;">Welcome, ${esc(mp.name)}</h1>
+          <p>${esc(mp.title)}${mp.org ? ` · ${esc(mp.org)}` : ''}</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openEditMentorProfileModal()">✎ Profile &amp; Account</button>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openAddMenteeModal()">+ Add Student</button>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_CAREER.openCreateSprintModal()">+ Create 48h Mini Project</button>
+          <button class="btn btn-outline btn-sm" onclick="${isVerifiedMentor ? 'AMPRIORA_CAREER.openPostJobModal()' : 'AMPRIORA_ROLES.openMentorVerificationModal()'}">${isVerifiedMentor ? '+ Post Job / Referral' : '🔒 Verify to Post Jobs'}</button>
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.openNewSessionModal()">+ Schedule 1-on-1</button>
+        </div>
+      </div>
+
+      ${
+        (st.adminData?.announcements || []).length > 0
+          ? `<div class="card" style="margin-bottom:16px; padding:12px 16px; border-left:4px solid var(--accent-2); background:var(--bg-subtle); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <span class="pill pill-accent" style="font-size:0.68rem;">Platform Notice · ${esc(st.adminData.announcements[0].date || 'Latest')}</span>
+                <strong style="font-size:0.9rem; margin-left:6px;">${esc(st.adminData.announcements[0].title)}</strong>
+                <span style="font-size:0.84rem; color:var(--ink-muted); margin-left:6px;">${esc(st.adminData.announcements[0].body)}</span>
+              </div>
+            </div>`
+          : ''
+      }
+
+      ${
+        !isVerifiedMentor
+          ? `<div id="mentor-verification-banner" class="card" style="margin-bottom:18px; border:1px solid rgba(245,158,11,0.45); background:linear-gradient(135deg, rgba(245,158,11,0.12), var(--bg-card)); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+              <div>
+                <strong style="font-size:0.95rem;">${verStatus === 'rejected' ? 'Mentor Verification Declined — Update Proof' : 'Mentor Verification Pending Admin Review'}</strong>
+                <div style="font-size:0.83rem; color:var(--ink-muted); margin-top:4px;">
+                  To protect students from unverified listings, publishing public jobs/internships is locked until an Admin verifies your proof URL &amp; credentials.
+                  ${mp.proofUrl ? ` Submitted proof: <span class="mono">${esc(mp.proofUrl)}</span>` : ''}
+                </div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.openMentorVerificationModal()">${mp.proofUrl ? 'Update Verification Proof' : 'Submit Verification Proof →'}</button>
+            </div>`
+          : ''
+      }
+
+      <div class="card" style="margin-bottom:20px; padding:16px 20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
+        <div style="flex:1; min-width:240px;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:6px;">
+            <span class="pill pill-emerald">Office Hours: ${esc(mp.availabilitySlots || 'Set your weekly slots')}</span>
+            ${expertiseList.slice(0, 4).map((tag) => `<span class="pill" style="font-size:0.72rem;">${esc(tag)}</span>`).join('')}
+          </div>
+          <div style="font-size:0.85rem; color:var(--ink-muted);">${esc(mp.bio || 'Add your mentoring focus and meeting link so students can book 1-on-1 reviews.')}</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('mentor-reviews')">Submissions to Review (${pendingReviews.length})</button>
+          <button class="btn btn-lime btn-sm" onclick="AMPRIORA_ROLES.openAssignTaskModal()">📋 Assign Task / Mini Project</button>
+        </div>
+      </div>
+
+      ${_renderSectorTabs([...allMentees, ...allQueue, ...allOpps])}
+
+      <div class="grid-4" style="margin-bottom:24px;">
+        <div class="card">
+          <div style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">MY STUDENTS</div>
+          <div class="stat-value gradient-text" style="margin:8px 0 4px;">${mentees.length}</div>
+          <div style="font-size:0.82rem; color:var(--ink-muted);">${mentees.length ? 'Active cohort members' : 'Add or connect students'}</div>
+        </div>
+        <div class="card">
+          <div style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">AVG. STUDENT READINESS</div>
+          <div class="stat-value" style="margin:8px 0 4px; color:var(--emerald);">${avgReadiness !== null ? `${avgReadiness}%` : '—'}</div>
+          <div style="font-size:0.82rem; color:var(--ink-muted);">${avgReadiness !== null ? 'Average target match' : 'Appears once students join'}</div>
+        </div>
+        <div class="card">
+          <div style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">PENDING REVIEWS</div>
+          <div class="stat-value" style="margin:8px 0 4px; color:${pendingReviews.length ? 'var(--amber)' : 'var(--emerald)'};">${pendingReviews.length}</div>
+          <div style="font-size:0.82rem; color:var(--ink-muted);">48h Mini Projects &amp; drafts</div>
+        </div>
+        <div class="card">
+          <div style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">SESSIONS &amp; TASKS</div>
+          <div class="stat-value" style="margin:8px 0 4px;">${sessions.length} <span style="font-size:0.95rem; color:var(--ink-muted); font-weight:500;">· ${assignments.length} tasks</span></div>
+          <div style="font-size:0.82rem; color:var(--ink-muted);">${mp.sessionsCompleted || 0} completed</div>
+        </div>
+      </div>
+
+      <div class="bento-asymmetric" style="margin-bottom:22px;">
+        <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h2 style="font-size:1.25rem;">Student Readiness Overview</h2>
+            <div style="display:flex; gap:8px;">
+              <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openAddMenteeModal()">+ Add Student</button>
+              <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.setView('mentor-mentees')">View All →</button>
+            </div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            ${
+              mentees.length === 0
+                ? `<div style="padding:18px; border-radius:14px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.86rem; color:var(--ink-muted);">
+                    No students in this view yet. Click <strong>+ Add Student</strong> to add a student and start assigning Mini Projects or 1-on-1 sessions.
+                  </div>`
+                : mentees
+                    .slice(0, 5)
+                    .map(
+                      (m) => `
+              <div style="padding:14px 16px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                <div style="min-width:190px;">
+                  <div style="display:flex; gap:6px; align-items:center;">
+                    <span style="font-weight:700; font-size:0.95rem;">${esc(m.name)}</span>
+                    <span class="pill" style="font-size:0.68rem;">${esc(_inferSector(m))}</span>
+                  </div>
+                  <div style="font-size:0.8rem; color:var(--ink-muted);">${esc(m.target)} · Gap: <strong>${esc(m.gap)}</strong></div>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span class="mono" style="font-weight:700; color:${m.readiness >= 80 ? 'var(--emerald)' : m.readiness >= 70 ? 'var(--accent)' : 'var(--amber)'};">${m.readiness}%</span>
+                  <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openAssignTaskModal('${esc(m.name)}', '${esc(_inferSector(m))}')">Assign</button>
+                </div>
+              </div>
+            `
+                    )
+                    .join('')
+            }
+          </div>
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h2 style="font-size:1.25rem;">Upcoming 1-on-1 Sessions</h2>
+            <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.setView('mentor-sessions')">Manage →</button>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            ${
+              sessions.length === 0
+                ? `<div style="padding:18px; border-radius:14px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.86rem; color:var(--ink-muted);">
+                    No 1-on-1 sessions scheduled yet. Click <strong>+ Schedule 1-on-1</strong> to book a slot.
+                  </div>`
+                : sessions
+                    .slice(0, 4)
+                    .map((s) => {
+                      const safeMeet = /^https?:\/\//i.test(mp.meetingUrl || '') ? mp.meetingUrl : '';
+                      return `
+              <div style="padding:14px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                  <span class="pill ${s.status === 'Completed' ? 'pill-emerald' : s.status === 'Confirmed' ? 'pill-accent' : 'pill-amber'}">${esc(s.status)}</span>
+                  <span class="mono" style="font-size:0.75rem; color:var(--ink-faint);">${esc(s.time)}</span>
+                </div>
+                <div style="font-weight:700; font-size:0.92rem;">${esc(s.student)} — ${esc(s.topic)}</div>
+                ${s.notes ? `<div style="font-size:0.78rem; color:var(--emerald); margin-top:4px;"><strong>Summary:</strong> ${esc(s.notes)}</div>` : ''}
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; gap:8px; flex-wrap:wrap;">
+                  <span style="font-size:0.78rem; color:var(--ink-muted);">${esc(s.duration || '45 min')} · ${esc(s.mode || 'Video')}</span>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    ${safeMeet && s.status !== 'Completed' ? `<a class="btn btn-outline btn-sm" href="${esc(safeMeet)}" target="_blank" rel="noopener">Join Meeting ↗</a>` : ''}
+                    ${
+                      s.status === 'Completed'
+                        ? `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.toggleSession('${esc(s.id)}', 'reopen')">Reopen</button>`
+                        : s.status === 'Pending'
+                          ? `<button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.toggleSession('${esc(s.id)}', 'approve')">Approve ✓</button>`
+                          : `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openCompleteSessionModal('${esc(s.id)}')">Mark Done ✓</button>`
+                    }
+                  </div>
+                </div>
+              </div>
+            `;
+                    })
+                    .join('')
+            }
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2" style="gap:20px;">
+        <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <span class="pill pill-emerald">Synced to Student Career Goal</span>
+              <h2 style="font-size:1.2rem; margin-top:6px;">Live Opportunities Posted (${postedOpps.length})</h2>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="AMPRIORA_CAREER.openPostJobModal()">+ Post New Opening</button>
+          </div>
+          ${
+            postedOpps.length === 0
+              ? `<div style="padding:16px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.85rem; color:var(--ink-muted);">
+                  No live jobs or internships posted yet. Anything you post here syncs straight into Students' Opportunities and Career Goal.
+                </div>`
+              : postedOpps
+                  .map(
+                    (o) => `
+              <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                <div>
+                  <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                    <span class="pill pill-accent" style="font-size:0.68rem;">${esc(o.type || 'Job')}</span>
+                    <span class="pill" style="font-size:0.68rem;">${esc(o.sector || _inferSector(o))}</span>
+                    <strong style="font-size:0.92rem;">${esc(o.title)}</strong>
+                  </div>
+                  <div style="font-size:0.78rem; color:var(--ink-muted); margin-top:3px;">${esc(o.org)} · ${esc(o.location)} · ${esc(o.stipend)}</div>
+                </div>
+                <button class="btn btn-outline btn-sm" style="color:var(--coral);" onclick="AMPRIORA_ROLES.deleteOpportunity('${esc(o.id)}')">Remove</button>
+              </div>
+            `
+                  )
+                  .join('')
+          }
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <span class="pill pill-accent">Direct Student Goals</span>
+              <h2 style="font-size:1.2rem; margin-top:6px;">Assigned Mini Projects &amp; Tasks (${assignments.length})</h2>
+            </div>
+            <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openAssignTaskModal()">+ Assign Task</button>
+          </div>
+          ${
+            assignments.length === 0
+              ? `<div style="padding:16px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.85rem; color:var(--ink-muted);">
+                  No assigned tasks yet. Assign a 48h Mini Project, Skill Test, or custom milestone to guide a student.
+                </div>`
+              : assignments
+                  .map(
+                    (a) => `
+              <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                <div>
+                  <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                    <span class="pill ${a.status === 'Completed' ? 'pill-emerald' : 'pill-amber'}" style="font-size:0.68rem;">${esc(a.status)}</span>
+                    <span class="pill" style="font-size:0.68rem;">${esc(a.type)} · ${esc(a.sector)}</span>
+                    <strong style="font-size:0.9rem;">${esc(a.title)}</strong>
+                  </div>
+                  <div style="font-size:0.78rem; color:var(--ink-muted); margin-top:3px;">For <strong>${esc(a.student)}</strong> · Due ${esc(a.dueDate)}</div>
+                </div>
+                <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.toggleAssignment('${esc(a.id)}')">
+                  ${a.status === 'Completed' ? 'Reopen' : 'Mark Done ✓'}
+                </button>
+              </div>
+            `
+                  )
+                  .join('')
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  function renderMentorMentees() {
+    const md = S.get().mentorData || D.mentorSuite;
+    const allMentees = md.mentees || [];
+    const q = menteeFilter.trim().toLowerCase();
+    const list = allMentees.filter((m) => {
+      const secOk = mentorSectorFilter === 'All' || _inferSector(m) === mentorSectorFilter;
+      const qOk = !q || m.name.toLowerCase().includes(q) || m.target.toLowerCase().includes(q) || m.gap.toLowerCase().includes(q);
+      return secOk && qOk;
+    });
+
+    return `
+      <div class="view-header">
+        <div>
+          <span class="pill pill-accent">Student Roster</span>
+          <h1 style="margin-top:8px;">My Students</h1>
+          <p>Monitor student readiness scores, assign 48h mini projects or skill tests, and message directly.</p>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <input class="input" id="mentor-mentee-search" value="${esc(menteeFilter)}"
+            placeholder="Search student, company, or gap..." style="max-width:260px;"
+            oninput="AMPRIORA_ROLES.setMenteeFilter(this.value, this.selectionStart)" />
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.openAddMenteeModal()">+ Add Student</button>
+        </div>
+      </div>
+
+      ${_renderSectorTabs(allMentees)}
+
+      ${
+        list.length === 0
+          ? `<div class="card" style="padding:28px; border:2px dashed var(--border-strong); background:var(--bg-subtle);">
+              <h2 style="font-size:1.25rem; margin-bottom:6px;">No Students Added Yet</h2>
+              <p style="font-size:0.88rem; color:var(--ink-muted); margin-bottom:14px;">Add your students (or pick from registered accounts) to track their readiness across Tech, Banking, Sports, and Dance &amp; Arts.</p>
+              <button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.openAddMenteeModal()">+ Add Your First Student →</button>
+            </div>`
+          : `<div class="grid-2">
+        ${list
+          .map(
+            (m) => `
+          <div class="card card-interactive" style="display:flex; flex-direction:column; gap:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+              <div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  <h2 style="font-size:1.2rem; margin:0;">${esc(m.name)}</h2>
+                  <span class="pill" style="font-size:0.7rem;">${esc(_inferSector(m))}</span>
+                </div>
+                <div style="font-size:0.83rem; color:var(--ink-muted); margin-top:4px;">${esc(m.college)} · Active ${esc(m.lastActive)}</div>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <span class="pill ${m.status === 'On Track' ? 'pill-emerald' : m.status === 'Needs Attention' ? 'pill-coral' : 'pill-amber'}">${esc(m.status)}</span>
+                <button class="btn btn-ghost btn-sm" style="padding:2px 6px; color:var(--coral);" onclick="AMPRIORA_ROLES.deleteMentee('${esc(m.id)}')" title="Remove mentee">✕</button>
+              </div>
+            </div>
+
+            <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
+              <div style="display:flex; justify-content:space-between; font-size:0.84rem; margin-bottom:6px;">
+                <span>Target: <strong>${esc(m.target)}</strong></span>
+                <span class="mono" style="font-weight:700;">${m.readiness}%</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width:${m.readiness}%;"></div></div>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.82rem; color:var(--ink-muted);">
+              <span>Priority Gap: <strong>${esc(m.gap)}</strong></span>
+              <span>🔥 ${m.streakDays || 1}d streak</span>
+            </div>
+
+            <div style="display:flex; gap:8px; margin-top:auto; padding-top:10px; border-top:1px solid var(--border); flex-wrap:wrap;">
+              <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openStudentProgressModal('${esc(m.email || '')}', '${esc(m.name)}')">Progress</button>
+              <button class="btn btn-lime btn-sm" style="flex:1;" onclick="AMPRIORA_ROLES.openAssignTaskModal('${esc(m.name)}', '${esc(_inferSector(m))}')">Assign Task</button>
+              <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openNewSessionModal('${esc(m.name)}')">1-on-1</button>
+              <button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.messageMentee('${esc(m.name)}', '${esc(m.target)}')">Message</button>
+            </div>
+          </div>
+        `
+          )
+          .join('')}
+      </div>`
+      }
+    `;
+  }
+
+  function renderMentorReviews() {
+    const md = S.get().mentorData || D.mentorSuite;
+    const allQueue = md.reviewQueue || [];
+    const queue = mentorSectorFilter === 'All' ? allQueue : allQueue.filter((r) => _inferSector(r) === mentorSectorFilter);
+
+    return `
+      <div class="view-header">
+        <div>
+          <span class="pill pill-lime">Rubric &amp; AI-Assisted Feedback</span>
+          <h1 style="margin-top:8px;">Submissions to Review</h1>
+          <p>Review 48-Hour Mini Projects, resumes, and interview drafts with Gemini / Groq AI assistance.</p>
+        </div>
+      </div>
+
+      ${_renderSectorTabs(allQueue)}
+
+      ${
+        queue.length === 0
+          ? `<div class="card" style="padding:28px; border:2px dashed var(--border-strong); background:var(--bg-subtle);">
+              <h2 style="font-size:1.25rem; margin-bottom:6px;">No Submissions to Review Yet</h2>
+              <p style="font-size:0.88rem; color:var(--ink-muted);">When students submit a 48-Hour Mini Project, it appears here automatically for your score, verification badge, and feedback.</p>
+            </div>`
+          : `<div style="display:flex; flex-direction:column; gap:18px;">
+        ${queue
+          .map((r) => {
+            const safeProof = /^https?:\/\//i.test(r.proofLink || '') ? r.proofLink : '';
+            const statusPill = r.status === 'Reviewed' ? 'pill-emerald' : r.status === 'Needs Revision' ? 'pill-coral' : 'pill-amber';
+            const statusText = r.status === 'Reviewed' ? `Verified · ${r.score}/100` : r.status === 'Needs Revision' ? `Changes Requested (${r.score || '—'}/100)` : 'Pending Review';
+            return `
+          <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div>
+                <span class="pill pill-accent">${esc(r.type)}</span>
+                <span class="pill" style="font-size:0.7rem; margin-left:4px;">${esc(_inferSector(r))}</span>
+                <span class="mono" style="font-size:0.78rem; color:var(--ink-faint); margin-left:8px;">${esc(r.student)} · ${esc(r.submittedAt)}</span>
+                <h2 style="font-size:1.2rem; margin-top:8px;">${esc(r.title)}</h2>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                ${safeProof ? `<a class="btn btn-outline btn-sm" href="${esc(safeProof)}" target="_blank" rel="noopener">Open Proof Link ↗</a>` : ''}
+                <span class="pill ${statusPill}">${statusText}</span>
+              </div>
+            </div>
+
+            <div style="padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); font-size:0.89rem; color:var(--ink-muted);">
+              “${esc(r.snippet)}”
+            </div>
+
+            ${
+              r.status === 'Reviewed'
+                ? `<div style="padding:12px 14px; border-radius:12px; background:var(--emerald-soft); border:1px solid rgba(5,150,105,0.22); font-size:0.88rem;">
+                    <strong style="color:var(--emerald);">Your Feedback (${r.score}/100):</strong> ${esc(r.feedback)}
+                  </div>`
+                : `${r.status === 'Needs Revision' && r.feedback ? `<div style="padding:10px 14px; border-radius:10px; background:rgba(244,63,94,0.08); font-size:0.84rem; color:var(--coral);"><strong>Previous Revision Note:</strong> ${esc(r.feedback)}</div>` : ''}
+                   <div style="display:flex; flex-direction:column; gap:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                      <label class="field-label" style="margin-bottom:0;">Mentor Feedback</label>
+                      <button type="button" class="btn btn-outline btn-sm" id="ai-draft-btn-${esc(r.id)}" onclick="AMPRIORA_ROLES.aiDraftReview('${esc(r.id)}')">
+                        ✨ Draft AI Feedback
+                      </button>
+                    </div>
+                    <div class="grid-2" style="gap:12px; align-items:end;">
+                      <div>
+                        <input class="input" id="rev-note-${esc(r.id)}" placeholder="Write specific praise &amp; one concrete improvement..." />
+                      </div>
+                      <div style="display:flex; gap:8px; align-items:end; flex-wrap:wrap;">
+                        <div style="width:96px;">
+                          <label class="field-label">Score / 100</label>
+                          <input class="input" id="rev-score-${esc(r.id)}" type="number" min="40" max="100" value="88" />
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" style="color:var(--coral); border-color:var(--coral);" onclick="AMPRIORA_ROLES.submitReview('${esc(r.id)}', 'changes_requested')">Request Changes</button>
+                        <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="AMPRIORA_ROLES.submitReview('${esc(r.id)}', 'verified')">Approve &amp; Verify ✓</button>
+                      </div>
+                    </div>
+                  </div>`
+            }
+          </div>
+        `;
+          })
+          .join('')}
+      </div>`
+      }
+    `;
+  }
+
+  function renderMentorSessions() {
+    const md = S.get().mentorData || D.mentorSuite;
+    const allSessions = md.sessions || [];
+    const sessions = mentorSectorFilter === 'All' ? allSessions : allSessions.filter((s) => _inferSector(s) === mentorSectorFilter);
+
+    return `
+      <div class="view-header">
+        <div>
+          <span class="pill pill-accent">1-on-1 Calendar</span>
+          <h1 style="margin-top:8px;">Mentorship Sessions</h1>
+          <p>Confirm student bookings, run live mock interviews, and track your weekly availability slots.</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openEditMentorProfileModal()">✎ Edit Office Hours</button>
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.openNewSessionModal()">+ Schedule New Session</button>
+        </div>
+      </div>
+
+      ${_renderSectorTabs(allSessions)}
+
+      ${
+        sessions.length === 0
+          ? `<div class="card" style="padding:28px; border:2px dashed var(--border-strong); background:var(--bg-subtle);">
+              <h2 style="font-size:1.25rem; margin-bottom:6px;">No Sessions Scheduled Yet</h2>
+              <p style="font-size:0.88rem; color:var(--ink-muted); margin-bottom:14px;">Schedule a 1-on-1 mock interview, architecture review, or portfolio check with a student.</p>
+              <button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.openNewSessionModal()">+ Schedule 1-on-1 Session →</button>
+            </div>`
+          : `<div style="display:flex; flex-direction:column; gap:14px;">
+        ${sessions
+          .map((s) => {
+            const mp = S.get().mentorProfile || {};
+            const safeMeet = /^https?:\/\//i.test(mp.meetingUrl || '') ? mp.meetingUrl : '';
+            return `
+          <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
+            <div>
+              <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
+                <span class="pill ${s.status === 'Completed' ? 'pill-emerald' : s.status === 'Confirmed' ? 'pill-accent' : 'pill-amber'}">${esc(s.status)}</span>
+                <span class="pill" style="font-size:0.68rem;">${esc(_inferSector(s))}</span>
+                <span class="mono" style="font-size:0.8rem; color:var(--ink-muted);">${esc(s.time)} · ${esc(s.duration || '45 min')}</span>
+              </div>
+              <h3 style="font-size:1.12rem;">${esc(s.student)} — ${esc(s.topic)}</h3>
+              <div style="font-size:0.84rem; color:var(--ink-muted); margin-top:2px;">Format: ${esc(s.mode || 'Video + Coaching')}</div>
+              ${s.notes ? `<div style="font-size:0.82rem; color:var(--emerald); margin-top:4px;"><strong>Session Summary:</strong> ${esc(s.notes)}</div>` : ''}
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              ${safeMeet && s.status !== 'Completed' ? `<a class="btn btn-outline btn-sm" href="${esc(safeMeet)}" target="_blank" rel="noopener">Join Meeting ↗</a>` : ''}
+              ${
+                s.status === 'Completed'
+                  ? `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.toggleSession('${esc(s.id)}', 'reopen')">Reopen Session</button>`
+                  : s.status === 'Pending'
+                    ? `<button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.toggleSession('${esc(s.id)}', 'approve')">Approve Slot ✓</button>`
+                    : `<button class="btn btn-lime btn-sm" onclick="AMPRIORA_ROLES.openCompleteSessionModal('${esc(s.id)}')">Mark Completed ✓</button>`
+              }
+            </div>
+          </div>
+        `;
+          })
+          .join('')}
+      </div>`
+      }
+    `;
+  }
+
+  function openNewSessionModal(defaultStudent = '') {
+    const mentees = (S.get().mentorData?.mentees || []).map((m) => m.name);
+    window.AMPRIORA_UI.openModal(`
+      <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+          <h2 style="font-size:1.35rem;">Schedule 1-on-1 Session</h2>
+          <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+        </div>
+        <form id="mentor-new-session-form" style="display:flex; flex-direction:column; gap:14px;">
+          <div>
+            <label class="field-label">Student / Mentee Name</label>
+            ${
+              mentees.length
+                ? `<input class="input" id="ms-student" list="ms-student-list" value="${esc(defaultStudent || mentees[0])}" placeholder="Select or type student name" required />
+                   <datalist id="ms-student-list">${mentees.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>`
+                : `<input class="input" id="ms-student" value="${esc(defaultStudent)}" placeholder="e.g. Aarav Mehta" required />`
+            }
+          </div>
+          <div class="grid-2" style="gap:12px;">
+            <div>
+              <label class="field-label">Session Topic</label>
+              <input class="input" id="ms-topic" placeholder="e.g. Banking KYC Mock / System Design" required />
+            </div>
+            <div>
+              <label class="field-label">Sector / Domain</label>
+              <select class="select" id="ms-sector">
+                <option>Tech</option>
+                <option>Banking</option>
+                <option>Sports</option>
+                <option>Dance &amp; Arts</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2" style="gap:12px;">
+            <div>
+              <label class="field-label">Date &amp; Time</label>
+              <input class="input" id="ms-time" placeholder="e.g. Tomorrow · 19:00 IST" required />
+            </div>
+            <div>
+              <label class="field-label">Format</label>
+              <select class="select" id="ms-mode">
+                <option>Video + Whiteboard</option>
+                <option>Live Coding</option>
+                <option>HR &amp; Resume Audit</option>
+                <option>Technical &amp; Role Q&amp;A &amp; Portfolio Review</option>
+              </select>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary">Confirm Session Slot →</button>
+        </form>
+      </div>
+    `);
+
+    const form = document.getElementById('mentor-new-session-form');
+    if (form) {
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        S.addMentorSession({
+          student: document.getElementById('ms-student').value.trim(),
+          topic: document.getElementById('ms-topic').value.trim(),
+          sector: document.getElementById('ms-sector').value,
+          time: document.getElementById('ms-time').value.trim(),
+          duration: '45 min',
+          mode: document.getElementById('ms-mode').value
+        });
+        window.AMPRIORA_UI.closeModal();
+        window.AMPRIORA_UI.toast('1-on-1 mentorship session scheduled!');
+      };
+    }
+  }
+
+  function openEditMentorProfileModal() {
+    const mp = S.get().mentorProfile || D.mentorProfile;
+    window.AMPRIORA_UI.openModal(`
+      <div class="modal-card" style="max-width:600px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+          <h2 style="font-size:1.35rem;">Edit Mentor Profile &amp; Account</h2>
+          <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+        </div>
+        <form id="edit-mentor-profile-form" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label class="field-label">Full Name</label>
+              <input class="input" id="emp-name" value="${esc(mp.name || '')}" required />
+            </div>
+            <div>
+              <label class="field-label">Primary Domain</label>
+              <select class="select" id="emp-domain">
+                ${['Tech', 'Banking', 'Sports', 'Dance & Arts', 'Multi-Domain']
+                  .map((d) => `<option value="${d}" ${(mp.domain || 'Multi-Domain') === d ? 'selected' : ''}>${d}</option>`)
+                  .join('')}
+              </select>
+            </div>
+          </div>
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label class="field-label">Title / Role</label>
+              <input class="input" id="emp-title" value="${esc(mp.title || '')}" required />
+            </div>
+            <div>
+              <label class="field-label">Organization</label>
+              <input class="input" id="emp-org" value="${esc(mp.org || '')}" />
+            </div>
+          </div>
+          <div>
+            <label class="field-label">Expertise Tags (comma-separated)</label>
+            <input class="input" id="emp-expertise" value="${esc(Array.isArray(mp.expertise) ? mp.expertise.join(', ') : '')}" placeholder="e.g. System Design, Credit Risk, Stage Choreography" />
+          </div>
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label class="field-label">Weekly Office Hours</label>
+              <input class="input" id="emp-slots" value="${esc(mp.availabilitySlots || '')}" placeholder="e.g. Tue & Thu · 18:00–20:00 IST" />
+            </div>
+            <div>
+              <label class="field-label">Meeting Room Link</label>
+              <input class="input" id="emp-meet" value="${esc(mp.meetingUrl || '')}" placeholder="https://meet.google.com/..." />
+            </div>
+          </div>
+          <div>
+            <label class="field-label">Mentoring Bio</label>
+            <textarea class="textarea" rows="3" id="emp-bio">${esc(mp.bio || '')}</textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Save Mentor Profile →</button>
+        </form>
+        <div style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <span style="font-size:0.78rem; color:var(--ink-muted);">Account &amp; Security</span>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_UI.closeModal(); AMPRIORA_UI.openChangePasswordModal()">🔒 Change Password</button>
+            <button type="button" class="btn btn-ghost btn-sm" style="color:var(--coral);" onclick="AMPRIORA_UI.closeModal(); AMPRIORA_UI.openDeleteAccountModal()">🗑 Delete Account</button>
+          </div>
+        </div>
+      </div>
+    `);
+    const form = document.getElementById('edit-mentor-profile-form');
+    if (form) {
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        S.updateMentorProfile({
+          name: document.getElementById('emp-name').value,
+          domain: document.getElementById('emp-domain').value,
+          title: document.getElementById('emp-title').value,
+          org: document.getElementById('emp-org').value,
+          expertiseCsv: document.getElementById('emp-expertise').value,
+          availabilitySlots: document.getElementById('emp-slots').value,
+          meetingUrl: document.getElementById('emp-meet').value,
+          bio: document.getElementById('emp-bio').value
+        });
+        window.AMPRIORA_UI.closeModal();
+        window.AMPRIORA_UI.toast('Mentor profile & availability saved!');
+      };
+    }
+  }
+
+  function openAddMenteeModal() {
+    const regStudents = S.get().mentorData?.registeredStudents || [];
+    window.AMPRIORA_UI.openModal(`
+      <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+          <h2 style="font-size:1.35rem;">Add Student to Roster</h2>
+          <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+        </div>
+        <form id="add-mentee-form" style="display:flex; flex-direction:column; gap:12px;">
+          ${
+            regStudents.length
+              ? `<div style="padding:10px 12px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
+                  <label class="field-label" style="margin-bottom:6px;">Pick a Registered Student (Auto-Fills Below)</label>
+                  <select class="select" id="am-dir-select" onchange="AMPRIORA_ROLES.prefillMenteeFromDirectory(this.value)">
+                    <option value="">— Select registered student or type manually below —</option>
+                    ${regStudents.map((rs, idx) => `<option value="${idx}">${esc(rs.name)} (${esc(rs.email)}) · ${rs.xp} XP</option>`).join('')}
+                  </select>
+                </div>`
+              : ''
+          }
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label class="field-label">Student Name</label>
+              <input class="input" id="am-name" placeholder="e.g. Riya Nair" required />
+            </div>
+            <div>
+              <label class="field-label">Student Email</label>
+              <input class="input" id="am-email" type="email" placeholder="riya@college.edu" />
+            </div>
+          </div>
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label class="field-label">College / Org</label>
+              <input class="input" id="am-college" placeholder="e.g. Narsee Monjee '27" />
+            </div>
+            <div>
+              <label class="field-label">Sector / Domain</label>
+              <select class="select" id="am-sector">
+                <option>Tech</option>
+                <option>Banking</option>
+                <option>Sports</option>
+                <option>Dance &amp; Arts</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label class="field-label">Target Role</label>
+              <input class="input" id="am-target" placeholder="e.g. HDFC Bank Credit Risk Analyst" required />
+            </div>
+            <div>
+              <label class="field-label">Baseline Readiness %</label>
+              <input class="input" id="am-ready" type="number" min="0" max="100" value="65" />
+            </div>
+          </div>
+          <div>
+            <label class="field-label">Priority Gap to Focus</label>
+            <input class="input" id="am-gap" placeholder="e.g. KYC Compliance &amp; Credit Modeling" />
+          </div>
+          <button type="submit" class="btn btn-primary">Add Student to Roster →</button>
+        </form>
+      </div>
+    `);
+    const form = document.getElementById('add-mentee-form');
+    if (form) {
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        S.addMentee({
+          name: document.getElementById('am-name').value,
+          email: document.getElementById('am-email').value,
+          college: document.getElementById('am-college').value,
+          sector: document.getElementById('am-sector').value,
+          targetRole: document.getElementById('am-target').value,
+          readiness: document.getElementById('am-ready').value,
+          gap: document.getElementById('am-gap').value
+        });
+        window.AMPRIORA_UI.closeModal();
+        window.AMPRIORA_UI.toast('Student added to your roster!');
+      };
+    }
+  }
+
+  function openAssignTaskModal(defaultStudent = '', defaultSector = 'Tech') {
+    const mentees = (S.get().mentorData?.mentees || []).map((m) => m.name);
+    const sprints = (S.getAllProofSprints ? S.getAllProofSprints() : D.proofSprints || []).slice(0, 10);
+    window.AMPRIORA_UI.openModal(`
+      <div class="modal-card" style="max-width:580px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+          <h2 style="font-size:1.35rem;">Assign Sprint, Assessment, or Milestone</h2>
+          <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+        </div>
+        <form id="assign-task-form" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label class="field-label">Student Name</label>
+              ${
+                mentees.length
+                  ? `<input class="input" id="at-student" list="at-student-list" value="${esc(defaultStudent || mentees[0])}" placeholder="Student name" required />
+                     <datalist id="at-student-list">${mentees.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>`
+                  : `<input class="input" id="at-student" value="${esc(defaultStudent)}" placeholder="e.g. Aarav Mehta" required />`
+              }
+            </div>
+            <div>
+              <label class="field-label">Task Type</label>
+              <select class="select" id="at-type">
+                <option value="sprint">48h Mini Project</option>
+                <option value="assessment">Verified Skill Test</option>
+                <option value="milestone">Custom Roadmap Milestone</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2" style="gap:10px;">
+            <div>
+              <label class="field-label">Sector</label>
+              <select class="select" id="at-sector">
+                ${['Tech', 'Banking', 'Sports', 'Dance & Arts']
+                  .map((s) => `<option value="${s}" ${defaultSector === s ? 'selected' : ''}>${s}</option>`)
+                  .join('')}
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Target Due</label>
+              <input class="input" id="at-due" value="48 hours" required />
+            </div>
+          </div>
+          <div>
+            <label class="field-label">Task / Sprint Title</label>
+            <input class="input" id="at-title" list="at-sprint-list" placeholder="Pick a sprint or write custom task..." required />
+            <datalist id="at-sprint-list">${sprints.map((sp) => `<option value="${esc(sp.title)}"></option>`).join('')}</datalist>
+          </div>
+          <div>
+            <label class="field-label">Mentor Instructions / Rubric Note</label>
+            <textarea class="textarea" rows="2" id="at-notes" placeholder="e.g. Focus on clean error handling and measurable latency benchmark."></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Assign to Student →</button>
+        </form>
+      </div>
+    `);
+    const form = document.getElementById('assign-task-form');
+    if (form) {
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        S.assignTaskToMentee({
+          studentName: document.getElementById('at-student').value,
+          type: document.getElementById('at-type').value,
+          sector: document.getElementById('at-sector').value,
+          title: document.getElementById('at-title').value,
+          dueDate: document.getElementById('at-due').value,
+          notes: document.getElementById('at-notes').value
+        });
+        window.AMPRIORA_UI.closeModal();
+        window.AMPRIORA_UI.toast('Task assigned and synced to MySQL!');
+      };
+    }
+  }
+
+  /* ==========================================================================
+     ADMIN WORKSPACE (Platform KPIs, User/Mentor Governance, Content & Notices)
+     ========================================================================== */
+  function renderAdminDashboard() {
+    const st = S.get();
+    const ap = st.adminProfile || D.adminProfile;
+    const ad = st.adminData || D.adminSuite;
+    const users = ad.users || [];
+    const apps = ad.mentorApplications || [];
+    const pendingApps = apps.filter((a) => a.status === 'Pending');
+    const postedJobs = st.postedOpportunities || [];
+    const aptSections = D.interviewSuite?.aptitudeSections || [];
+    const totalAptQs = aptSections.reduce((s, sec) => s + sec.topics.reduce((ts, t) => ts + t.questions.length, 0), 0);
+
+    return `
+      <div class="view-header">
+        <div>
+          <span class="pill pill-coral">Admin Control Center</span>
+          <h1 style="margin-top:8px;">Admin Overview &amp; Reports</h1>
+          <p>${esc(ap.name)} · ${esc(ap.title)}</p>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('admin-users')">Manage Users (${users.length})</button>
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('admin-announcements')">+ Broadcast Notice</button>
+        </div>
+      </div>
+
+      <div class="grid-4" style="margin-bottom:24px;">
+        <div class="card">
+          <div style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">REGISTERED ACCOUNTS</div>
+          <div class="stat-value gradient-text" style="margin:8px 0 4px;">${users.length}</div>
+          <div style="font-size:0.82rem; color:var(--ink-muted);">${users.filter((u) => u.role === 'Mentor').length} verified mentors</div>
+        </div>
+        <div class="card">
+          <div style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">PENDING MENTOR APPS</div>
+          <div class="stat-value" style="margin:8px 0 4px; color:${pendingApps.length ? 'var(--amber)' : 'var(--emerald)'};">${pendingApps.length}</div>
+          <div style="font-size:0.82rem; color:var(--ink-muted);">Awaiting credential check</div>
+        </div>
+        <div class="card">
+          <div style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">COMPANY POSTINGS</div>
+          <div class="stat-value" style="margin:8px 0 4px;">${postedJobs.length}</div>
+          <div style="font-size:0.82rem; color:var(--ink-muted);">Live portal opportunities</div>
+        </div>
+        <div class="card">
+          <div style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">INTERVIEW QUESTION BANK</div>
+          <div class="stat-value" style="margin:8px 0 4px; color:var(--emerald);">${(D.interviewSuite?.hrQuestions || []).length + totalAptQs}</div>
+          <div style="font-size:0.82rem; color:var(--ink-muted);">${(D.interviewSuite?.hrQuestions || []).length} HR · ${aptSections.length} Aptitude Sections</div>
+        </div>
+      </div>
+
+      <div class="bento-asymmetric">
+        <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h2 style="font-size:1.25rem;">Mentor Verification Requests</h2>
+            <span class="pill">${apps.length} Total</span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            ${apps
+              .map(
+                (a) => `
+              <div style="padding:14px 16px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border);">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                  <strong>${esc(a.name)}</strong>
+                  <span class="pill ${a.status === 'Approved' ? 'pill-emerald' : a.status === 'Rejected' ? 'pill-coral' : 'pill-amber'}">${esc(a.status)}</span>
+                </div>
+                <div style="font-size:0.84rem; color:var(--ink-muted); margin-bottom:10px;">
+                  ${esc(a.company)} · ${esc(a.experience)} · ${esc(a.track || a.specialty || 'Multi-Domain')}
+                  ${a.emailDomainType ? ` · <span class="mono">${esc(a.emailDomainType)} email</span>` : ''}
+                  ${a.proofUrl ? ` · Proof: <span class="mono">${esc(a.proofUrl)}</span>` : ''}
+                </div>
+                ${
+                  a.status === 'Pending'
+                    ? `<div style="display:flex; gap:8px;">
+                        <button class="btn btn-lime btn-sm" onclick="AMPRIORA_ROLES.handleMentorApp('${a.id}', true)">Approve &amp; Verify ✓</button>
+                        <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.handleMentorApp('${a.id}', false)">Decline</button>
+                      </div>`
+                    : ''
+                }
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h2 style="font-size:1.25rem;">Recent Audit Log</h2>
+            <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.setView('admin-content')">Moderate Content →</button>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            ${(st.activityLog || [])
+              .slice(0, 6)
+              .map(
+                (log) => `
+              <div style="padding:11px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; gap:10px; font-size:0.84rem;">
+                <span>${esc(log.text)}</span>
+                <span class="mono" style="font-size:0.74rem; color:var(--ink-faint); white-space:nowrap;">${esc(log.time)}</span>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAdminUsers() {
+    const ad = S.get().adminData || D.adminSuite;
+    const q = adminUserQuery.trim().toLowerCase();
+    const list = (ad.users || []).filter((u) => {
+      const roleOk = adminUserRoleFilter === 'All' || u.role === adminUserRoleFilter;
+      const qOk = !q || u.name.toLowerCase().includes(q) || u.org.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+      return roleOk && qOk;
+    });
+
+    return `
+      <div class="view-header">
+        <div>
+          <span class="pill pill-accent">Directory &amp; Access</span>
+          <h1 style="margin-top:8px;">Users &amp; Mentors</h1>
+          <p>Filter student, mentor, and recruiter accounts and toggle access status.</p>
+        </div>
+        <input class="input" id="admin-user-search" value="${esc(adminUserQuery)}"
+          placeholder="Search name, college, or email..." style="max-width:300px;"
+          oninput="AMPRIORA_ROLES.setAdminUserQuery(this.value, this.selectionStart)" />
+      </div>
+
+      <div class="tab-strip">
+        ${['All', 'Student', 'Mentor', 'Recruiter']
+          .map(
+            (r) => `
+          <button class="tab-btn ${adminUserRoleFilter === r ? 'active' : ''}"
+            onclick="AMPRIORA_ROLES.setAdminRoleFilter('${r}')">${r}</button>
+        `
+          )
+          .join('')}
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        ${list
+          .map(
+            (u) => `
+          <div class="card" style="padding:18px 22px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
+            <div>
+              <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+                <strong style="font-size:1.02rem;">${esc(u.name)}</strong>
+                <span class="pill pill-accent">${esc(u.role)}</span>
+                <span class="pill ${u.status === 'Suspended' ? 'pill-coral' : 'pill-emerald'}">${esc(u.status)}</span>
+              </div>
+              <div style="font-size:0.84rem; color:var(--ink-muted);">${esc(u.org)} · ${esc(u.email)} · ${esc(u.metric)}</div>
+            </div>
+            <button class="btn ${u.status === 'Suspended' ? 'btn-lime' : 'btn-outline'} btn-sm"
+              onclick="AMPRIORA_ROLES.toggleUserStatus('${u.id}')">
+              ${u.status === 'Suspended' ? 'Restore Access' : 'Suspend Account'}
+            </button>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    `;
+  }
+
+  function renderAdminContent() {
+    const st = S.get();
+    const postedJobs = st.postedOpportunities || [];
+    const aptSections = D.interviewSuite?.aptitudeSections || [];
+
+    return `
+      <div class="view-header">
+        <div>
+          <span class="pill pill-lime">Moderation &amp; Curriculum</span>
+          <h1 style="margin-top:8px;">Jobs &amp; Assessment Content</h1>
+          <p>Moderate company-posted opportunities and monitor live interview &amp; skill banks.</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_CAREER.openCreateSprintModal()">+ Create 48h Sprint</button>
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_CAREER.openPostJobModal()">+ Post Official Opportunity</button>
+        </div>
+      </div>
+
+      <div class="bento-asymmetric">
+        <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+          <h2 style="font-size:1.25rem;">Company-Posted Jobs (${postedJobs.length})</h2>
+          ${
+            postedJobs.length === 0
+              ? `<div style="padding:20px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong); text-align:center; font-size:0.88rem; color:var(--ink-muted);">
+                  No active company postings in the queue right now.
+                </div>`
+              : postedJobs
+                  .map(
+                    (job) => `
+                <div style="padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                  <div>
+                    <strong>${esc(job.title)}</strong>
+                    <div style="font-size:0.82rem; color:var(--ink-muted);">${esc(job.org)} · ${esc(job.type)} (${esc(job.sector || 'Tech')}) · ${esc(job.stipend)}</div>
+                    <div style="font-size:0.74rem; color:var(--emerald);">● Visible in Student Dashboard, Opportunities &amp; Career Goal · By ${esc(job.postedBy || 'Portal')}</div>
+                  </div>
+                  <button class="btn btn-outline btn-sm" style="color:var(--coral); border-color:var(--coral);"
+                    onclick="AMPRIORA_STATE.removePostedJob('${job.id}'); AMPRIORA_UI.toast('Posting removed by Admin');">
+                    Remove
+                  </button>
+                </div>
+              `
+                  )
+                  .join('')
+          }
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+          <h2 style="font-size:1.25rem;">Live Assessment &amp; Aptitude Modules</h2>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            ${aptSections
+              .map(
+                (sec) => `
+              <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+                <span><strong>${esc(sec.icon)} ${esc(sec.title)}</strong></span>
+                <span class="pill pill-emerald">${sec.topics.length} Topics · ${sec.topics.reduce((a, t) => a + t.questions.length, 0)} Qs</span>
+              </div>
+            `
+              )
+              .join('')}
+            <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+              <span><strong>HR Behavioral Prompts</strong></span>
+              <span class="pill pill-accent">${(D.interviewSuite?.hrQuestions || []).length} Questions</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAdminAnnouncements() {
+    const ad = S.get().adminData || D.adminSuite;
+    const list = ad.announcements || [];
+
+    return `
+      <div class="view-header">
+        <div>
+          <span class="pill pill-accent">Campus Broadcasts</span>
+          <h1 style="margin-top:8px;">Platform Announcements</h1>
+          <p>Publish system-wide notices for students and mentors.</p>
+        </div>
+      </div>
+
+      <div class="bento-asymmetric">
+        <div class="card">
+          <h2 style="font-size:1.25rem; margin-bottom:14px;">Publish New Notice</h2>
+          <form id="admin-ann-form" style="display:flex; flex-direction:column; gap:14px;" onsubmit="AMPRIORA_ROLES.submitAnnouncement(event)">
+            <div>
+              <label class="field-label">Announcement Title</label>
+              <input class="input" id="ann-title" placeholder="e.g. Mock Interview Week Starts Monday" required />
+            </div>
+            <div>
+              <label class="field-label">Target Audience</label>
+              <select class="select" id="ann-audience">
+                <option>All Users</option>
+                <option>Students Only</option>
+                <option>Mentors Only</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Message</label>
+              <textarea class="textarea" rows="4" id="ann-body" placeholder="Write the announcement details..." required></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Publish Announcement →</button>
+          </form>
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <h2 style="font-size:1.25rem;">Published Notices (${list.length})</h2>
+          ${list
+            .map(
+              (a) => `
+            <div style="padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
+              <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                <span class="pill pill-accent">${esc(a.audience)}</span>
+                <span class="mono" style="font-size:0.75rem; color:var(--ink-faint);">${esc(a.date)}</span>
+              </div>
+              <div style="font-weight:700; margin-bottom:4px;">${esc(a.title)}</div>
+              <div style="font-size:0.85rem; color:var(--ink-muted);">${esc(a.body)}</div>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  return {
+    renderMentorDashboard,
+    renderMentorMentees,
+    renderMentorReviews,
+    renderMentorSessions,
+    openNewSessionModal,
+    openEditMentorProfileModal,
+    openAddMenteeModal,
+    openAssignTaskModal,
+    prefillMenteeFromDirectory: (idxStr) => {
+      const regStudents = S.get().mentorData?.registeredStudents || [];
+      const rs = regStudents[Number(idxStr)];
+      if (!rs) return;
+      const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val || '';
+      };
+      setVal('am-name', rs.name);
+      setVal('am-email', rs.email);
+      setVal('am-college', rs.college);
+      setVal('am-target', rs.headline || 'Career Readiness Track');
+      const gapEl = document.getElementById('am-gap');
+      if (gapEl && !gapEl.value) gapEl.value = 'Skill Verification & Mini Project';
+    },
+    openCompleteSessionModal: (sessionId) => {
+      const sess = (S.get().mentorData?.sessions || []).find((s) => s.id === sessionId);
+      if (!sess) return;
+      window.AMPRIORA_UI.openModal(`
+        <div class="modal-card" style="max-width:480px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <h2 style="font-size:1.25rem;">Complete 1-on-1 Session</h2>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+          </div>
+          <p style="font-size:0.86rem; color:var(--ink-muted); margin-bottom:12px;"><strong>${esc(sess.student)}</strong> — ${esc(sess.topic)}</p>
+          <form id="complete-session-form" style="display:flex; flex-direction:column; gap:12px;">
+            <div>
+              <label class="field-label">Session Action Summary / Feedback (Visible to Student)</label>
+              <textarea class="textarea" rows="3" id="cs-session-notes" placeholder="e.g. Practiced 2 system design problems; next step: finish SQL indexing mini project.">${esc(sess.notes || '')}</textarea>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Mark Session Completed ✓</button>
+          </form>
+        </div>
+      `);
+      const form = document.getElementById('complete-session-form');
+      if (form) {
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          const notes = document.getElementById('cs-session-notes')?.value || '';
+          S.toggleMentorSession(sessionId, notes, 'complete');
+          window.AMPRIORA_UI.closeModal();
+          window.AMPRIORA_UI.toast('1-on-1 session marked completed!');
+        };
+      }
+    },
+    openStudentProgressModal: async (email, name) => {
+      const regStudents = S.get().mentorData?.registeredStudents || [];
+      const match = regStudents.find(
+        (rs) => (email && rs.email.toLowerCase() === email.toLowerCase()) || rs.name.toLowerCase() === String(name || '').toLowerCase()
+      );
+      if (!match) {
+        window.AMPRIORA_UI.toast(`${name} is tracked manually (not yet linked to a registered account).`);
+        return;
+      }
+      window.AMPRIORA_UI.openModal(`
+        <div class="modal-card" style="max-width:560px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <h2 style="font-size:1.25rem;">${esc(match.name)} — Progress Snapshot</h2>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+          </div>
+          <div id="student-progress-body" style="font-size:0.88rem; color:var(--ink-muted);">Loading live progress from database…</div>
+        </div>
+      `);
+      const data = await S.fetchStudentProgressForMentor(match.id);
+      const bodyEl = document.getElementById('student-progress-body');
+      if (!bodyEl) return;
+      if (!data) {
+        bodyEl.textContent = 'Could not load live student progress right now.';
+        return;
+      }
+      const skills = data.skills || [];
+      const subs = data.submissions || [];
+      const prof = data.profile || {};
+      bodyEl.innerHTML = `
+        <div style="padding:12px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); margin-bottom:14px;">
+          <div><strong>${esc(prof.headline || 'AMPRIORA Student')}</strong></div>
+          <div style="font-size:0.8rem; margin-top:4px;">${esc(prof.university || 'College not set')} · <strong>${prof.xp || 0} XP</strong> · 🔥 ${prof.streak_days || 0}d streak</div>
+        </div>
+        <div style="margin-bottom:14px;">
+          <strong style="font-size:0.84rem; display:block; margin-bottom:6px;">Skills (${skills.length})</strong>
+          ${
+            skills.length
+              ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  ${skills.map((sk) => `<span class="pill ${sk.verified ? 'pill-emerald' : ''}" style="font-size:0.74rem;">${esc(sk.name)} (${sk.level}%${sk.verified ? ' ✓' : ''})</span>`).join('')}
+                 </div>`
+              : '<span style="font-size:0.8rem;">No skills recorded yet.</span>'
+          }
+        </div>
+        <div>
+          <strong style="font-size:0.84rem; display:block; margin-bottom:6px;">Recent Mini Project Submissions (${subs.length})</strong>
+          ${
+            subs.length
+              ? subs.map((sb) => `<div style="padding:8px 10px; border-radius:10px; background:var(--bg-subtle); border:1px solid var(--border); margin-bottom:6px; font-size:0.8rem;"><strong>${esc(sb.title)}</strong> · <span class="mono">${esc(sb.status)}${sb.score != null ? ` (${sb.score}/100)` : ''}</span></div>`).join('')
+              : '<span style="font-size:0.8rem;">No mini project submissions yet.</span>'
+          }
+        </div>
+      `;
+    },
+    setMentorSector: (sec) => {
+      mentorSectorFilter = sec || 'All';
+      window.AMPRIORA_UI.render();
+    },
+    deleteMentee: (id) => {
+      S.removeMentee(id);
+      window.AMPRIORA_UI.toast('Mentee removed from cohort.');
+    },
+    deleteOpportunity: (id) => {
+      S.removePostedJob(id);
+      window.AMPRIORA_UI.toast('Live opportunity removed.');
+    },
+    toggleAssignment: (id) => {
+      S.toggleMentorAssignment(id);
+      window.AMPRIORA_UI.toast('Assignment status updated.');
+    },
+    messageMentee: (name, subtitle = 'Mentee') => {
+      S.startDirectChat(name, subtitle);
+      S.setView('community');
+    },
+    aiDraftReview: async (id) => {
+      const item = (S.get().mentorData?.reviewQueue || []).find((r) => r.id === id);
+      if (!item) return;
+      const btn = document.getElementById(`ai-draft-btn-${id}`);
+      const noteEl = document.getElementById(`rev-note-${id}`);
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Drafting with AI…';
+      }
+      const res = await S.askAI(
+        'sprint_review',
+        `Draft concise 2-sentence constructive mentor rubric feedback for ${item.student}'s submission titled "${item.title}": "${item.snippet}". Mention 1 strength and 1 concrete improvement.`,
+        `Type: ${item.type} | Sector: ${_inferSector(item)}`,
+        'auto'
+      );
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '✨ Draft AI Feedback';
+      }
+      if (noteEl && res && res.reply) {
+        noteEl.value = res.reply.replace(/\s+/g, ' ').trim();
+        window.AMPRIORA_UI.toast(`Drafted via ${res.provider_used || 'AI'}!`);
+      } else if (noteEl) {
+        noteEl.value = `Strong foundational effort on ${item.title}. Quantify your key metrics and verify edge cases before finalizing.`;
+        window.AMPRIORA_UI.toast('Inserted rubric template draft.');
+      }
+    },
+    setMenteeFilter: (val, caret) => {
+      menteeFilter = val;
+      window.AMPRIORA_UI.render();
+      requestAnimationFrame(() => {
+        const el = document.getElementById('mentor-mentee-search');
+        if (el) {
+          el.focus();
+          const p = typeof caret === 'number' ? caret : el.value.length;
+          el.setSelectionRange(p, p);
+        }
+      });
+    },
+    submitReview: (id, decision = 'verified') => {
+      const note = document.getElementById(`rev-note-${id}`)?.value?.trim() || '';
+      const score = document.getElementById(`rev-score-${id}`)?.value || (decision === 'changes_requested' ? 65 : 88);
+      if (note.length < 8) {
+        window.AMPRIORA_UI.toast('Please write at least a brief feedback note.');
+        return;
+      }
+      S.submitMentorReview(id, score, note, decision);
+      window.AMPRIORA_UI.toast(decision === 'changes_requested' ? 'Revision request sent to student!' : 'Submission verified & scored!');
+    },
+    toggleSession: (id, action = 'toggle', notes = '') => {
+      S.toggleMentorSession(id, notes, action);
+      window.AMPRIORA_UI.toast('Session status updated.');
+    },
+    renderAdminDashboard,
+    renderAdminUsers,
+    renderAdminContent,
+    renderAdminAnnouncements,
+    setAdminRoleFilter: (role) => {
+      adminUserRoleFilter = role;
+      window.AMPRIORA_UI.render();
+    },
+    setAdminUserQuery: (val, caret) => {
+      adminUserQuery = val;
+      window.AMPRIORA_UI.render();
+      requestAnimationFrame(() => {
+        const el = document.getElementById('admin-user-search');
+        if (el) {
+          el.focus();
+          const p = typeof caret === 'number' ? caret : el.value.length;
+          el.setSelectionRange(p, p);
+        }
+      });
+    },
+    handleMentorApp: (id, approved) => {
+      S.approveMentorApplication(id, approved);
+      window.AMPRIORA_UI.toast(approved ? 'Mentor approved & verified!' : 'Mentor application declined.');
+    },
+    toggleUserStatus: (id) => {
+      S.toggleAdminUserStatus(id);
+      window.AMPRIORA_UI.toast('User account status updated.');
+    },
+    openMentorVerificationModal: () => {
+      const mp = S.get().mentorProfile || {};
+      window.AMPRIORA_UI.openModal(`
+        <div class="modal-card" style="max-width:500px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+            <h2>Submit Mentor Verification Proof</h2>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+          </div>
+          <form id="mentor-proof-form" style="display:flex; flex-direction:column; gap:12px;">
+            <div>
+              <label class="field-label">LinkedIn / GitHub / Official Profile URL</label>
+              <input class="input" id="mv-proof-url" value="${esc(mp.proofUrl || '')}" placeholder="https://linkedin.com/in/your-profile" required />
+            </div>
+            <div>
+              <label class="field-label">Years of Industry / Domain Experience</label>
+              <input class="input" id="mv-years" value="${esc(mp.yearsExp || '')}" placeholder="e.g. 6 years in FinTech / Backend" required />
+            </div>
+            <div>
+              <label class="field-label">Verification Note (Company / Alumni / Certification ID)</label>
+              <textarea class="textarea" id="mv-note" rows="3" placeholder="Mention current/former team, GitHub portfolio, or certification details…">${esc(mp.verificationNote || '')}</textarea>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Submit for Admin Review →</button>
+          </form>
+        </div>
+      `);
+      const form = document.getElementById('mentor-proof-form');
+      if (form) {
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          const proofUrl = document.getElementById('mv-proof-url').value.trim();
+          const yearsExp = document.getElementById('mv-years').value.trim();
+          const verificationNote = document.getElementById('mv-note').value.trim();
+          await S.submitMentorVerificationProof({ proofUrl, yearsExp, verificationNote });
+          window.AMPRIORA_UI.closeModal();
+          window.AMPRIORA_UI.toast('Verification proof submitted! An Admin will review it shortly.');
+        };
+      }
+    },
+    submitAnnouncement: (e) => {
+      e.preventDefault();
+      const title = document.getElementById('ann-title')?.value || '';
+      const audience = document.getElementById('ann-audience')?.value || 'All Users';
+      const body = document.getElementById('ann-body')?.value || '';
+      if (!title.trim() || !body.trim()) return;
+      S.publishAdminAnnouncement({ title, audience, body });
+      window.AMPRIORA_UI.toast('Announcement published across AMPRIORA!');
+    }
+  };
+})();

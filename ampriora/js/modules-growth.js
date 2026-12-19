@@ -1,0 +1,1405 @@
+/**
+ * AMPRIORA — Spacious Growth & Presence Modules
+ * 7: Proctored Skill Assessments, 8: Smart Portfolio + QR,
+ * 9: Community & Messenger, 10: Speaking & Personality Coach
+ */
+window.AMPRIORA_GROWTH = (function () {
+  const S = window.AMPRIORA_STATE;
+  const D = window.AMPRIORA_DATA;
+
+  let activePersonalityId = 'pitch';
+  let assessDomainFilter = 'All';
+  let assessLevelFilter = 'All';
+  let assessPositionFilter = 'All';
+  let assessStatusFilter = 'All';
+  let assessSearchQuery = '';
+  let communityTagFilter = 'All';
+  let communitySearchQuery = '';
+  let portfolioFlipped = false;
+  let speechTranscript = '';
+  let lastSpeechAnalysis = null;
+  let timerInterval = null;
+  let proctorTimer = null;
+  let isRecording = false;
+  let recognition = null;
+
+  function esc(str) {
+    return window.AMPRIORA_UI.esc(str);
+  }
+
+  /* ---------------- MODULE 7: PROCTORED SKILL ASSESSMENTS ---------------- */
+  const ASSESS_LEVELS = ['Basic', 'Medium', 'Intermediate', 'Hard', 'Advanced'];
+
+  function _normalizeAssessDomain(domain) {
+    const raw = String(domain || 'Tech').trim();
+    return raw.toLowerCase() === 'technical' ? 'Tech' : raw;
+  }
+
+  function _getAssessLevel(assess) {
+    const lvl = String(assess?.level || '').trim();
+    if (ASSESS_LEVELS.includes(lvl)) return lvl;
+    const diff = String(assess?.difficulty || '').toLowerCase();
+    if (diff.includes('basic') || diff.includes('beginner')) return 'Basic';
+    if (diff.includes('medium')) return 'Medium';
+    if (diff.includes('hard')) return 'Hard';
+    if (diff.includes('adv') || diff.includes('arch')) return 'Advanced';
+    return 'Intermediate';
+  }
+
+  function _getAssessStatusLabel(res) {
+    if (res?.passed) return 'Earned';
+    if (res) return 'Needs Retry';
+    return 'Not Attempted';
+  }
+
+  function _getQuestionType(q) {
+    if (q?.type === 'tf' || q?.type === 'short' || q?.type === 'mcq') return q.type;
+    if (Array.isArray(q?.opts) && q.opts.length === 2 && q.opts[0] === 'True' && q.opts[1] === 'False') return 'tf';
+    return 'mcq';
+  }
+
+  function _isQuestionAnswered(q, val) {
+    const t = _getQuestionType(q);
+    if (t === 'short') return typeof val === 'string' && val.trim().length > 0;
+    return val !== null && val !== undefined;
+  }
+
+  function _evaluateQuestionCorrect(q, val) {
+    const t = _getQuestionType(q);
+    if (t === 'short') {
+      const raw = String(val || '').trim().toLowerCase();
+      const kws = Array.isArray(q?.expectedKeywords) ? q.expectedKeywords : [];
+      const matched = kws.filter((kw) => raw.includes(String(kw).toLowerCase()));
+      const needed = Math.max(1, Number(q?.minHits || (kws.length <= 2 ? 1 : 2)));
+      const ok = raw.length >= 6 && (kws.length ? matched.length >= needed : raw.length >= 12);
+      return {
+        isCorrect: ok,
+        matchedKeywords: matched,
+        missingKeywords: kws.filter((kw) => !matched.includes(kw))
+      };
+    }
+    return {
+      isCorrect: val === q?.ans,
+      matchedKeywords: [],
+      missingKeywords: []
+    };
+  }
+
+  function _countQuestionMix(questions) {
+    let mcq = 0;
+    let tf = 0;
+    let shortQ = 0;
+    (questions || []).forEach((q) => {
+      const t = _getQuestionType(q);
+      if (t === 'tf') tf += 1;
+      else if (t === 'short') shortQ += 1;
+      else mcq += 1;
+    });
+    return { mcq, tf, shortQ };
+  }
+
+  function viewAssessmentCertificate(assessmentId) {
+    const st = S.get();
+    const assess = D.assessments.find((a) => a.id === assessmentId);
+    const res = st.assessmentResults?.[assessmentId];
+    if (!assess || !res?.passed) return;
+    const certCode = `AMP-${assess.id.toUpperCase()}-${String(res.date || '2026').replace(/-/g, '')}`;
+    window.AMPRIORA_UI.openModal(`
+      <div class="modal-card" style="border:2px solid var(--emerald); background:linear-gradient(145deg, color-mix(in srgb, var(--emerald-soft) 45%, var(--bg-card)), var(--bg-card));">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+          <span class="pill pill-emerald">✓ Verified AMPRIORA Credential</span>
+          <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+        </div>
+        <div style="text-align:center; padding:18px 14px; border:1px dashed var(--border-strong); border-radius:14px; background:var(--bg-subtle); margin-bottom:16px;">
+          <div style="font-size:0.75rem; font-weight:700; letter-spacing:0.1em; color:var(--accent-2); margin-bottom:6px;">PROCTORED SKILL CERTIFICATE</div>
+          <h2 style="font-size:1.65rem; margin-bottom:4px;">${esc(assess.badgeTitle)}</h2>
+          <p style="font-size:0.88rem; color:var(--ink-muted); margin-bottom:12px;">Awarded to <strong>${esc(st.profile.name)}</strong> (${esc(st.profile.university)})</p>
+          <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <span class="pill pill-lime">${esc(_normalizeAssessDomain(assess.domain))}</span>
+            <span class="pill pill-accent">${esc(_getAssessLevel(assess))}</span>
+            ${assess.position ? `<span class="pill">${esc(assess.position)}</span>` : ''}
+            <span class="mono pill pill-emerald">Score: ${res.score}%</span>
+            <span class="mono pill">Proctor Warnings: ${res.violations || 0}/2</span>
+          </div>
+          <div class="mono" style="font-size:0.74rem; color:var(--ink-faint);">ID: ${esc(certCode)} · Issued: ${esc(res.date || '2026')}</div>
+        </div>
+        <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="window.print?.()">Print / Save PDF</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.closeModal()">Done</button>
+        </div>
+      </div>
+    `);
+  }
+
+  function renderAssessments() {
+    const st = S.get();
+    const company = S.getDreamCompany();
+    const earnedCount = Object.values(st.assessmentResults).filter((r) => r.passed).length;
+    const activeDom = _normalizeAssessDomain(assessDomainFilter);
+    const q = assessSearchQuery.trim().toLowerCase();
+
+    const domainPool = D.assessments.filter((a) => activeDom === 'All' || _normalizeAssessDomain(a.domain) === activeDom);
+    const positionPool = domainPool.filter((a) => assessLevelFilter === 'All' || _getAssessLevel(a) === assessLevelFilter);
+    const domainTabs = ['All', 'Tech', 'Banking', 'Dance & Arts', 'Sports'];
+    const visibleSections = (activeDom === 'All' ? domainTabs.slice(1) : [activeDom])
+      .map((dom) => {
+        const seenPos = new Set();
+        const entries = [];
+        positionPool
+          .filter((a) => _normalizeAssessDomain(a.domain) === dom)
+          .forEach((a) => {
+            if (a.position && !seenPos.has(a.position)) {
+              seenPos.add(a.position);
+              entries.push({ position: a.position, level: _getAssessLevel(a) });
+            }
+          });
+        return { domain: dom, entries };
+      })
+      .filter((sec) => sec.entries.length > 0);
+    const totalPositionsCount = visibleSections.reduce((sum, sec) => sum + sec.entries.length, 0);
+
+    const filteredAssessments = D.assessments.filter((a) => {
+      const dom = _normalizeAssessDomain(a.domain);
+      const lvl = _getAssessLevel(a);
+      const domOk = activeDom === 'All' || dom === activeDom;
+      const lvlOk = assessLevelFilter === 'All' || lvl === assessLevelFilter;
+      const posOk = assessPositionFilter === 'All' || a.position === assessPositionFilter;
+      const statOk = assessStatusFilter === 'All' || _getAssessStatusLabel(st.assessmentResults[a.id]) === assessStatusFilter;
+      const qOk =
+        !q ||
+        a.name.toLowerCase().includes(q) ||
+        (a.position || '').toLowerCase().includes(q) ||
+        lvl.toLowerCase().includes(q) ||
+        a.description.toLowerCase().includes(q) ||
+        a.badgeTitle.toLowerCase().includes(q) ||
+        dom.toLowerCase().includes(q);
+      return domOk && lvlOk && posOk && statOk && qOk;
+    });
+
+    return `
+      <div class="view-header" style="margin-bottom:16px;">
+        <div>
+          <span class="pill pill-lime">Verified Skill Certificates</span>
+          <h1 style="margin-top:8px;">Skill Tests &amp; Certificates</h1>
+          <p>Filter by domain, position &amp; level (Basic → Advanced). Each test mixes MCQ, True/False, and written prompts.</p>
+        </div>
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          ${
+            !company.isPlaceholder
+              ? `<button type="button" class="btn btn-outline btn-sm" id="assess-dream-match-btn" onclick="AMPRIORA_GROWTH.matchAssessToDreamTrack()">Target: ${esc(company.sector || 'Tech')} · ${esc(company.role.split('(')[0].trim())}</button>`
+              : ''
+          }
+          <span class="pill pill-emerald">● Tab-Switch &amp; Copy Protection On</span>
+          <span class="telemetry-chip">◆ ${earnedCount} / ${D.assessments.length} Earned</span>
+        </div>
+      </div>
+
+      <div class="card" style="padding:14px 16px; margin-bottom:14px; display:flex; flex-direction:column; gap:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div class="tab-strip" style="margin-bottom:0;">
+            ${domainTabs
+              .map((dom) => {
+                const cnt = dom === 'All'
+                  ? D.assessments.length
+                  : D.assessments.filter((a) => _normalizeAssessDomain(a.domain) === dom).length;
+                return `
+              <button class="tab-btn ${activeDom === dom ? 'active' : ''}"
+                onclick="AMPRIORA_GROWTH.setAssessDomainFilter('${esc(dom)}')">${esc(dom)} (${cnt})</button>
+            `;
+              })
+              .join('')}
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input class="input" id="assess-search-input" style="width:190px; padding:7px 11px;"
+              placeholder="Search role or skill…"
+              value="${esc(assessSearchQuery)}"
+              oninput="AMPRIORA_GROWTH.setAssessSearch(this.value, this.selectionStart)" />
+            <select class="select" id="assess-position-select" style="width:auto; max-width:230px; padding:7px 11px;" aria-label="Filter Assessment Position"
+              onchange="AMPRIORA_GROWTH.setAssessPositionFilter(this.value)">
+              <option value="All" ${assessPositionFilter === 'All' ? 'selected' : ''}>Positions: All (${totalPositionsCount})</option>
+              ${visibleSections
+                .map(
+                  (sec) => `<optgroup label="${esc(sec.domain)} (${sec.entries.length} ${sec.entries.length === 1 ? 'position' : 'positions'})">
+                    ${sec.entries
+                      .map((e) => `<option value="${esc(e.position)}" ${assessPositionFilter === e.position ? 'selected' : ''}>${esc(e.position)} · ${esc(e.level)}</option>`)
+                      .join('')}
+                  </optgroup>`
+                )
+                .join('')}
+            </select>
+            <select class="select" style="width:auto; padding:7px 11px;" aria-label="Filter Assessment Status"
+              onchange="AMPRIORA_GROWTH.setAssessStatusFilter(this.value)">
+              ${['All', 'Not Attempted', 'Needs Retry', 'Earned']
+                .map((s) => `<option value="${s}" ${assessStatusFilter === s ? 'selected' : ''}>Status: ${s}</option>`)
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding-top:10px; border-top:1px solid var(--border);">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span class="mono" style="font-size:0.72rem; color:var(--ink-faint); font-weight:700; margin-right:2px;">LEVEL PATH</span>
+            ${['All', ...ASSESS_LEVELS]
+              .map((lvl) => {
+                const cnt = lvl === 'All'
+                  ? domainPool.length
+                  : domainPool.filter((a) => _getAssessLevel(a) === lvl).length;
+                return `<button type="button" class="btn btn-sm ${assessLevelFilter === lvl ? 'btn-primary' : 'btn-ghost'}" style="padding:4px 10px; font-size:0.75rem;" onclick="AMPRIORA_GROWTH.setAssessLevelFilter('${lvl}')">${lvl === 'All' ? 'All Levels' : lvl} (${cnt})</button>`;
+              })
+              .join('')}
+          </div>
+          <span class="mono" style="font-size:0.74rem; color:var(--ink-muted);">Showing ${filteredAssessments.length} / ${D.assessments.length}</span>
+        </div>
+
+        ${
+          visibleSections.length
+            ? `<details id="assess-positions-directory" ${assessPositionFilter !== 'All' ? 'open' : ''} style="padding-top:8px; border-top:1px solid var(--border);">
+                <summary style="cursor:pointer; list-style:none; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:0.76rem; color:var(--ink-muted);">
+                  <span><strong class="mono" style="font-size:0.73rem;">POSITIONS BY DOMAIN (${totalPositionsCount})</strong> <span style="opacity:0.75; margin-left:6px;">${visibleSections.map((s) => `${esc(s.domain)}: ${s.entries.length}`).join(' · ')}</span></span>
+                  <span style="display:flex; align-items:center; gap:8px;">
+                    ${
+                      assessPositionFilter !== 'All'
+                        ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px; font-size:0.73rem;" onclick="event.preventDefault(); AMPRIORA_GROWTH.setAssessPositionFilter('All')">Clear (${esc(assessPositionFilter)}) ✕</button>`
+                        : ''
+                    }
+                    <span class="mono" style="font-size:0.72rem; color:var(--accent);">Browse Roles ▾</span>
+                  </span>
+                </summary>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:10px; margin-top:10px;">
+                  ${visibleSections
+                    .map(
+                      (sec) => `
+                    <div style="padding:10px 12px; border-radius:10px; background:var(--bg-subtle); border:1px solid var(--border); overflow:hidden;">
+                      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                        <button type="button" class="btn btn-ghost btn-sm" style="padding:0; font-weight:700; font-size:0.8rem;" onclick="AMPRIORA_GROWTH.setAssessDomainFilter('${esc(sec.domain)}')">${esc(sec.domain)}</button>
+                        <span class="pill pill-lime" style="font-size:0.7rem;">${sec.entries.length} ${sec.entries.length === 1 ? 'position' : 'positions'}</span>
+                      </div>
+                      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        ${sec.entries
+                          .map((e) => {
+                            const isActive = assessPositionFilter === e.position;
+                            const nextVal = isActive ? 'All' : e.position;
+                            return `<button type="button" class="btn btn-sm ${isActive ? 'btn-primary' : 'btn-outline'}" style="padding:4px 9px; font-size:0.72rem; text-align:left; white-space:normal; line-height:1.25; max-width:100%;" onclick="AMPRIORA_GROWTH.setAssessPositionFilter('${esc(nextVal)}')">${esc(e.position)} <span style="opacity:0.7;">· ${esc(e.level)}</span></button>`;
+                          })
+                          .join('')}
+                      </div>
+                    </div>
+                  `
+                    )
+                    .join('')}
+                </div>
+              </details>`
+            : ''
+        }
+      </div>
+
+      ${
+        filteredAssessments.length === 0
+          ? `<div class="card" style="text-align:center; padding:42px 24px;">
+              <h3 style="margin-bottom:8px;">No assessments match your filter</h3>
+              <p style="font-size:0.86rem; color:var(--ink-muted); margin-bottom:14px;">Clear search, position, level, or status filters to see all ${D.assessments.length} tests.</p>
+              <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.resetAssessFilters()">Reset Filters</button>
+            </div>`
+          : `<div class="grid-2" style="gap:16px;">
+        ${filteredAssessments
+          .map((a) => {
+            const res = st.assessmentResults[a.id];
+            const dom = _normalizeAssessDomain(a.domain);
+            const lvl = _getAssessLevel(a);
+            const mix = _countQuestionMix(a.questions);
+            return `
+            <div class="card card-interactive" style="display:flex; flex-direction:column; gap:10px; padding:18px 20px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  <span class="pill pill-lime" style="font-size:0.72rem;">${esc(dom)} · ${esc(lvl)}</span>
+                  ${a.position ? `<span style="font-size:0.76rem; color:var(--ink-muted); font-weight:600;">${esc(a.position)}</span>` : ''}
+                </div>
+                ${
+                  res?.passed
+                    ? `<span class="pill pill-emerald" style="font-size:0.72rem;">✓ Earned (${res.score}%)</span>`
+                    : res
+                    ? `<span class="pill pill-amber" style="font-size:0.72rem;">Last: ${res.score}%</span>`
+                    : ''
+                }
+              </div>
+              <div>
+                <h3 style="font-size:1.15rem; margin-bottom:4px;">${esc(a.name)}</h3>
+                <p style="font-size:0.85rem; color:var(--ink-muted); line-height:1.45;">${esc(a.description)}</p>
+              </div>
+              <div class="mono" style="font-size:0.74rem; color:var(--ink-faint);">
+                ${a.questions.length} Qs (${mix.mcq} MCQ · ${mix.tf} T/F · ${mix.shortQ} Short) · ${Math.round(a.durationSec / 60)} min · ${a.passingPct}% pass
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:auto; padding-top:10px; border-top:1px solid var(--border);">
+                <span style="font-size:0.79rem; color:var(--ink-muted);">Badge: <strong>${esc(a.badgeTitle)}</strong></span>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  ${res?.passed ? `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.viewAssessmentCertificate('${esc(a.id)}')">Certificate ↗</button>` : ''}
+                  <button class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.startAssessment('${esc(a.id)}')">
+                    ${res?.passed ? 'Retake' : 'Start Test →'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+          })
+          .join('')}
+      </div>`
+      }
+    `;
+  }
+
+  function startAssessment(assessmentId) {
+    const assess = D.assessments.find((a) => a.id === assessmentId);
+    if (!assess) return;
+
+    // Preserve level progression while shuffling questions within each attempt
+    const activeQuestions = [...assess.questions];
+    for (let i = activeQuestions.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [activeQuestions[i], activeQuestions[j]] = [activeQuestions[j], activeQuestions[i]];
+    }
+
+    let qIndex = 0;
+    const answers = new Array(activeQuestions.length).fill(null);
+    const flagged = new Array(activeQuestions.length).fill(false);
+    let timeLeft = assess.durationSec;
+    let violations = 0;
+    let submitted = false;
+    let autoLockedReason = '';
+
+    function finalizeSubmission() {
+      if (submitted) return;
+      submitted = true;
+      clearInterval(proctorTimer);
+      let correct = 0;
+      activeQuestions.forEach((item, idx) => {
+        if (_evaluateQuestionCorrect(item, answers[idx]).isCorrect) correct += 1;
+      });
+      const pct = Math.round((correct / activeQuestions.length) * 100);
+      const passed = pct >= assess.passingPct && violations <= 2;
+      S.recordAssessmentResult(assess.id, pct, passed, violations);
+      renderQuizModal();
+      if (passed) window.AMPRIORA_UI.toast(`Badge Unlocked: ${assess.badgeTitle}!`);
+    }
+
+    function onVisibilityChange() {
+      if (document.hidden && !submitted) {
+        violations += 1;
+        const warnEl = document.getElementById('proctor-warn');
+        if (warnEl) warnEl.textContent = `⚠ Focus Warnings: ${violations}/3`;
+        if (violations >= 3) {
+          autoLockedReason = 'Proctor auto-submitted after 3 tab-switch warnings.';
+          finalizeSubmission();
+        }
+      }
+    }
+    function onBlockAntiCheat(ev) {
+      if (!submitted) {
+        ev.preventDefault();
+        window.AMPRIORA_UI.toast('Copy & right-click are disabled during proctored tests.');
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('copy', onBlockAntiCheat);
+    document.addEventListener('contextmenu', onBlockAntiCheat);
+
+    function cleanup() {
+      clearInterval(proctorTimer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('copy', onBlockAntiCheat);
+      document.removeEventListener('contextmenu', onBlockAntiCheat);
+    }
+
+    function renderQuizModal() {
+      if (submitted) {
+        let correct = 0;
+        const fmtStats = { mcq: { ok: 0, tot: 0 }, tf: { ok: 0, tot: 0 }, short: { ok: 0, tot: 0 } };
+        const missedTopics = [];
+        const evaluated = activeQuestions.map((q, idx) => {
+          const ev = _evaluateQuestionCorrect(q, answers[idx]);
+          const qType = _getQuestionType(q);
+          fmtStats[qType].tot += 1;
+          if (ev.isCorrect) {
+            correct += 1;
+            fmtStats[qType].ok += 1;
+          } else {
+            missedTopics.push(q.q.slice(0, 85));
+          }
+          return { q, ev, qType };
+        });
+        const pct = Math.round((correct / activeQuestions.length) * 100);
+        const passed = pct >= assess.passingPct && violations <= 2;
+        const coachPrompt = `Help me understand these missed concepts from the ${assess.name} (${_getAssessLevel(assess)}) test: ${missedTopics.slice(0, 3).join(' | ')}`;
+
+        window.AMPRIORA_UI.openModal(`
+          <div class="modal-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+              <span class="pill ${passed ? 'pill-emerald' : 'pill-coral'}">${passed ? '✓ BADGE UNLOCKED' : 'NEEDS RETRY'}</span>
+              <button class="btn btn-ghost btn-sm" id="close-quiz-btn">✕</button>
+            </div>
+            <h2 style="font-size:1.7rem;">${esc(assess.name)} — ${pct}%</h2>
+            <p style="color:var(--ink-muted); margin:8px 0 12px;">
+              ${correct}/${activeQuestions.length} correct · Level: <strong>${esc(_getAssessLevel(assess))}</strong> · Focus warnings: ${violations}.
+              ${autoLockedReason ? `<strong style="color:var(--coral);">${esc(autoLockedReason)}</strong> ` : ''}
+              ${passed ? `<strong>${esc(assess.badgeTitle)}</strong> added to your Profile &amp; QR Portfolio.` : `Score ${assess.passingPct}%+ (with ≤ 2 warnings) to earn the badge.`}
+            </p>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+              <span class="mono pill" style="font-size:0.74rem;">MCQ: ${fmtStats.mcq.ok}/${fmtStats.mcq.tot}</span>
+              <span class="mono pill" style="font-size:0.74rem;">True/False: ${fmtStats.tf.ok}/${fmtStats.tf.tot}</span>
+              <span class="mono pill" style="font-size:0.74rem;">Short Answer: ${fmtStats.short.ok}/${fmtStats.short.tot}</span>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:20px; max-height:300px; overflow-y:auto;">
+              ${evaluated
+                .map(({ q, ev, qType }, idx) => {
+                  const typeLbl = qType === 'tf' ? 'True/False' : qType === 'short' ? 'Answer the Following' : 'MCQ';
+                  return `
+                  <div style="padding:12px 14px; border-radius:12px; border:1px solid var(--border); background:var(--bg-subtle);">
+                    <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+                      <span style="font-weight:700; font-size:0.86rem; color:${ev.isCorrect ? 'var(--emerald)' : 'var(--coral)'};">
+                        Q${idx + 1}. ${ev.isCorrect ? 'Correct' : 'Incorrect'} — ${esc(q.q)}
+                      </span>
+                      <span class="mono pill" style="font-size:0.68rem;">${esc(q.level || _getAssessLevel(assess))} · ${typeLbl}</span>
+                    </div>
+                    ${
+                      qType === 'short'
+                        ? `<div style="font-size:0.78rem; color:var(--ink-muted); margin-bottom:3px;">Your answer: <em>${esc(answers[idx] || '(blank)')}</em>${ev.matchedKeywords.length ? ` · Matched concepts: <strong>${ev.matchedKeywords.map((k) => esc(k)).join(', ')}</strong>` : ''}</div>
+                           ${q.sampleAnswer ? `<div style="font-size:0.78rem; color:var(--emerald); margin-bottom:3px;">Key answer: ${esc(q.sampleAnswer)}</div>` : ''}`
+                        : ''
+                    }
+                    <div style="font-size:0.82rem; color:var(--ink-muted); margin-top:3px;">${esc(q.explain)}</div>
+                  </div>
+                `;
+                })
+                .join('')}
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              ${missedTopics.length ? `<button class="btn btn-outline" id="coach-weak-quiz-btn" style="flex:1;">Ask AI Coach on Missed Concepts</button>` : ''}
+              ${passed ? `<button class="btn btn-lime" id="view-cert-quiz-btn" style="flex:1;">View Verified Certificate ↗</button>` : ''}
+              <button class="btn btn-primary" id="done-quiz-btn" style="flex:1;">Done</button>
+            </div>
+          </div>
+        `);
+        document.getElementById('close-quiz-btn').onclick = () => { cleanup(); window.AMPRIORA_UI.closeModal(); };
+        document.getElementById('done-quiz-btn').onclick = () => { cleanup(); window.AMPRIORA_UI.closeModal(); };
+        const coachBtn = document.getElementById('coach-weak-quiz-btn');
+        if (coachBtn) {
+          coachBtn.onclick = () => {
+            cleanup();
+            window.AMPRIORA_UI.openAICoachModal('career_coach', coachPrompt);
+          };
+        }
+        const certBtn = document.getElementById('view-cert-quiz-btn');
+        if (certBtn) {
+          certBtn.onclick = () => { cleanup(); viewAssessmentCertificate(assess.id); };
+        }
+        return;
+      }
+
+      const q = activeQuestions[qIndex];
+      const qType = _getQuestionType(q);
+      const qLevel = q.level || _getAssessLevel(assess);
+      const qTypeLabel = qType === 'tf' ? 'True / False' : qType === 'short' ? 'Answer the Following' : 'Multiple Choice (MCQ)';
+      const answeredCount = activeQuestions.filter((item, idx) => _isQuestionAnswered(item, answers[idx])).length;
+      const mins = String(Math.floor(timeLeft / 60)).padStart(2, '0');
+      const secs = String(timeLeft % 60).padStart(2, '0');
+
+      let inputBlock = '';
+      if (qType === 'short') {
+        const curVal = typeof answers[qIndex] === 'string' ? answers[qIndex] : '';
+        inputBlock = `
+          <div style="margin-bottom:20px;">
+            <label class="field-label" style="font-size:0.78rem;">Write your explanation clearly (graded on core technical concepts):</label>
+            <textarea class="textarea" id="short-ans-input" rows="4" placeholder="Type your concise answer covering the key mechanism, formula, or safeguard...">${esc(curVal)}</textarea>
+            <div style="font-size:0.75rem; color:var(--ink-faint); margin-top:6px;">
+              Format: <strong>Answer the Following</strong> · Target key ideas (${(q.expectedKeywords || []).length} graded terms).
+            </div>
+          </div>
+        `;
+      } else {
+        const optsList = qType === 'tf' ? (q.opts || ['True', 'False']) : (q.opts || []);
+        inputBlock = `
+          <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:22px;">
+            ${optsList
+              .map(
+                (opt, i) => `
+              <button class="quiz-opt ${answers[qIndex] === i ? 'selected' : ''}" data-opt="${i}">
+                <span class="mono" style="margin-right:8px; opacity:0.6;">${qType === 'tf' ? (i === 0 ? 'T.' : 'F.') : `${String.fromCharCode(65 + i)}.`}</span> ${esc(opt)}
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        `;
+      }
+
+      window.AMPRIORA_UI.openModal(`
+        <div class="modal-card">
+          <div class="proctor-bar">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="rec-dot"></span>
+              <span>AI Proctor · Focus &amp; Anti-Copy Shield</span>
+            </div>
+            <span id="proctor-warn">Focus Warnings: ${violations}/3</span>
+            <span class="mono" id="proctor-clock" style="color:var(--lime); font-weight:700;">${mins}:${secs}</span>
+          </div>
+
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; padding:8px; border-radius:10px; background:var(--bg-subtle); border:1px solid var(--border);">
+            ${activeQuestions
+              .map((item, i) => {
+                const isCur = i === qIndex;
+                const isAns = _isQuestionAnswered(item, answers[i]);
+                const isFlag = flagged[i];
+                const bg = isCur
+                  ? 'var(--accent)'
+                  : isFlag
+                  ? 'var(--amber)'
+                  : isAns
+                  ? 'var(--emerald)'
+                  : 'var(--bg-card)';
+                const fg = isCur || isFlag || isAns ? '#fff' : 'var(--ink-muted)';
+                return `<button type="button" class="q-nav-btn mono" data-q="${i}" style="min-width:30px; height:28px; border-radius:8px; border:1px solid var(--border); font-size:0.74rem; font-weight:700; cursor:pointer; background:${bg}; color:${fg};">${i + 1}${isFlag ? '⚑' : ''}</button>`;
+              })
+              .join('')}
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <span class="mono" id="quiz-progress-label" style="font-size:0.78rem; color:var(--ink-muted);">QUESTION ${qIndex + 1} / ${activeQuestions.length} · ${answeredCount}/${activeQuestions.length} ANSWERED</span>
+              <span class="pill pill-accent" style="font-size:0.7rem;">${esc(qLevel)}</span>
+              <span class="pill pill-lime" style="font-size:0.7rem;">${esc(qTypeLabel)}</span>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-sm ${flagged[qIndex] ? 'btn-lime' : 'btn-outline'}" id="flag-q-btn">
+                ${flagged[qIndex] ? '⚑ Flagged' : '⚑ Flag'}
+              </button>
+              <button class="btn btn-ghost btn-sm" id="abort-quiz-btn">Exit</button>
+            </div>
+          </div>
+          <h3 style="font-size:1.18rem; margin-bottom:18px;">${esc(q.q)}</h3>
+
+          ${inputBlock}
+
+          <div style="display:flex; justify-content:space-between; gap:10px;">
+            <button class="btn btn-outline btn-sm" id="prev-q-btn" ${qIndex === 0 ? 'disabled' : ''}>← Previous</button>
+            <div style="display:flex; gap:8px;">
+              ${qIndex < activeQuestions.length - 1 ? `<button class="btn btn-primary btn-sm" id="next-q-btn">Next →</button>` : ''}
+              <button class="btn btn-lime btn-sm" id="submit-quiz-btn">Submit Assessment ✓</button>
+            </div>
+          </div>
+        </div>
+      `);
+
+      const shortBox = document.getElementById('short-ans-input');
+      if (shortBox) {
+        shortBox.oninput = () => {
+          answers[qIndex] = shortBox.value;
+          const cnt = activeQuestions.filter((item, idx) => _isQuestionAnswered(item, answers[idx])).length;
+          const prog = document.getElementById('quiz-progress-label');
+          if (prog) prog.textContent = `QUESTION ${qIndex + 1} / ${activeQuestions.length} · ${cnt}/${activeQuestions.length} ANSWERED`;
+        };
+      }
+
+      document.querySelectorAll('.quiz-opt').forEach((btn) => {
+        btn.onclick = () => {
+          answers[qIndex] = Number(btn.getAttribute('data-opt'));
+          renderQuizModal();
+        };
+      });
+      document.querySelectorAll('.q-nav-btn').forEach((btn) => {
+        btn.onclick = () => {
+          qIndex = Number(btn.getAttribute('data-q'));
+          renderQuizModal();
+        };
+      });
+      const flagBtn = document.getElementById('flag-q-btn');
+      if (flagBtn) flagBtn.onclick = () => { flagged[qIndex] = !flagged[qIndex]; renderQuizModal(); };
+      document.getElementById('abort-quiz-btn').onclick = () => { cleanup(); window.AMPRIORA_UI.closeModal(); };
+      const prevBtn = document.getElementById('prev-q-btn');
+      if (prevBtn) prevBtn.onclick = () => { if (qIndex > 0) { qIndex--; renderQuizModal(); } };
+      const nextBtn = document.getElementById('next-q-btn');
+      if (nextBtn) nextBtn.onclick = () => { qIndex++; renderQuizModal(); };
+      const subBtn = document.getElementById('submit-quiz-btn');
+      if (subBtn) {
+        subBtn.onclick = finalizeSubmission;
+      }
+    }
+
+    clearInterval(proctorTimer);
+    proctorTimer = setInterval(() => {
+      timeLeft--;
+      const clock = document.getElementById('proctor-clock');
+      if (clock) {
+        clock.textContent = `${String(Math.floor(Math.max(0, timeLeft) / 60)).padStart(2, '0')}:${String(Math.max(0, timeLeft) % 60).padStart(2, '0')}`;
+      }
+      if (timeLeft <= 0) {
+        autoLockedReason = 'Time expired — auto-submitted.';
+        finalizeSubmission();
+      }
+    }, 1000);
+
+    renderQuizModal();
+  }
+
+  /* ---------------- MODULE 8: 30s VOICE + QR PROOF PASSPORT ---------------- */
+  function previewRecruiterScan() {
+    const st = S.get();
+    const p = st.profile;
+    const company = S.getDreamCompany();
+    const readiness = S.computeReadiness(company);
+    const verifiedSkills = p.skills.filter((s) => s.verified);
+    const mentorReviewed = (st.mentorData?.reviewQueue || []).filter((r) => r.status === 'Reviewed');
+    const latestPitch = st.speechScores?.[0];
+    const verifiedSprints = Object.entries(st.sprintSubmissions || {}).filter(([, sub]) => sub.status === 'Verified');
+    const links = [p.github, p.linkedin, p.portfolioUrl].filter(Boolean);
+
+    window.AMPRIORA_UI.openModal(`
+      <div class="modal-card" style="border:2px solid var(--emerald);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+          <span class="pill pill-emerald">✓ AMPRIORA QR Public Scan Preview</span>
+          <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+        </div>
+        <div style="padding:14px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border); margin-bottom:14px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
+            <div>
+              <h2 style="font-size:1.45rem; margin:0;">${esc(p.name)}</h2>
+              <div style="font-size:0.86rem; color:var(--ink-muted);">${esc(p.headline)}</div>
+            </div>
+            <span class="mono pill pill-lime">${readiness.hasTarget ? `${readiness.overallPct}% ${esc(company.company)} Fit` : 'Target Not Set'}</span>
+          </div>
+          <div style="font-size:0.8rem; color:var(--ink-faint); margin-bottom:8px;">
+            ${esc([p.university, p.availability, ...links].filter(Boolean).join(' · '))}
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <span class="pill pill-emerald">${verifiedSkills.length} Proctored Badges</span>
+            <span class="pill pill-accent">${verifiedSprints.length} Verified 48h Sprints</span>
+            <span class="pill">${mentorReviewed.length} Mentor Endorsements</span>
+            ${latestPitch ? `<span class="pill">Voice Pitch: ${latestPitch.score}/100 (${latestPitch.wpm} WPM)</span>` : ''}
+          </div>
+        </div>
+        <div style="margin-bottom:14px;">
+          <strong style="font-size:0.86rem;">Verified Proof Projects (${(p.projects || []).length})</strong>
+          <div style="display:flex; flex-direction:column; gap:6px; margin-top:6px;">
+            ${(p.projects || []).slice(0, 3).map((pr) => `<div style="font-size:0.82rem; padding:8px 10px; border-radius:8px; background:var(--bg-subtle);"><strong>${esc(pr.title)}</strong> — ${esc(pr.impact)}</div>`).join('') || '<div style="font-size:0.82rem; color:var(--ink-muted);">No projects listed yet.</div>'}
+          </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button class="btn btn-outline btn-sm" onclick="window.print?.()">Print Proof Pass PDF</button>
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.closeModal()">Close</button>
+        </div>
+      </div>
+    `);
+  }
+
+  function renderSmartPortfolio() {
+    const st = S.get();
+    const p = st.profile;
+    const company = S.getDreamCompany();
+    const readiness = S.computeReadiness(company);
+    const shareUrl = `https://ampriora.io/u/${p.handle}`;
+    const isMidnight = st.portfolioTheme === 'midnight';
+    const latestPitch = st.speechScores?.[0];
+    const mentorReviewed = (st.mentorData?.reviewQueue || []).filter((r) => r.status === 'Reviewed');
+    const verifiedSprints = Object.entries(st.sprintSubmissions || {})
+      .filter(([, sub]) => sub.status === 'Verified')
+      .map(([id, sub]) => ({ ...(D.proofSprints || []).find((s) => s.id === id), ...sub }));
+
+    const metaParts = [p.university, p.github, p.linkedin, p.portfolioUrl, p.availability].filter(Boolean);
+
+    return `
+      <div class="view-header">
+        <div>
+          <span class="pill pill-accent">Shareable Recruiter Profile &amp; QR</span>
+          <h1 style="margin-top:8px;">Digital Portfolio &amp; QR Code</h1>
+          <p>Recruiters scan your QR code once to verify earned skill badges, hear your 30-second intro pitch, and view mentor-checked projects.</p>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-lime btn-sm" onclick="AMPRIORA_GROWTH.togglePortfolioFlip()">
+            ${portfolioFlipped ? '↻ Flip to Front (QR Pass)' : '↻ Flip 3D Card (Credentials)'}
+          </button>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.previewRecruiterScan()">Preview Recruiter Scan ↗</button>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.togglePortfolioTheme()">
+            ${isMidnight ? 'Midnight Card' : 'Light Studio Card'}
+          </button>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.copyPortfolioUrl('${esc(shareUrl)}')">Copy Link</button>
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.downloadQR('${esc(p.handle)}')">Download QR</button>
+        </div>
+      </div>
+
+      <div class="flip-scene">
+        <div class="flip-card ${portfolioFlipped ? 'flipped' : ''}">
+          <div class="flip-face portfolio-showcase tilt-3d ${isMidnight ? 'theme-midnight' : ''}">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:28px; flex-wrap:wrap; margin-bottom:24px;">
+              <div style="flex:1; min-width:260px;">
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+                  <span class="pill pill-lime">AMPRIORA Digital Portfolio</span>
+                  <span class="pill">${readiness.hasTarget ? `${esc(company.company)} Track · ${readiness.overallPct}%` : 'Target Not Set Yet'}</span>
+                  ${mentorReviewed.length ? `<span class="pill pill-emerald">✓ Mentor Endorsed (${mentorReviewed[0].score}/100)</span>` : ''}
+                </div>
+                <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:6px;">
+                  ${
+                    p.avatarUrl
+                      ? `<img src="${esc(p.avatarUrl)}" alt="${esc(p.name)}" style="width:56px; height:56px; border-radius:50%; object-fit:cover; border:2px solid var(--border);" />`
+                      : ''
+                  }
+                  <h2 style="font-size:2.2rem; margin:0;">${esc(p.name)}</h2>
+                </div>
+                <div style="font-size:1.02rem; font-weight:600; opacity:0.88; margin:4px 0 8px;">${esc(p.headline)}</div>
+                <div style="font-size:0.88rem; opacity:0.72; margin-bottom:14px;">${esc(metaParts.join(' · '))}</div>
+                <p style="font-size:0.94rem; max-width:58ch; opacity:0.88;">${esc(p.bio)}</p>
+              </div>
+
+              <div class="qr-frame">
+                <div id="qr-container"></div>
+                <div class="mono" style="font-size:0.7rem; font-weight:700;">SCAN PROOF PASS</div>
+                <div class="mono" style="font-size:0.68rem; color:var(--accent);">${esc(shareUrl)}</div>
+              </div>
+            </div>
+
+            <div class="card" style="padding:16px 18px; margin-bottom:20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
+              <div style="flex:1; min-width:240px;">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+                  <strong style="font-size:0.94rem;">🎙 30-Second Voice Pitch Proof</strong>
+                  ${latestPitch ? `<span class="pill pill-emerald">${latestPitch.score}/100 · ${latestPitch.wpm} WPM · ${latestPitch.fillers} fillers</span>` : ''}
+                </div>
+                <div style="font-size:0.84rem; opacity:0.82;">
+                  “${esc(latestPitch?.transcript || p.bio)}”
+                </div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.playVoicePitch()">▶ Play 30s Pitch</button>
+                <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('personality')">Update Pitch</button>
+              </div>
+            </div>
+
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:22px;">
+              ${p.skills
+                .slice(0, 10)
+                .map(
+                  (s) => `
+                <span class="pill ${s.verified ? 'pill-emerald' : ''}">
+                  ${s.verified ? '✓ ' : ''}${esc(s.name)} · <span class="mono">${s.level}%</span>
+                </span>
+              `
+                )
+                .join('')}
+            </div>
+
+            <div class="grid-2">
+              ${p.projects
+                .slice(0, 2)
+                .map(
+                  (pr) => `
+                <div class="card" style="padding:22px;">
+                  <div style="font-weight:700; font-size:1.05rem; margin-bottom:8px;">${esc(pr.title)}</div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+                    ${pr.stack.map((t) => `<span class="pill">${esc(t)}</span>`).join('')}
+                  </div>
+                  <p style="font-size:0.88rem; opacity:0.82;">${esc(pr.impact)}</p>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+          </div>
+
+          <div class="flip-face flip-face-back portfolio-showcase ${isMidnight ? 'theme-midnight' : ''}">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:22px;">
+              <div>
+                <span class="pill pill-accent">Back of 3D Proof Pass</span>
+                <h2 style="font-size:1.65rem; margin-top:8px;">Verified Credentials, Sprints &amp; Mentor Sign-Off — ${esc(p.name)}</h2>
+              </div>
+              <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.togglePortfolioFlip()">↻ Front Side</button>
+            </div>
+            <div class="grid-2">
+              <div class="card">
+                <h3 style="font-size:1.12rem; margin-bottom:12px;">Certifications &amp; Proctored Badges</h3>
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                  ${p.certifications
+                    .map(
+                      (c) => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-radius:10px; background:var(--bg-subtle);">
+                      <span><strong>${esc(c.title)}</strong><br/><span style="font-size:0.78rem; opacity:0.75;">${esc(c.issuer)}</span></span>
+                      <span class="mono pill">${esc(c.year)}</span>
+                    </div>
+                  `
+                    )
+                    .join('')}
+                </div>
+              </div>
+              <div class="card">
+                <h3 style="font-size:1.12rem; margin-bottom:12px;">Mentor Endorsements &amp; 48h Sprints</h3>
+                ${
+                  mentorReviewed.length
+                    ? mentorReviewed
+                        .slice(0, 2)
+                        .map(
+                          (mr) => `
+                      <div style="padding:10px 12px; border-radius:10px; background:var(--emerald-soft); margin-bottom:10px; font-size:0.84rem;">
+                        <strong style="color:var(--emerald);">Mentor Endorsed (${mr.score}/100) · ${esc(mr.type)}</strong><br/>
+                        <span style="opacity:0.88;">“${esc(mr.feedback)}”</span>
+                      </div>
+                    `
+                        )
+                        .join('')
+                    : ''
+                }
+                ${
+                  verifiedSprints.length
+                    ? `<div style="margin-bottom:10px; font-size:0.84rem;"><strong>Verified Sprints:</strong> ${verifiedSprints.map((vs) => esc(vs.title)).join(', ')}</div>`
+                    : ''
+                }
+                <ul style="margin:0 0 14px; padding-left:18px; font-size:0.86rem;">
+                  ${p.achievements.map((a) => `<li style="margin-bottom:6px;">${esc(a)}</li>`).join('')}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function hydrateQR() {
+    const container = document.getElementById('qr-container');
+    if (!container || !window.AmprioraQR) return;
+    const url = `https://ampriora.io/u/${S.get().profile.handle}`;
+    container.innerHTML = window.AmprioraQR.toSVG(url, { size: 168, fg: '#0f172a', bg: '#ffffff' });
+  }
+
+  /* ---------------- MODULE 9: COMMUNITY & MESSENGER ---------------- */
+  function openStartChatModal() {
+    const mentors = [
+      { name: S.get().mentorProfile?.name || 'Dr. Kavya Iyer', subtitle: 'Verified Mentor · AMPRIORA', color: '#059669' },
+      { name: 'Arjun Deshmukh', subtitle: 'Verified Mentor · Backend Systems', color: '#4F46E5' }
+    ];
+    const peers = (D.teammates || []).map((t) => ({ name: t.name, subtitle: t.college, color: t.avatarColor || '#0F766E' }));
+    const contacts = [...mentors, ...peers];
+
+    window.AMPRIORA_UI.openModal(`
+      <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+          <h2>Start Direct Chat</h2>
+          <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+        </div>
+        <p style="font-size:0.84rem; color:var(--ink-muted); margin-bottom:12px;">Message a Verified Mentor or peer teammate directly.</p>
+        <div style="display:flex; flex-direction:column; gap:8px; max-height:260px; overflow-y:auto; margin-bottom:14px;">
+          ${contacts
+            .map(
+              (c) => `
+            <button type="button" class="card card-interactive" style="padding:10px 12px; display:flex; justify-content:space-between; align-items:center; text-align:left; cursor:pointer;"
+              onclick="AMPRIORA_STATE.startDirectChat('${esc(c.name)}', '${esc(c.subtitle)}', '${esc(c.color)}'); AMPRIORA_UI.closeModal(); AMPRIORA_UI.toast('Opened chat with ${esc(c.name)}!');">
+              <span><strong>${esc(c.name)}</strong><br/><span style="font-size:0.76rem; color:var(--ink-muted);">${esc(c.subtitle)}</span></span>
+              <span class="pill pill-accent">Message →</span>
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+    `);
+  }
+
+  function renderCommunity() {
+    const st = S.get();
+    const activeChat = st.chats.find((c) => c.id === st.activeChatId) || st.chats[0];
+    const q = communitySearchQuery.trim().toLowerCase();
+    const visiblePosts = st.posts.filter((post) => {
+      const tagOk = communityTagFilter === 'All' || post.tag === communityTagFilter;
+      const qOk =
+        !q ||
+        post.author.toLowerCase().includes(q) ||
+        post.content.toLowerCase().includes(q) ||
+        post.tag.toLowerCase().includes(q);
+      return tagOk && qOk;
+    });
+
+    return `
+      <div class="view-header">
+        <div>
+          <span class="pill pill-accent">Peer Network</span>
+          <h1 style="margin-top:8px;">Community &amp; Messenger</h1>
+          <p>Filter wins by category, share updates, and start direct messages with peers or mentors.</p>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:18px;">
+        <div class="tab-strip" style="margin-bottom:0;">
+          ${['All', 'Project Launch', 'Dream Track Milestone', 'Skill Badge Win', 'Non-Tech Win']
+            .map((tg) => {
+              const cnt = tg === 'All' ? st.posts.length : st.posts.filter((p) => p.tag === tg).length;
+              return `<button class="tab-btn ${communityTagFilter === tg ? 'active' : ''}" onclick="AMPRIORA_GROWTH.setCommunityTagFilter('${esc(tg)}')">${esc(tg)} (${cnt})</button>`;
+            })
+            .join('')}
+        </div>
+        <input class="input" id="comm-search-input" style="max-width:230px; padding:7px 11px;"
+          placeholder="Search posts or authors…"
+          value="${esc(communitySearchQuery)}"
+          oninput="AMPRIORA_GROWTH.setCommunitySearch(this.value, this.selectionStart)" />
+      </div>
+
+      <div class="community-layout">
+        <div style="display:flex; flex-direction:column; gap:18px;">
+          <div class="card" style="padding:22px;">
+            <form id="new-post-form" style="display:flex; flex-direction:column; gap:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong style="font-size:0.95rem;">Share an update</strong>
+                <select class="select" id="post-tag" style="width:auto; padding:6px 12px; font-size:0.82rem;">
+                  <option>Project Launch</option>
+                  <option>Dream Track Milestone</option>
+                  <option>Skill Badge Win</option>
+                  <option>Non-Tech Win</option>
+                </select>
+              </div>
+              <textarea class="textarea" rows="2" id="post-content" placeholder="Share a project, sprint score, banking/sports/dance win, or reflection..."></textarea>
+              <div style="display:flex; justify-content:flex-end;">
+                <button type="submit" class="btn btn-primary btn-sm">Post</button>
+              </div>
+            </form>
+          </div>
+
+          ${
+            visiblePosts.length === 0
+              ? `<div class="card" style="text-align:center; padding:34px 20px;">
+                  <p style="color:var(--ink-muted); margin-bottom:10px;">No community posts match your filter yet.</p>
+                  <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.setCommunityTagFilter('All'); AMPRIORA_GROWTH.setCommunitySearch('');">Show All Posts</button>
+                </div>`
+              : visiblePosts
+                  .map(
+                    (post) => `
+            <div class="card" style="padding:24px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+                <div style="display:flex; gap:12px; align-items:center;">
+                  <div class="avatar" style="background:${post.avatarColor}; width:40px; height:40px; border-radius:12px; font-size:0.85rem;">
+                    ${window.AMPRIORA_UI.initials(post.author)}
+                  </div>
+                  <div>
+                    <div style="font-weight:700; font-size:0.96rem;">${esc(post.author)}</div>
+                    <div style="font-size:0.78rem; color:var(--ink-muted);">${esc(post.role)} · ${esc(post.time)}</div>
+                  </div>
+                </div>
+                <span class="pill pill-accent">${esc(post.tag)}</span>
+              </div>
+              <p style="font-size:0.92rem; margin-bottom:14px;">${esc(post.content)}</p>
+              <div style="display:flex; gap:12px; align-items:center; padding-top:12px; border-top:1px solid var(--border);">
+                <button class="btn btn-sm ${post.liked ? 'btn-lime' : 'btn-outline'}"
+                  onclick="AMPRIORA_STATE.toggleLikePost('${post.id}')">
+                  ▲ ${post.likes}
+                </button>
+                <input class="input" style="padding:7px 12px; font-size:0.84rem;" id="cmt-${post.id}" placeholder="Add a comment..." />
+                <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.submitComment('${post.id}')">Reply</button>
+              </div>
+              ${
+                post.comments.length
+                  ? `<div style="margin-top:10px; display:flex; flex-direction:column; gap:6px;">
+                      ${post.comments.map((c) => `<div style="font-size:0.83rem; color:var(--ink-muted);"><strong>${esc(c.author)}:</strong> ${esc(c.text)}</div>`).join('')}
+                     </div>`
+                  : ''
+              }
+            </div>
+          `
+                  )
+                  .join('')
+          }
+        </div>
+
+        <div class="card chat-box">
+          <div style="padding:12px 16px; border-bottom:1px solid var(--border); display:flex; gap:8px; overflow-x:auto; align-items:center; justify-content:space-between;">
+            <div style="display:flex; gap:8px; overflow-x:auto;">
+              ${st.chats
+                .map(
+                  (c) => `
+                <button class="btn btn-sm ${c.id === activeChat.id ? 'btn-primary' : 'btn-outline'}"
+                  onclick="AMPRIORA_GROWTH.selectChat('${c.id}')">
+                  ${esc(c.name.split(' ')[0])} ${c.unread ? `(${c.unread})` : ''}
+                </button>
+              `
+                )
+                .join('')}
+            </div>
+            <button type="button" class="btn btn-lime btn-sm" onclick="AMPRIORA_GROWTH.openStartChatModal()" style="flex-shrink:0;">+ New DM</button>
+          </div>
+
+          <div style="padding:12px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px;">
+            <div class="avatar" style="width:36px; height:36px; border-radius:10px; background:${activeChat.avatarColor}; font-size:0.8rem;">
+              ${window.AMPRIORA_UI.initials(activeChat.name)}
+            </div>
+            <div>
+              <div style="font-weight:700; font-size:0.94rem;">${esc(activeChat.name)}</div>
+              <div style="font-size:0.78rem; color:var(--ink-muted);">${esc(activeChat.subtitle)}</div>
+            </div>
+          </div>
+
+          <div class="chat-messages" id="chat-scroll-box">
+            ${activeChat.messages
+              .map(
+                (m) => `
+              <div class="bubble ${m.from === 'me' ? 'bubble-me' : 'bubble-them'}">
+                <div>${esc(m.text)}</div>
+                <div class="mono" style="font-size:0.65rem; opacity:0.7; margin-top:3px; text-align:right;">${esc(m.time)}</div>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+
+          <form id="chat-send-form" style="padding:14px; border-top:1px solid var(--border); display:flex; gap:8px;">
+            <input class="input" id="chat-msg-input" placeholder="Message ${esc(activeChat.name.split(' ')[0])}..." autocomplete="off" />
+            <button type="submit" class="btn btn-primary btn-sm">Send</button>
+          </form>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ---------------- MODULE 10: PERSONALITY & SPEAKING COACH ---------------- */
+  function renderPersonality() {
+    const st = S.get();
+    const mod = D.personalityModules.find((m) => m.id === activePersonalityId) || D.personalityModules[0];
+    const latest = st.speechScores[0];
+
+    return `
+      <div class="view-header">
+        <div>
+          <span class="pill pill-lime">Communication &amp; Confidence</span>
+          <h1 style="margin-top:8px;">Speaking Practice &amp; Feedback</h1>
+          <p>Guided practice for spoken English, public speaking, STAR interviews, and workplace etiquette.</p>
+        </div>
+        ${latest ? `<span class="telemetry-chip">◐ Confidence: ${latest.score}/100</span>` : ''}
+      </div>
+
+      <div class="tab-strip">
+        ${D.personalityModules
+          .map(
+            (m) => `
+          <button class="tab-btn ${m.id === mod.id ? 'active' : ''}" onclick="AMPRIORA_GROWTH.selectPersonality('${m.id}')">
+            ${esc(m.category)}
+          </button>
+        `
+          )
+          .join('')}
+      </div>
+
+      <div class="bento-asymmetric">
+        <div class="card" style="display:flex; flex-direction:column; gap:16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h2 style="font-size:1.35rem;">${esc(mod.title)}</h2>
+            <span class="mono pill" id="speech-timer">00:00</span>
+          </div>
+
+          <div style="padding:16px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border);">
+            <p style="font-size:0.95rem;">${esc(mod.prompt)}</p>
+          </div>
+
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button class="btn btn-sm ${isRecording ? 'btn-lime' : 'btn-outline'}" onclick="AMPRIORA_GROWTH.toggleVoiceCapture()">
+              ${isRecording ? '■ Stop Mic' : '● Speak (Mic)'}
+            </button>
+            <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.loadSampleSpeech('${mod.id}')">
+              Load Sample Answer
+            </button>
+          </div>
+
+          <textarea class="textarea" rows="5" id="speech-input" placeholder="Speak or type your response here..."
+            oninput="AMPRIORA_GROWTH.setSpeechText(this.value)">${esc(speechTranscript)}</textarea>
+
+          <button class="btn btn-primary" onclick="AMPRIORA_GROWTH.analyzeSpeech()">
+            Analyze Delivery &amp; Get AI Feedback →
+          </button>
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:18px;">
+          <div>
+            <h3 style="font-size:1.12rem; margin-bottom:10px;">Coach Rubric</h3>
+            <ul style="margin:0; padding-left:18px; font-size:0.88rem; color:var(--ink-muted); display:flex; flex-direction:column; gap:7px;">
+              ${mod.tips.map((t) => `<li>${esc(t)}</li>`).join('')}
+            </ul>
+          </div>
+
+          <div style="padding-top:16px; border-top:1px solid var(--border);">
+            <h3 style="font-size:1.12rem; margin-bottom:12px;">Speaking Clarity &amp; Delivery Feedback</h3>
+            ${
+              lastSpeechAnalysis
+                ? `
+              <div class="grid-3" style="gap:10px; margin-bottom:14px;">
+                <div style="padding:12px; border-radius:12px; background:var(--bg-subtle); text-align:center;">
+                  <div class="mono gradient-text" style="font-size:1.45rem; font-weight:800;">${lastSpeechAnalysis.score}</div>
+                  <div style="font-size:0.75rem; color:var(--ink-muted);">Score</div>
+                </div>
+                <div style="padding:12px; border-radius:12px; background:var(--bg-subtle); text-align:center;">
+                  <div class="mono" style="font-size:1.45rem; font-weight:800;">${lastSpeechAnalysis.wpm}</div>
+                  <div style="font-size:0.75rem; color:var(--ink-muted);">${esc(lastSpeechAnalysis.paceZone || 'WPM')}</div>
+                </div>
+                <div style="padding:12px; border-radius:12px; background:var(--bg-subtle); text-align:center;">
+                  <div class="mono" style="font-size:1.45rem; font-weight:800; color:${lastSpeechAnalysis.fillers > 2 ? 'var(--coral)' : 'var(--emerald)'};">${lastSpeechAnalysis.fillers}</div>
+                  <div style="font-size:0.75rem; color:var(--ink-muted);">Fillers</div>
+                </div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                <span class="pill ${lastSpeechAnalysis.fillers === 0 ? 'pill-emerald' : 'pill-amber'}">
+                  ${lastSpeechAnalysis.foundFillers?.length ? `Fillers: ${esc(lastSpeechAnalysis.foundFillers.join(', '))}` : 'Zero Hesitation Fillers ✓'}
+                </span>
+                <span class="pill ${lastSpeechAnalysis.hasMetrics ? 'pill-emerald' : 'pill-accent'}">
+                  ${lastSpeechAnalysis.hasMetrics ? 'STAR Impact Metric ✓' : 'Tip: Add 1 Metric'}
+                </span>
+              </div>
+              <p style="font-size:0.88rem; color:var(--ink-muted); margin-bottom:10px;">${esc(lastSpeechAnalysis.feedback)}</p>
+              <span class="pill pill-emerald">+4% Communication &amp; Synced to Digital Portfolio &amp; QR</span>
+            `
+                : `<p style="font-size:0.88rem; color:var(--ink-muted);">Complete a voice or text response to check speaking speed, filler words, and STAR structure—and sync to your Digital Portfolio &amp; QR.</p>`
+            }
+          </div>
+
+          ${
+            (st.speechScores || []).length
+              ? `<div style="padding-top:14px; border-top:1px solid var(--border);">
+                  <div style="font-size:0.78rem; font-weight:700; color:var(--ink-muted); margin-bottom:8px;">RECENT DRILLS &amp; PROGRESS (${st.speechScores.length})</div>
+                  <div style="display:flex; flex-direction:column; gap:6px;">
+                    ${st.speechScores
+                      .slice(0, 4)
+                      .map(
+                        (sc) => `
+                      <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border-radius:10px; background:var(--bg-subtle); font-size:0.8rem;">
+                        <span><strong>${esc(sc.module)}</strong> · <span class="mono">${sc.wpm} WPM · ${sc.fillers} fillers</span></span>
+                        <span class="mono pill pill-emerald">${sc.score}/100</span>
+                      </div>
+                    `
+                      )
+                      .join('')}
+                  </div>
+                </div>`
+              : ''
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  function loadSampleSpeech(modId) {
+    const p = S.get().profile;
+    const comp = S.getDreamCompany();
+    const firstName = (p.name || 'Student').split(' ')[0];
+    const topProj = p.projects?.[0]?.title || 'my recent capstone project';
+    const topExp = p.experience?.[0]?.org || 'team sprints';
+    const samples = {
+      pitch: `Hi, I am ${firstName}, focused on ${comp.role.split('(')[0].trim()} readiness. Recently I worked on ${topProj} and delivered measurable impact during ${topExp}, cutting turnaround latency by 34%.`,
+      star: `During a sprint for ${topProj}, a teammate wanted to skip edge-case checks to save time. I spent 15 minutes adding automated validation that caught 3 live issues and helped our squad finish early.`,
+      spoken: 'Think of load balancing like a smart restaurant host. Instead of sending every guest to one waiter, the host routes groups evenly across tables so nobody waits.',
+      etiquette: `Thank you for sharing how your team works at ${comp.company}. I recently completed ${topProj} — here is my Digital Portfolio QR code if you would like to connect.`,
+      'banking-pitch': 'I completely understand your urgency around getting the loan cleared quickly. Standard KYC verification takes just 10 minutes today and protects your business account against unauthorized risk while letting us finalize credit approval faster.',
+      'leadership-briefing': 'Team, we have 45 minutes until the final whistle and months of training behind us. Stick to our structured rhythm, communicate clearly on transitions, and execute with composure.'
+    };
+    speechTranscript = samples[modId] || samples.pitch;
+    window.AMPRIORA_UI.render();
+  }
+
+  function analyzeSpeech() {
+    const text = (document.getElementById('speech-input')?.value || speechTranscript || '').trim();
+    if (text.length < 15) {
+      window.AMPRIORA_UI.toast('Speak or enter at least one sentence first!');
+      return;
+    }
+    speechTranscript = text;
+    const words = text.split(/\s+/).filter(Boolean);
+    const fillerList = ['um', 'uh', 'like', 'basically', 'actually', 'literally', 'you know'];
+    const lower = text.toLowerCase();
+    let fillers = 0;
+    const foundFillers = [];
+    fillerList.forEach((f) => {
+      const m = lower.match(new RegExp(`\\b${f}\\b`, 'g'));
+      if (m) {
+        fillers += m.length;
+        foundFillers.push(`${f} (${m.length})`);
+      }
+    });
+    const hasMetrics = /\d+/.test(text);
+    const wpm = Math.min(175, Math.max(105, Math.round(words.length * 2.2)));
+    const paceZone = wpm < 120 ? 'Slow Pace' : wpm > 158 ? 'Fast Pace' : 'Optimal WPM';
+    const score = Math.min(98, Math.max(58, 72 + (words.length >= 25 ? 12 : 4) + (hasMetrics ? 10 : 0) - fillers * 4));
+
+    const feedback =
+      `Clear delivery across ${words.length} words (${paceZone}). ` +
+      (fillers > 0 ? `Detected ${fillers} filler word(s) — pause silently instead. ` : 'Zero filler words detected! ') +
+      (hasMetrics ? 'Strong use of concrete metrics.' : 'Add one measurable number to strengthen impact.');
+
+    lastSpeechAnalysis = { score, wpm, paceZone, fillers, foundFillers, hasMetrics, feedback };
+    S.addSpeechScore({
+      module: activePersonalityId,
+      score,
+      wpm,
+      fillers,
+      transcript: text,
+      date: new Date().toISOString().slice(0, 10)
+    });
+    window.AMPRIORA_UI.toast(`Confidence Score: ${score}/100 (+60 XP)`);
+  }
+
+  function toggleVoiceCapture() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      window.AMPRIORA_UI.toast('Browser mic unavailable here — type or load sample answer!');
+      return;
+    }
+    if (isRecording && recognition) {
+      recognition.stop();
+      isRecording = false;
+      clearInterval(timerInterval);
+      window.AMPRIORA_UI.render();
+      return;
+    }
+    recognition = new SR();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+    isRecording = true;
+    let sec = 0;
+    clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+      sec++;
+      const el = document.getElementById('speech-timer');
+      if (el) el.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    }, 1000);
+    recognition.onresult = (event) => {
+      let txt = '';
+      for (let i = 0; i < event.results.length; i++) txt += event.results[i][0].transcript + ' ';
+      speechTranscript = txt.trim();
+      const box = document.getElementById('speech-input');
+      if (box) box.value = speechTranscript;
+    };
+    recognition.onerror = () => {
+      isRecording = false;
+      clearInterval(timerInterval);
+    };
+    recognition.start();
+    window.AMPRIORA_UI.render();
+  }
+
+  document.addEventListener('submit', (e) => {
+    if (e.target && e.target.id === 'new-post-form') {
+      e.preventDefault();
+      const content = document.getElementById('post-content').value;
+      const tag = document.getElementById('post-tag').value;
+      if (!content.trim()) return;
+      S.addPost(content, tag);
+      window.AMPRIORA_UI.toast('Published (+35 XP)!');
+    }
+    if (e.target && e.target.id === 'chat-send-form') {
+      e.preventDefault();
+      const inp = document.getElementById('chat-msg-input');
+      const txt = inp.value;
+      if (!txt.trim()) return;
+      inp.value = '';
+      S.sendChatMessage(S.get().activeChatId, txt);
+      setTimeout(() => {
+        const box = document.getElementById('chat-scroll-box');
+        if (box) box.scrollTop = box.scrollHeight;
+      }, 40);
+    }
+  });
+
+  return {
+    renderAssessments,
+    renderSmartPortfolio,
+    renderCommunity,
+    renderPersonality,
+    startAssessment,
+    viewAssessmentCertificate,
+    setAssessDomainFilter: (dom) => { assessDomainFilter = _normalizeAssessDomain(dom); assessPositionFilter = 'All'; window.AMPRIORA_UI.render(); },
+    setAssessLevelFilter: (lvl) => { assessLevelFilter = lvl || 'All'; assessPositionFilter = 'All'; window.AMPRIORA_UI.render(); },
+    setAssessPositionFilter: (pos) => { assessPositionFilter = pos || 'All'; window.AMPRIORA_UI.render(); },
+    setAssessStatusFilter: (val) => { assessStatusFilter = val; window.AMPRIORA_UI.render(); },
+    resetAssessFilters: () => {
+      assessDomainFilter = 'All';
+      assessLevelFilter = 'All';
+      assessPositionFilter = 'All';
+      assessStatusFilter = 'All';
+      assessSearchQuery = '';
+      window.AMPRIORA_UI.render();
+    },
+    matchAssessToDreamTrack: () => {
+      const comp = S.getDreamCompany();
+      if (!comp || comp.isPlaceholder) return;
+      assessDomainFilter = _normalizeAssessDomain(comp.sector || 'Tech');
+      assessLevelFilter = 'All';
+      assessPositionFilter = 'All';
+      const roleToken = String(comp.role || '').split('(')[0].trim().split(/\s+/)[0] || '';
+      assessSearchQuery = roleToken.length >= 4 ? roleToken : '';
+      window.AMPRIORA_UI.render();
+    },
+    evaluateQuestionCorrect: _evaluateQuestionCorrect,
+    setAssessSearch: (val, caret) => {
+      assessSearchQuery = val;
+      window.AMPRIORA_UI.render();
+      requestAnimationFrame(() => {
+        const el = document.getElementById('assess-search-input');
+        if (el) {
+          el.focus();
+          const pos = typeof caret === 'number' ? caret : el.value.length;
+          el.setSelectionRange(pos, pos);
+        }
+      });
+    },
+    playVoicePitch: () => {
+      const pitch = S.get().speechScores?.[0]?.transcript || S.get().profile.bio;
+      if (window.speechSynthesis && typeof window.SpeechSynthesisUtterance !== 'undefined') {
+        window.speechSynthesis.cancel();
+        const utt = new window.SpeechSynthesisUtterance(pitch);
+        utt.rate = 1.02;
+        window.speechSynthesis.speak(utt);
+        window.AMPRIORA_UI.toast('Playing 30-second Voice Pitch Preview…');
+      } else {
+        window.AMPRIORA_UI.toast('Voice Pitch transcript ready on Digital Portfolio & QR!');
+      }
+    },
+    hydrateQR,
+    previewRecruiterScan,
+    openStartChatModal,
+    setCommunityTagFilter: (tg) => { communityTagFilter = tg; window.AMPRIORA_UI.render(); },
+    setCommunitySearch: (val, caret) => {
+      communitySearchQuery = val;
+      window.AMPRIORA_UI.render();
+      requestAnimationFrame(() => {
+        const el = document.getElementById('comm-search-input');
+        if (el) {
+          el.focus();
+          const pos = typeof caret === 'number' ? caret : el.value.length;
+          el.setSelectionRange(pos, pos);
+        }
+      });
+    },
+    togglePortfolioFlip: () => {
+      portfolioFlipped = !portfolioFlipped;
+      window.AMPRIORA_UI.render();
+    },
+    togglePortfolioTheme: () => {
+      S.get().portfolioTheme = S.get().portfolioTheme === 'editorial' ? 'midnight' : 'editorial';
+      S.notify();
+    },
+    copyPortfolioUrl: (url) => {
+      navigator.clipboard?.writeText(url).catch(() => {});
+      window.AMPRIORA_UI.toast(`Copied: ${url}`);
+    },
+    downloadQR: (handle) => {
+      const svg = window.AmprioraQR.toSVG(`https://ampriora.io/u/${handle}`, { size: 320 });
+      const blob = new Blob([svg], { type: 'image/svg+xml' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${handle}-ampriora-qr.svg`;
+      a.click();
+      window.AMPRIORA_UI.toast('Downloaded QR SVG!');
+    },
+    selectChat: (id) => {
+      S.get().activeChatId = id;
+      const th = S.get().chats.find((c) => c.id === id);
+      if (th) th.unread = 0;
+      S.notify();
+    },
+    submitComment: (postId) => {
+      const el = document.getElementById('cmt-' + postId);
+      if (el && el.value.trim()) S.addComment(postId, el.value);
+    },
+    selectPersonality: (id) => { activePersonalityId = id; lastSpeechAnalysis = null; window.AMPRIORA_UI.render(); },
+    setSpeechText: (val) => { speechTranscript = val; },
+    loadSampleSpeech,
+    analyzeSpeech,
+    toggleVoiceCapture
+  };
+})();
