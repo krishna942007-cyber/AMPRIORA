@@ -1113,6 +1113,32 @@ window.AMPRIORA_UI = (function () {
         showLoginError('Authentication server unreachable. Start run_server.py to sign in with Google.');
       };
 
+      const ensureGsiScriptLoaded = () => {
+        if (window.google?.accounts?.id) return Promise.resolve(true);
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !document.head) {
+          return Promise.resolve(false);
+        }
+        return new Promise((resolve) => {
+          let existing = document.querySelector('script[src*="accounts.google.com/gsi/client"]');
+          if (!existing) {
+            existing = document.createElement('script');
+            existing.src = 'https://accounts.google.com/gsi/client';
+            existing.async = true;
+            existing.defer = true;
+            document.head.appendChild(existing);
+          }
+          let done = false;
+          const finish = (ok) => {
+            if (done) return;
+            done = true;
+            resolve(ok && Boolean(window.google?.accounts?.id));
+          };
+          existing.addEventListener('load', () => setTimeout(() => finish(true), 60));
+          existing.addEventListener('error', () => finish(false));
+          setTimeout(() => finish(Boolean(window.google?.accounts?.id)), 4000);
+        });
+      };
+
       const activateGsi = (clientId, autoPrompt = false) => {
         const gsi = window.google?.accounts?.id;
         if (!gsi || !clientId) return false;
@@ -1154,6 +1180,7 @@ window.AMPRIORA_UI = (function () {
             showLoginError('Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID in backend/.env and restart run_server.py.');
             return;
           }
+          await ensureGsiScriptLoaded();
           if (!activateGsi(cfg.client_id, true)) {
             showLoginError('Google sign-in script is blocked or offline. Check internet access and refresh (Ctrl + F5).');
           }
@@ -1166,8 +1193,9 @@ window.AMPRIORA_UI = (function () {
         window.location &&
         /^https?:/i.test(window.location.protocol)
       ) {
-        S.fetchGoogleAuthConfig().then((cfg) => {
+        S.fetchGoogleAuthConfig().then(async (cfg) => {
           if (!cfg || !cfg.enabled || !cfg.client_id) return;
+          await ensureGsiScriptLoaded();
           const tryRenderGsi = (attempt = 0) => {
             if (activateGsi(cfg.client_id, false)) return;
             if (attempt < 16) setTimeout(() => tryRenderGsi(attempt + 1), 250);
