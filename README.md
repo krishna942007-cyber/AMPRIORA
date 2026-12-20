@@ -1,5 +1,9 @@
 # AMPRIORA — Student Career Trajectory Platform
 
+🌐 **Live Website:** [https://ampriora.onrender.com](https://ampriora.onrender.com)
+
+AMPRIORA is a multi-domain student career readiness and mentor verification platform across **Tech, Banking, Sports, and Dance & Arts** featuring Resume Extraction, Career Goal Roadmaps, Verified Skill Tests, Interview Practice, 48-Hour Mini Projects, AI Resume Builder, and Digital QR Portfolios.
+
 ## Prerequisites
 - **Python 3.10+**
 - **MySQL Server 8+** running locally on `127.0.0.1:3306`
