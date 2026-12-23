@@ -72,6 +72,12 @@ class VerifyOtpRequest(BaseModel):
     purpose: str = Field(default="signup")
 
 
+class LoginOtpRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=190)
+    otp: str = Field(..., min_length=4, max_length=12)
+    role: str = "student"
+
+
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(..., min_length=1, max_length=128)
     new_password: str = Field(..., min_length=6, max_length=128)
@@ -186,7 +192,7 @@ def otp_config() -> dict:
 @router.post("/send-otp")
 def send_email_otp(payload: SendOtpRequest) -> dict:
     clean_purpose = (payload.purpose or "signup").strip().lower()
-    if clean_purpose not in ("signup", "reset"):
+    if clean_purpose not in ("signup", "reset", "login"):
         raise HTTPException(status_code=400, detail="Invalid OTP purpose.")
 
     clean_role = (payload.role or "student").strip().lower()
@@ -211,14 +217,19 @@ def send_email_otp(payload: SendOtpRequest) -> dict:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="An account with this email already exists. Try logging in instead.",
             )
-    elif clean_purpose == "reset":
-        if not existing or existing["role"] != clean_role:
+    elif clean_purpose in ("reset", "login"):
+        if not existing:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="No matching account found for that email and role.",
+                detail="No account found with that email.",
             )
         if existing["role"] == "admin":
-            raise HTTPException(status_code=403, detail="Admin accounts cannot be reset publicly.")
+            raise HTTPException(status_code=403, detail="Admin accounts cannot use public OTP flows.")
+        if existing["role"] != clean_role:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"This email is registered as a {existing['role'].title()} account. Switch to the {existing['role'].title()} tab.",
+            )
         if existing["status"] != "active":
             raise HTTPException(status_code=403, detail="This account is currently suspended.")
         recipient_name = recipient_name or str(existing.get("name") or "")
@@ -284,13 +295,9 @@ def send_email_otp(payload: SendOtpRequest) -> dict:
     }
 
 
-@router.post("/verify-otp")
-def verify_email_otp(payload: VerifyOtpRequest) -> dict:
-    clean_purpose = (payload.purpose or "signup").strip().lower()
-    if clean_purpose not in ("signup", "reset"):
-        raise HTTPException(status_code=400, detail="Invalid OTP purpose.")
-    clean_email = _validate_email_address(payload.email)
-    clean_otp = re.sub(r"\D+", "", payload.otp or "")
+def _verify_otp_code_row(clean_email: str, clean_purpose: str, raw_otp: str) -> tuple[dict, datetime]:
+    """Validate an active 6-digit OTP code against MySQL with expiry and attempt limits."""
+    clean_otp = re.sub(r"\D+", "", raw_otp or "")
     if len(clean_otp) != 6:
         raise HTTPException(status_code=400, detail="Enter the 6-digit OTP code from your email.")
 
@@ -334,6 +341,16 @@ def verify_email_otp(payload: VerifyOtpRequest) -> dict:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Incorrect OTP code. {hint}",
         )
+    return row, now
+
+
+@router.post("/verify-otp")
+def verify_email_otp(payload: VerifyOtpRequest) -> dict:
+    clean_purpose = (payload.purpose or "signup").strip().lower()
+    if clean_purpose not in ("signup", "reset", "login"):
+        raise HTTPException(status_code=400, detail="Invalid OTP purpose.")
+    clean_email = _validate_email_address(payload.email)
+    row, now = _verify_otp_code_row(clean_email, clean_purpose, payload.otp)
 
     verify_token = (row.get("verify_token") or "").strip() or secrets.token_urlsafe(32)
     execute(
@@ -346,6 +363,63 @@ def verify_email_otp(payload: VerifyOtpRequest) -> dict:
         "email": clean_email,
         "otp_token": verify_token,
         "message": "Email verified successfully!",
+    }
+
+
+@router.post("/login-otp")
+def login_with_otp(payload: LoginOtpRequest) -> dict:
+    clean_role = (payload.role or "student").strip().lower()
+    if clean_role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin portal login is disabled publicly. Admin access is provisioned directly via SQL.",
+        )
+    if clean_role not in ("student", "mentor"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid role.")
+
+    clean_email = _validate_email_address(payload.email)
+    user = fetch_one(
+        "SELECT id, name, email, role, status FROM users WHERE LOWER(email) = %s",
+        (clean_email,),
+    )
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No account found with that email.",
+        )
+    if user["role"] == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin accounts cannot sign in through the public portal.",
+        )
+    if user["role"] != clean_role:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"This email is registered as a {user['role'].title()} account. Switch to the {user['role'].title()} tab.",
+        )
+    if user["status"] != "active":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is currently suspended.",
+        )
+
+    row, now = _verify_otp_code_row(clean_email, "login", payload.otp)
+    now_str = now.strftime("%Y-%m-%d %H:%M:%S")
+    execute(
+        "UPDATE email_otps SET verified_at = COALESCE(verified_at, %s), used_at = %s WHERE id = %s",
+        (now_str, now_str, row["id"]),
+    )
+    execute("UPDATE users SET email_verified = 1 WHERE id = %s", (user["id"],))
+
+    token = create_session_token(int(user["id"]), user["role"])
+    return {
+        "token": token,
+        "user": {
+            "id": int(user["id"]),
+            "name": user["name"],
+            "email": user["email"],
+            "role": user["role"],
+        },
     }
 
 

@@ -864,6 +864,42 @@ window.AMPRIORA_STATE = (function () {
     }
   }
 
+  async function loginWithOtp({ email, otp, role = 'student' }) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanOtp = String(otp || '').replace(/\D+/g, '');
+    const cleanRole = role === 'mentor' ? 'mentor' : 'student';
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return { ok: false, detail: 'Please enter a valid email address.' };
+    }
+    if (cleanOtp.length !== 6) {
+      return { ok: false, detail: 'Enter the 6-digit OTP code from your email.' };
+    }
+    if (!API_BASE || typeof fetch !== 'function') {
+      return { ok: null };
+    }
+    try {
+      const res = await fetch(`${API_BASE}/auth/login-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, otp: cleanOtp, role: cleanRole })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data && data.token) {
+        try {
+          localStorage.setItem(TOKEN_KEY, data.token);
+        } catch (_) {}
+        return { ok: true, user: data.user || null, token: data.token };
+      }
+      return {
+        ok: false,
+        status: res.status,
+        detail: data?.detail || 'Invalid or expired OTP code.'
+      };
+    } catch (_) {
+      return { ok: null };
+    }
+  }
+
   let _googleCfgCache = null;
   async function fetchGoogleAuthConfig(force = false) {
     if (!API_BASE || typeof fetch !== 'function') return { enabled: false, client_id: '', reachable: false };
@@ -4431,6 +4467,7 @@ window.AMPRIORA_STATE = (function () {
     fetchOtpConfig,
     sendEmailOtp,
     verifyEmailOtp,
+    loginWithOtp,
     fetchGoogleAuthConfig,
     authenticateWithGoogle,
     verifyLocalAccount,

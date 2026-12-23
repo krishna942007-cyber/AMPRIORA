@@ -24,18 +24,18 @@ class EmailDeliveryError(Exception):
 def _build_otp_content(otp_code: str, purpose: str, recipient_name: str = "") -> tuple[str, str, str]:
     ttl = settings.OTP_TTL_MINUTES
     clean_name = html.escape((recipient_name or "").strip() or "there")
-    is_reset = purpose == "reset"
-    subject = (
-        f"AMPRIORA Password Reset OTP: {otp_code}"
-        if is_reset
-        else f"Verify your AMPRIORA email — OTP: {otp_code}"
-    )
-    heading = "Reset Your AMPRIORA Password" if is_reset else "Verify Your Email for AMPRIORA"
-    intro = (
-        "Use the one-time verification code below to reset your password."
-        if is_reset
-        else "Use the one-time verification code below to complete your AMPRIORA account signup."
-    )
+    if purpose == "reset":
+        subject = f"AMPRIORA Password Reset OTP: {otp_code}"
+        heading = "Reset Your AMPRIORA Password"
+        intro = "Use the one-time verification code below to reset your password."
+    elif purpose == "login":
+        subject = f"AMPRIORA Login OTP: {otp_code}"
+        heading = "Sign In to AMPRIORA"
+        intro = "Use the one-time verification code below to sign in to your AMPRIORA account."
+    else:
+        subject = f"Verify your AMPRIORA email — OTP: {otp_code}"
+        heading = "Verify Your Email for AMPRIORA"
+        intro = "Use the one-time verification code below to complete your AMPRIORA account signup."
 
     text_body = (
         f"Hi {(recipient_name or 'there').strip()},\n\n"
