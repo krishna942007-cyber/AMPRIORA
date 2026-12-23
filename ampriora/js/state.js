@@ -770,6 +770,100 @@ window.AMPRIORA_STATE = (function () {
     }
   }
 
+  let _otpCfgCache = null;
+  async function fetchOtpConfig(force = false) {
+    if (!API_BASE || typeof fetch !== 'function') {
+      return { email_otp_enabled: false, provider: 'none', ttl_minutes: 10, reachable: false };
+    }
+    if (_otpCfgCache && !force) return _otpCfgCache;
+    try {
+      const res = await fetch(`${API_BASE}/auth/otp-config`);
+      if (!res.ok) return { email_otp_enabled: false, provider: 'none', ttl_minutes: 10, reachable: true };
+      const data = await res.json().catch(() => ({}));
+      const cfg = {
+        email_otp_enabled: Boolean(data?.email_otp_enabled),
+        provider: String(data?.provider || 'none'),
+        ttl_minutes: Number(data?.ttl_minutes || 10),
+        reachable: true
+      };
+      _otpCfgCache = cfg;
+      return cfg;
+    } catch (_) {
+      return { email_otp_enabled: false, provider: 'none', ttl_minutes: 10, reachable: false };
+    }
+  }
+
+  async function sendEmailOtp({ email, purpose = 'signup', role = 'student', name = '' }) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return { ok: false, detail: 'Please enter a valid email address first.' };
+    }
+    if (!API_BASE || typeof fetch !== 'function') {
+      return { ok: false, detail: 'Start the live server (python run_server.py) to send Email OTP.' };
+    }
+    try {
+      const res = await fetch(`${API_BASE}/auth/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, purpose, role, name })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok) {
+        return {
+          ok: true,
+          message: data.message || `6-digit OTP sent to ${cleanEmail}.`,
+          cooldown_seconds: Number(data.cooldown_seconds || 45),
+          expires_in_minutes: Number(data.expires_in_minutes || 10)
+        };
+      }
+      return {
+        ok: false,
+        status: res.status,
+        detail: data?.detail || 'Could not send OTP right now.'
+      };
+    } catch (_) {
+      return { ok: false, detail: 'Unable to reach server to send OTP.' };
+    }
+  }
+
+  async function verifyEmailOtp({ email, otp, purpose = 'signup' }) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanOtp = String(otp || '').replace(/\D+/g, '');
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return { ok: false, detail: 'Enter your email address first.' };
+    }
+    if (cleanOtp.length !== 6) {
+      return { ok: false, detail: 'Enter the 6-digit OTP code from your email.' };
+    }
+    if (!API_BASE || typeof fetch !== 'function') {
+      return { ok: false, detail: 'Start the live server (python run_server.py) to verify Email OTP.' };
+    }
+    try {
+      const res = await fetch(`${API_BASE}/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, otp: cleanOtp, purpose })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.verified && data?.otp_token) {
+        return {
+          ok: true,
+          verified: true,
+          email: cleanEmail,
+          otp_token: String(data.otp_token),
+          message: data.message || 'Email verified!'
+        };
+      }
+      return {
+        ok: false,
+        status: res.status,
+        detail: data?.detail || 'Incorrect or expired OTP code.'
+      };
+    } catch (_) {
+      return { ok: false, detail: 'Unable to reach server to verify OTP.' };
+    }
+  }
+
   let _googleCfgCache = null;
   async function fetchGoogleAuthConfig(force = false) {
     if (!API_BASE || typeof fetch !== 'function') return { enabled: false, client_id: '', reachable: false };
@@ -3142,7 +3236,8 @@ window.AMPRIORA_STATE = (function () {
           bio: state.mentorProfile.bio,
           proof_url: state.mentorProfile.proofUrl,
           years_exp: state.mentorProfile.yearsExp,
-          skills: state.mentorProfile.expertise
+          skills: state.mentorProfile.expertise,
+          otp_token: form.otpToken || ''
         }).then((res) => {
           if (res && res.token) {
             try {
@@ -3255,7 +3350,8 @@ window.AMPRIORA_STATE = (function () {
           headline: state.profile.headline || '',
           target_company_id: state.profile.targetCompanyId || '',
           skills: state.profile.skills.map((s) => s.name),
-          project_title: form.projectTitle || ''
+          project_title: form.projectTitle || '',
+          otp_token: form.otpToken || ''
         }).then((res) => {
           if (res && res.token) {
             try {
@@ -3736,12 +3832,13 @@ window.AMPRIORA_STATE = (function () {
     }).then((res) => res || { ok: true, verification_status: state.mentorProfile.verificationStatus });
   }
 
-  async function resetPassword({ email, registeredName, role = 'student', newPassword }) {
+  async function resetPassword({ email, registeredName = '', role = 'student', newPassword, otpToken = '' }) {
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanName = String(registeredName || '').trim();
     const cleanRole = role === 'mentor' ? 'mentor' : 'student';
-    if (!cleanEmail || !cleanName || !newPassword || newPassword.length < 6) {
-      return { ok: false, detail: 'Enter email, registered name, and a new password (min 6 characters).' };
+    const cleanOtpToken = String(otpToken || '').trim();
+    if (!cleanEmail || (!cleanName && !cleanOtpToken) || !newPassword || newPassword.length < 6) {
+      return { ok: false, detail: 'Verify your email OTP (or enter registered name) and set a new password (min 6 characters).' };
     }
     if (API_BASE && typeof fetch === 'function') {
       try {
@@ -3752,7 +3849,8 @@ window.AMPRIORA_STATE = (function () {
             email: cleanEmail,
             registered_name: cleanName,
             role: cleanRole,
-            new_password: newPassword
+            new_password: newPassword,
+            otp_token: cleanOtpToken
           })
         });
         const data = await res.json().catch(() => ({}));
@@ -4330,6 +4428,9 @@ window.AMPRIORA_STATE = (function () {
     askAI: (mode, prompt, context = '', provider = 'auto') =>
       _apiPost('/ai/coach', { mode, prompt, context, provider }),
     registerWithBackend,
+    fetchOtpConfig,
+    sendEmailOtp,
+    verifyEmailOtp,
     fetchGoogleAuthConfig,
     authenticateWithGoogle,
     verifyLocalAccount,

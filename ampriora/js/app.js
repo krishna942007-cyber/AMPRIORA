@@ -81,8 +81,157 @@ window.AMPRIORA_UI = (function () {
     resumeText: '',
     resumeFileName: '',
     mentorDomain: 'Tech',
-    mentorBio: ''
+    mentorBio: '',
+    otpToken: '',
+    otpVerifiedEmail: '',
+    otpRequired: false
   };
+
+  let _otpCountdownTimers = {};
+
+  function renderEmailOtpBlock(prefix, verifiedEmail = '', currentEmail = '', isVerified = false) {
+    const cleanCur = String(currentEmail || '').trim().toLowerCase();
+    const verifiedNow = Boolean(isVerified && cleanCur && cleanCur === String(verifiedEmail || '').trim().toLowerCase());
+    return `
+      <div id="${prefix}-otp-wrap" style="padding:10px 12px; border-radius:12px; border:1px solid rgba(94,234,212,0.22); background:rgba(15,23,42,0.45); display:flex; flex-direction:column; gap:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span id="${prefix}-otp-hint" style="font-size:0.75rem; color:rgba(226,232,240,0.78);">
+            ${verifiedNow ? '✓ Email verified via OTP' : 'Verify email with a 6-digit OTP'}
+          </span>
+          <button type="button" id="${prefix}-send-otp-btn" class="btn btn-outline btn-sm" style="padding:5px 11px; font-size:0.76rem; border-color:rgba(94,234,212,0.4); color:${verifiedNow ? '#6ee7b7' : '#5eead4'};" ${verifiedNow ? 'disabled' : ''}>
+            ${verifiedNow ? '✓ Verified' : 'Send OTP'}
+          </button>
+        </div>
+        <div id="${prefix}-otp-row" style="display:none; gap:8px; align-items:center;">
+          <input class="input" id="${prefix}-otp-input" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit OTP" autocomplete="one-time-code" style="flex:1; letter-spacing:3px; font-family:var(--font-mono, monospace); text-align:center;" />
+          <button type="button" id="${prefix}-verify-otp-btn" class="btn btn-primary btn-sm" style="white-space:nowrap;">Verify OTP</button>
+        </div>
+        <div id="${prefix}-otp-status" style="display:none; font-size:0.76rem; line-height:1.4;"></div>
+      </div>
+    `;
+  }
+
+  function wireEmailOtpBlock({ prefix, emailInputId, nameInputId, roleValue, purpose, onVerified, onReset }) {
+    const emailEl = document.getElementById(emailInputId);
+    const sendBtn = document.getElementById(`${prefix}-send-otp-btn`);
+    const verifyRow = document.getElementById(`${prefix}-otp-row`);
+    const otpInput = document.getElementById(`${prefix}-otp-input`);
+    const verifyBtn = document.getElementById(`${prefix}-verify-otp-btn`);
+    const statusEl = document.getElementById(`${prefix}-otp-status`);
+    const hintEl = document.getElementById(`${prefix}-otp-hint`);
+    if (!emailEl || !sendBtn) return;
+
+    const clearTimer = () => {
+      if (_otpCountdownTimers[prefix]) {
+        clearInterval(_otpCountdownTimers[prefix]);
+        delete _otpCountdownTimers[prefix];
+      }
+    };
+
+    const setStatus = (msg, tone = 'info') => {
+      if (!statusEl) return;
+      if (!msg) {
+        statusEl.style.display = 'none';
+        statusEl.textContent = '';
+        return;
+      }
+      statusEl.style.display = 'block';
+      statusEl.style.color = tone === 'error' ? '#fda4af' : tone === 'success' ? '#6ee7b7' : '#93c5fd';
+      statusEl.textContent = msg;
+    };
+
+    const startCooldown = (sec) => {
+      clearTimer();
+      let left = Math.max(1, Number(sec) || 45);
+      sendBtn.disabled = true;
+      sendBtn.textContent = `Resend (${left}s)`;
+      _otpCountdownTimers[prefix] = setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          clearTimer();
+          sendBtn.disabled = false;
+          sendBtn.textContent = 'Resend OTP';
+          return;
+        }
+        sendBtn.textContent = `Resend (${left}s)`;
+      }, 1000);
+    };
+
+    emailEl.addEventListener('input', () => {
+      clearTimer();
+      if (onReset) onReset();
+      sendBtn.disabled = false;
+      sendBtn.textContent = 'Send OTP';
+      sendBtn.style.color = '#5eead4';
+      if (hintEl) hintEl.textContent = 'Verify email with a 6-digit OTP';
+      if (verifyRow) verifyRow.style.display = 'none';
+      if (otpInput) otpInput.value = '';
+      setStatus('');
+    });
+
+    sendBtn.onclick = async () => {
+      const email = (emailEl.value || '').trim();
+      const name = nameInputId ? (document.getElementById(nameInputId)?.value || '').trim() : '';
+      if (!email || !email.includes('@')) {
+        setStatus('Enter a valid email address above first.', 'error');
+        emailEl.focus();
+        return;
+      }
+      if (onReset) onReset();
+      sendBtn.disabled = true;
+      sendBtn.textContent = 'Sending…';
+      setStatus('');
+      const res = await S.sendEmailOtp({
+        email,
+        purpose,
+        role: typeof roleValue === 'function' ? roleValue() : roleValue,
+        name
+      });
+      if (res && res.ok) {
+        if (verifyRow) verifyRow.style.display = 'flex';
+        setStatus(res.message || `6-digit OTP sent to ${email}.`, 'info');
+        startCooldown(res.cooldown_seconds || 45);
+        if (otpInput) otpInput.focus();
+      } else {
+        sendBtn.disabled = false;
+        sendBtn.textContent = 'Send OTP';
+        setStatus(res?.detail || 'Could not send OTP right now.', 'error');
+      }
+    };
+
+    const runVerify = async () => {
+      const email = (emailEl.value || '').trim();
+      const otp = (otpInput?.value || '').trim();
+      if (!verifyBtn) return;
+      verifyBtn.disabled = true;
+      verifyBtn.textContent = 'Checking…';
+      const res = await S.verifyEmailOtp({ email, otp, purpose });
+      verifyBtn.disabled = false;
+      verifyBtn.textContent = 'Verify OTP';
+      if (res && res.ok && res.otp_token) {
+        clearTimer();
+        if (verifyRow) verifyRow.style.display = 'none';
+        sendBtn.disabled = true;
+        sendBtn.textContent = '✓ Verified';
+        sendBtn.style.color = '#6ee7b7';
+        if (hintEl) hintEl.textContent = '✓ Email verified via OTP';
+        setStatus('Email verified! You can continue now.', 'success');
+        if (onVerified) onVerified(res.otp_token, res.email || email.toLowerCase());
+      } else {
+        setStatus(res?.detail || 'Invalid or expired OTP code.', 'error');
+      }
+    };
+
+    if (verifyBtn) verifyBtn.onclick = runVerify;
+    if (otpInput) {
+      otpInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          runVerify();
+        }
+      });
+    }
+  }
 
   const NAV_SECTIONS = [
     {
@@ -780,6 +929,7 @@ window.AMPRIORA_UI = (function () {
             <label class="field-label">Mentor Email</label>
             <input class="input" id="msu-email" type="email" value="${esc(signupDraft.email)}" placeholder="mentor@organization.com" autocomplete="off" required />
           </div>
+          ${renderEmailOtpBlock('msu', signupDraft.otpVerifiedEmail, signupDraft.email, Boolean(signupDraft.otpToken))}
           <div>
             <label class="field-label">Mentoring Expertise (comma-separated)</label>
             <input class="input" id="msu-skills" value="${esc(signupDraft.skillsCsv)}" placeholder="e.g. System Design, Credit Risk, Stage Choreography" required />
@@ -834,6 +984,7 @@ window.AMPRIORA_UI = (function () {
             <label class="field-label">Student Email</label>
             <input class="input" id="su-email" type="email" value="${esc(signupDraft.email)}" placeholder="ananya@iitb.ac.in" required />
           </div>
+          ${renderEmailOtpBlock('su', signupDraft.otpVerifiedEmail, signupDraft.email, Boolean(signupDraft.otpToken))}
           <div>
             <div style="display:flex; justify-content:space-between;">
               <label class="field-label">Password</label>
@@ -1260,6 +1411,34 @@ window.AMPRIORA_UI = (function () {
 
     const mentorSignupForm = document.getElementById('mentor-signup-form');
     if (mentorSignupForm) {
+      wireEmailOtpBlock({
+        prefix: 'msu',
+        emailInputId: 'msu-email',
+        nameInputId: 'msu-name',
+        roleValue: 'mentor',
+        purpose: 'signup',
+        onVerified: (tok, verifiedEmail) => {
+          signupDraft.otpToken = tok;
+          signupDraft.otpVerifiedEmail = verifiedEmail;
+          signupDraft.email = verifiedEmail;
+          clearSignupErr();
+        },
+        onReset: () => {
+          signupDraft.otpToken = '';
+          signupDraft.otpVerifiedEmail = '';
+        }
+      });
+      if (typeof S.fetchOtpConfig === 'function') {
+        S.fetchOtpConfig().then((cfg) => {
+          signupDraft.otpRequired = Boolean(cfg?.email_otp_enabled);
+          const hintEl = document.getElementById('msu-otp-hint');
+          if (hintEl && !signupDraft.otpToken) {
+            hintEl.textContent = signupDraft.otpRequired
+              ? 'Required: verify email with a 6-digit OTP'
+              : 'Optional: verify email via OTP (enable BREVO_API_KEY / SMTP on server)';
+          }
+        });
+      }
       mentorSignupForm.onsubmit = (e) => {
         e.preventDefault();
         const formPayload = {
@@ -1272,9 +1451,14 @@ window.AMPRIORA_UI = (function () {
           bio: document.getElementById('msu-bio').value.trim(),
           proofUrl: document.getElementById('msu-proof')?.value.trim() || '',
           yearsExp: document.getElementById('msu-years')?.value.trim() || '',
-          password: document.getElementById('msu-pass').value
+          password: document.getElementById('msu-pass').value,
+          otpToken: signupDraft.otpToken || ''
         };
         if (!formPayload.name || !formPayload.email || !formPayload.password) return;
+        if (signupDraft.otpRequired && (!signupDraft.otpToken || signupDraft.otpVerifiedEmail !== formPayload.email.toLowerCase())) {
+          showSignupError('Please click Send OTP and verify your email address before creating your account.');
+          return;
+        }
         const firstName = formPayload.name.split(' ')[0];
         runSignupWithVerification(
           mentorSignupForm,
@@ -1288,6 +1472,7 @@ window.AMPRIORA_UI = (function () {
             bio: formPayload.bio || '',
             proof_url: formPayload.proofUrl,
             years_exp: formPayload.yearsExp,
+            otp_token: formPayload.otpToken,
             skills: (formPayload.skillsCsv || formPayload.domain || 'Reviews & Coaching')
               .split(',')
               .map((s) => s.trim())
@@ -1305,11 +1490,45 @@ window.AMPRIORA_UI = (function () {
 
     const s1Form = document.getElementById('signup-step1-form');
     if (s1Form) {
+      wireEmailOtpBlock({
+        prefix: 'su',
+        emailInputId: 'su-email',
+        nameInputId: 'su-name',
+        roleValue: 'student',
+        purpose: 'signup',
+        onVerified: (tok, verifiedEmail) => {
+          signupDraft.otpToken = tok;
+          signupDraft.otpVerifiedEmail = verifiedEmail;
+          signupDraft.email = verifiedEmail;
+          clearSignupErr();
+        },
+        onReset: () => {
+          signupDraft.otpToken = '';
+          signupDraft.otpVerifiedEmail = '';
+        }
+      });
+      if (typeof S.fetchOtpConfig === 'function') {
+        S.fetchOtpConfig().then((cfg) => {
+          signupDraft.otpRequired = Boolean(cfg?.email_otp_enabled);
+          const hintEl = document.getElementById('su-otp-hint');
+          if (hintEl && !signupDraft.otpToken) {
+            hintEl.textContent = signupDraft.otpRequired
+              ? 'Required: verify email with a 6-digit OTP'
+              : 'Optional: verify email via OTP (enable BREVO_API_KEY / SMTP on server)';
+          }
+        });
+      }
       s1Form.onsubmit = (e) => {
         e.preventDefault();
+        const emailVal = document.getElementById('su-email').value.trim();
+        if (signupDraft.otpRequired && (!signupDraft.otpToken || signupDraft.otpVerifiedEmail !== emailVal.toLowerCase())) {
+          showSignupError('Please click Send OTP and verify your email address before continuing.');
+          return;
+        }
+        clearSignupErr();
         signupDraft.name = document.getElementById('su-name').value.trim();
         signupDraft.university = document.getElementById('su-uni').value.trim();
-        signupDraft.email = document.getElementById('su-email').value.trim();
+        signupDraft.email = emailVal;
         signupDraft.password = document.getElementById('su-pass').value;
         signupDraft.step = 2;
         signupDraft.mode = 'choose';
@@ -1402,7 +1621,8 @@ window.AMPRIORA_UI = (function () {
             role: 'student',
             university: signupDraft.university || '',
             headline: 'Resume-Verified Candidate',
-            target_company_id: companyVal || ''
+            target_company_id: companyVal || '',
+            otp_token: signupDraft.otpToken || ''
           },
           firstName,
           'Extracting skills & launching your personalized Dashboard…',
@@ -1417,7 +1637,8 @@ window.AMPRIORA_UI = (function () {
                 email: signupDraft.email,
                 password: signupDraft.password,
                 university: signupDraft.university,
-                targetCompanyId: companyVal
+                targetCompanyId: companyVal,
+                otpToken: signupDraft.otpToken || ''
               }
             });
             if (resMeta?.resumeNameMismatch) {
@@ -1442,7 +1663,8 @@ window.AMPRIORA_UI = (function () {
           headline: document.getElementById('pm-headline').value.trim(),
           skillsCsv: document.getElementById('pm-skills').value,
           targetCompanyId: document.getElementById('pm-company').value,
-          projectTitle: document.getElementById('pm-project').value.trim()
+          projectTitle: document.getElementById('pm-project').value.trim(),
+          otpToken: signupDraft.otpToken || ''
         };
         const firstName = formPayload.name.split(' ')[0];
         runSignupWithVerification(
@@ -1456,7 +1678,8 @@ window.AMPRIORA_UI = (function () {
             headline: formPayload.headline || '',
             target_company_id: formPayload.targetCompanyId || '',
             skills: (formPayload.skillsCsv || '').split(',').map((s) => s.trim()).filter(Boolean),
-            project_title: formPayload.projectTitle || ''
+            project_title: formPayload.projectTitle || '',
+            otp_token: formPayload.otpToken
           },
           firstName,
           'Preparing your Career Goal &amp; Student Dashboard…',
@@ -1966,7 +2189,7 @@ ${gapLines}
           </div>
           <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
         </div>
-        <p style="font-size:0.84rem; color:var(--ink-muted); margin-bottom:14px;">Verify your account email, role, and registered full name to set a new password.</p>
+        <p id="fp-subtitle" style="font-size:0.84rem; color:var(--ink-muted); margin-bottom:14px;">Verify your account email with a 6-digit OTP to set a new password.</p>
         <form id="forgot-password-form" style="display:flex; flex-direction:column; gap:12px;">
           <div>
             <label class="field-label">Account Role</label>
@@ -1979,7 +2202,8 @@ ${gapLines}
             <label class="field-label">Registered Email</label>
             <input class="input" type="email" id="fp-email" placeholder="name@example.com" required />
           </div>
-          <div>
+          ${renderEmailOtpBlock('fp', '', '', false)}
+          <div id="fp-name-wrap">
             <label class="field-label">Registered Full Name</label>
             <input class="input" id="fp-name" placeholder="Exact full name used at signup" required />
           </div>
@@ -1992,19 +2216,59 @@ ${gapLines}
         </form>
       </div>
     `);
+    let fpOtpToken = '';
+    let fpOtpEmail = '';
+    let fpOtpRequired = false;
+    wireEmailOtpBlock({
+      prefix: 'fp',
+      emailInputId: 'fp-email',
+      nameInputId: 'fp-name',
+      roleValue: () => document.getElementById('fp-role')?.value || 'student',
+      purpose: 'reset',
+      onVerified: (tok, verifiedEmail) => {
+        fpOtpToken = tok;
+        fpOtpEmail = verifiedEmail;
+      },
+      onReset: () => {
+        fpOtpToken = '';
+        fpOtpEmail = '';
+      }
+    });
+    if (typeof S.fetchOtpConfig === 'function') {
+      S.fetchOtpConfig().then((cfg) => {
+        fpOtpRequired = Boolean(cfg?.email_otp_enabled);
+        const nameWrap = document.getElementById('fp-name-wrap');
+        const nameInput = document.getElementById('fp-name');
+        const hintEl = document.getElementById('fp-otp-hint');
+        if (fpOtpRequired) {
+          if (nameWrap) nameWrap.style.display = 'none';
+          if (nameInput) nameInput.required = false;
+          if (hintEl) hintEl.textContent = 'Required: verify account ownership via Email OTP';
+        } else if (hintEl) {
+          hintEl.textContent = 'Optional: Email OTP (or confirm Registered Full Name below)';
+        }
+      });
+    }
     const fpForm = document.getElementById('forgot-password-form');
     if (fpForm) {
       fpForm.onsubmit = async (e) => {
         e.preventDefault();
         const role = document.getElementById('fp-role').value;
         const email = document.getElementById('fp-email').value.trim();
-        const registeredName = document.getElementById('fp-name').value.trim();
+        const registeredName = (document.getElementById('fp-name')?.value || '').trim();
         const newPassword = document.getElementById('fp-pass').value;
         const errEl = document.getElementById('fp-error');
         const btn = document.getElementById('fp-submit');
         if (errEl) errEl.style.display = 'none';
+        if (fpOtpRequired && (!fpOtpToken || fpOtpEmail !== email.toLowerCase())) {
+          if (errEl) {
+            errEl.textContent = 'Please click Send OTP and verify the 6-digit code sent to your email.';
+            errEl.style.display = 'block';
+          }
+          return;
+        }
         if (btn) { btn.disabled = true; btn.textContent = 'Updating…'; }
-        const res = await S.resetPassword({ email, registeredName, role, newPassword });
+        const res = await S.resetPassword({ email, registeredName, role, newPassword, otpToken: fpOtpToken });
         if (btn) { btn.disabled = false; btn.textContent = 'Update Password →'; }
         if (res && res.ok) {
           closeModal();
@@ -2575,6 +2839,8 @@ ${gapLines}
       signupDraft.role = role === 'mentor' ? 'mentor' : 'student';
       signupDraft.step = 1;
       signupDraft.mode = 'choose';
+      signupDraft.otpToken = '';
+      signupDraft.otpVerifiedEmail = '';
       animateAuthRise = true;
       render();
     },

@@ -146,8 +146,8 @@ def _ensure_user(name: str, email: str, password_hash: str, role: str) -> int:
     if existing:
         return int(existing["id"])
     return execute(
-        "INSERT INTO users (name, email, password_hash, role, status) VALUES (%s, %s, %s, %s, %s)",
-        (name, email.lower(), password_hash, role, "active"),
+        "INSERT INTO users (name, email, password_hash, role, status, email_verified) VALUES (%s, %s, %s, %s, %s, %s)",
+        (name, email.lower(), password_hash, role, "active", 1),
     )
 
 
@@ -248,6 +248,7 @@ def _seed_initial_data() -> None:
 def _ensure_schema_upgrades() -> None:
     """Apply safe idempotent column upgrades to pre-existing MySQL installs."""
     upgrades = [
+        "ALTER TABLE users ADD COLUMN email_verified TINYINT(1) NOT NULL DEFAULT 0",
         "ALTER TABLE sprint_submissions MODIFY COLUMN status ENUM('Active', 'Pending', 'Verified', 'Needs Revision') NOT NULL DEFAULT 'Pending'",
         "ALTER TABLE mentor_sessions ADD COLUMN sector VARCHAR(80) NOT NULL DEFAULT 'Tech'",
         "ALTER TABLE mentor_sessions ADD COLUMN mode VARCHAR(120) DEFAULT 'Video + Coaching'",

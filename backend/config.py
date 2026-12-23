@@ -73,6 +73,17 @@ class Settings:
 
         self.GOOGLE_CLIENT_ID: str = _clean_env("GOOGLE_CLIENT_ID", DEFAULT_GOOGLE_CLIENT_ID) or DEFAULT_GOOGLE_CLIENT_ID
 
+        # Email OTP delivery providers (Brevo API, Resend API, or SMTP e.g. Gmail App Password)
+        self.BREVO_API_KEY: str = _clean_env("BREVO_API_KEY")
+        self.RESEND_API_KEY: str = _clean_env("RESEND_API_KEY")
+        self.SMTP_HOST: str = _clean_env("SMTP_HOST", "smtp.gmail.com") or "smtp.gmail.com"
+        self.SMTP_PORT: int = _safe_int(os.getenv("SMTP_PORT"), 587)
+        self.SMTP_USER: str = _clean_env("SMTP_USER")
+        self.SMTP_PASS: str = os.getenv("SMTP_PASS", "").strip()
+        self.EMAIL_FROM: str = _clean_env("EMAIL_FROM") or self.SMTP_USER
+        self.EMAIL_FROM_NAME: str = _clean_env("EMAIL_FROM_NAME", "AMPRIORA") or "AMPRIORA"
+        self.OTP_TTL_MINUTES: int = max(3, min(30, _safe_int(os.getenv("OTP_TTL_MINUTES"), 10)))
+
         self.BACKEND_HOST: str = _clean_env("BACKEND_HOST", "127.0.0.1") or "127.0.0.1"
         self.BACKEND_PORT: int = _safe_int(os.getenv("BACKEND_PORT"), 8000)
 
@@ -113,6 +124,21 @@ class Settings:
         if self.grok_flavor == "grok":
             return "grok-2-latest"
         return "llama-3.3-70b-versatile"
+
+    @property
+    def email_provider(self) -> str:
+        """Return the configured Email OTP delivery backend ('brevo' | 'resend' | 'smtp' | 'none')."""
+        if self.BREVO_API_KEY:
+            return "brevo"
+        if self.RESEND_API_KEY:
+            return "resend"
+        if self.SMTP_USER and self.SMTP_PASS:
+            return "smtp"
+        return "none"
+
+    @property
+    def email_otp_enabled(self) -> bool:
+        return self.email_provider != "none"
 
 
 settings = Settings()

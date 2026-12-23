@@ -6,6 +6,7 @@ import json
 import re
 import secrets
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import requests
@@ -14,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from config import settings
 from database import execute, fetch_all, fetch_one
+from email_service import EmailDeliveryError, send_otp_email
 from security import (
     create_session_token,
     get_current_user,
@@ -46,13 +48,28 @@ class SignupRequest(BaseModel):
     proof_url: str = ""
     years_exp: str = ""
     verification_note: str = ""
+    otp_token: str = ""
 
 
 class ResetPasswordRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=190)
-    registered_name: str = Field(..., min_length=1, max_length=160)
+    registered_name: str = Field(default="", max_length=160)
     role: str = "student"
     new_password: str = Field(..., min_length=6, max_length=128)
+    otp_token: str = ""
+
+
+class SendOtpRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=190)
+    purpose: str = Field(default="signup")
+    role: str = Field(default="student")
+    name: str = Field(default="", max_length=160)
+
+
+class VerifyOtpRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=190)
+    otp: str = Field(..., min_length=4, max_length=12)
+    purpose: str = Field(default="signup")
 
 
 class ChangePasswordRequest(BaseModel):
@@ -84,6 +101,252 @@ def _email_domain_type(email: str) -> str:
 def _slugify(name: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
     return slug or "student"
+
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_OTP_COOLDOWN_SECONDS = 45
+_OTP_MAX_ATTEMPTS = 5
+_OTP_VERIFIED_TOKEN_TTL_MINUTES = 30
+
+
+def _utcnow_naive() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _normalize_dt(val) -> Optional[datetime]:
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val.replace(tzinfo=None) if val.tzinfo else val
+    try:
+        return datetime.fromisoformat(str(val).replace("Z", "+00:00")).replace(tzinfo=None)
+    except Exception:
+        return None
+
+
+def _validate_email_address(raw_email: str) -> str:
+    clean = (raw_email or "").strip().lower()
+    if not _EMAIL_RE.match(clean):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please enter a valid email address.",
+        )
+    return clean
+
+
+def _consume_verified_otp_token(clean_email: str, purpose: str, otp_token: str) -> None:
+    token = (otp_token or "").strip()
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please verify your email with the 6-digit OTP code before continuing.",
+        )
+    row = fetch_one(
+        """
+        SELECT id, verified_at, used_at
+        FROM email_otps
+        WHERE email = %s AND purpose = %s AND verify_token = %s
+        ORDER BY id DESC
+        LIMIT 1
+        """,
+        (clean_email, purpose, token),
+    )
+    if not row or not row.get("verified_at"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email verification is invalid or missing. Please request and verify a new OTP.",
+        )
+    if row.get("used_at"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This verification code has already been used. Please request a new OTP.",
+        )
+    verified_dt = _normalize_dt(row.get("verified_at"))
+    now = _utcnow_naive()
+    if not verified_dt or (now - verified_dt) > timedelta(minutes=_OTP_VERIFIED_TOKEN_TTL_MINUTES):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Your email verification expired. Please verify a fresh OTP code.",
+        )
+    execute(
+        "UPDATE email_otps SET used_at = %s WHERE id = %s",
+        (now.strftime("%Y-%m-%d %H:%M:%S"), row["id"]),
+    )
+
+
+@router.get("/otp-config")
+def otp_config() -> dict:
+    return {
+        "email_otp_enabled": settings.email_otp_enabled,
+        "provider": settings.email_provider,
+        "ttl_minutes": settings.OTP_TTL_MINUTES,
+    }
+
+
+@router.post("/send-otp")
+def send_email_otp(payload: SendOtpRequest) -> dict:
+    clean_purpose = (payload.purpose or "signup").strip().lower()
+    if clean_purpose not in ("signup", "reset"):
+        raise HTTPException(status_code=400, detail="Invalid OTP purpose.")
+
+    clean_role = (payload.role or "student").strip().lower()
+    if clean_role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin accounts cannot use public OTP flows.",
+        )
+    if clean_role not in ("student", "mentor"):
+        raise HTTPException(status_code=400, detail="Invalid role.")
+
+    clean_email = _validate_email_address(payload.email)
+
+    existing = fetch_one(
+        "SELECT id, name, role, status FROM users WHERE LOWER(email) = %s",
+        (clean_email,),
+    )
+    recipient_name = payload.name.strip()
+    if clean_purpose == "signup":
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists. Try logging in instead.",
+            )
+    elif clean_purpose == "reset":
+        if not existing or existing["role"] != clean_role:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No matching account found for that email and role.",
+            )
+        if existing["role"] == "admin":
+            raise HTTPException(status_code=403, detail="Admin accounts cannot be reset publicly.")
+        if existing["status"] != "active":
+            raise HTTPException(status_code=403, detail="This account is currently suspended.")
+        recipient_name = recipient_name or str(existing.get("name") or "")
+
+    if not settings.email_otp_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email OTP sender is not configured yet. Add BREVO_API_KEY (with EMAIL_FROM) or SMTP_USER + SMTP_PASS in Render Environment.",
+        )
+
+    now = _utcnow_naive()
+    recent = fetch_one(
+        """
+        SELECT id, created_at
+        FROM email_otps
+        WHERE email = %s AND purpose = %s AND used_at IS NULL
+        ORDER BY id DESC
+        LIMIT 1
+        """,
+        (clean_email, clean_purpose),
+    )
+    if recent and recent.get("created_at"):
+        created_dt = _normalize_dt(recent["created_at"])
+        if created_dt:
+            elapsed = (now - created_dt).total_seconds()
+            if 0 <= elapsed < _OTP_COOLDOWN_SECONDS:
+                wait_sec = int(_OTP_COOLDOWN_SECONDS - elapsed) + 1
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Please wait {wait_sec}s before requesting another OTP.",
+                )
+
+    otp_code = f"{secrets.randbelow(1_000_000):06d}"
+    try:
+        send_otp_email(clean_email, otp_code, purpose=clean_purpose, recipient_name=recipient_name)
+    except EmailDeliveryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    now_str = now.strftime("%Y-%m-%d %H:%M:%S")
+    expires_str = (now + timedelta(minutes=settings.OTP_TTL_MINUTES)).strftime("%Y-%m-%d %H:%M:%S")
+    execute(
+        "UPDATE email_otps SET used_at = %s WHERE email = %s AND purpose = %s AND used_at IS NULL",
+        (now_str, clean_email, clean_purpose),
+    )
+    execute(
+        """
+        INSERT INTO email_otps (email, purpose, code_hash, verify_token, attempts, expires_at, created_at)
+        VALUES (%s, %s, %s, '', 0, %s, %s)
+        """,
+        (
+            clean_email,
+            clean_purpose,
+            hash_password(f"{clean_email}:{clean_purpose}:{otp_code}"),
+            expires_str,
+            now_str,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": f"6-digit OTP sent to {clean_email}. Check your inbox (and spam folder).",
+        "expires_in_minutes": settings.OTP_TTL_MINUTES,
+        "cooldown_seconds": _OTP_COOLDOWN_SECONDS,
+    }
+
+
+@router.post("/verify-otp")
+def verify_email_otp(payload: VerifyOtpRequest) -> dict:
+    clean_purpose = (payload.purpose or "signup").strip().lower()
+    if clean_purpose not in ("signup", "reset"):
+        raise HTTPException(status_code=400, detail="Invalid OTP purpose.")
+    clean_email = _validate_email_address(payload.email)
+    clean_otp = re.sub(r"\D+", "", payload.otp or "")
+    if len(clean_otp) != 6:
+        raise HTTPException(status_code=400, detail="Enter the 6-digit OTP code from your email.")
+
+    row = fetch_one(
+        """
+        SELECT id, code_hash, attempts, expires_at, verified_at, verify_token
+        FROM email_otps
+        WHERE email = %s AND purpose = %s AND used_at IS NULL
+        ORDER BY id DESC
+        LIMIT 1
+        """,
+        (clean_email, clean_purpose),
+    )
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active OTP found for this email. Click Send OTP first.",
+        )
+
+    now = _utcnow_naive()
+    expires_dt = _normalize_dt(row.get("expires_at"))
+    if not expires_dt or now > expires_dt:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OTP has expired. Please click Resend OTP to get a new code.",
+        )
+
+    attempts = int(row.get("attempts") or 0)
+    if attempts >= _OTP_MAX_ATTEMPTS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many wrong OTP attempts. Please request a new code.",
+        )
+
+    if not verify_password(f"{clean_email}:{clean_purpose}:{clean_otp}", row["code_hash"]):
+        new_attempts = attempts + 1
+        execute("UPDATE email_otps SET attempts = %s WHERE id = %s", (new_attempts, row["id"]))
+        remaining = max(0, _OTP_MAX_ATTEMPTS - new_attempts)
+        hint = f"{remaining} attempt{'s' if remaining == 1 else ''} left." if remaining else "Request a new OTP."
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Incorrect OTP code. {hint}",
+        )
+
+    verify_token = (row.get("verify_token") or "").strip() or secrets.token_urlsafe(32)
+    execute(
+        "UPDATE email_otps SET verify_token = %s, verified_at = %s WHERE id = %s",
+        (verify_token, now.strftime("%Y-%m-%d %H:%M:%S"), row["id"]),
+    )
+    return {
+        "ok": True,
+        "verified": True,
+        "email": clean_email,
+        "otp_token": verify_token,
+        "message": "Email verified successfully!",
+    }
 
 
 @router.post("/login")
@@ -285,6 +548,7 @@ def google_login(payload: GoogleAuthRequest) -> dict:
             )
         user_id = int(user["id"])
         resolved_name = user["name"]
+        execute("UPDATE users SET email_verified = 1 WHERE id = %s", (user_id,))
         if clean_name and clean_name.strip().lower() != (resolved_name or "").strip().lower():
             execute("UPDATE users SET name = %s WHERE id = %s", (clean_name, user_id))
             execute("UPDATE student_profiles SET handle = %s WHERE user_id = %s", (_slugify(clean_name), user_id))
@@ -293,8 +557,8 @@ def google_login(payload: GoogleAuthRequest) -> dict:
         is_new_user = True
         pw_hash = hash_password(secrets.token_urlsafe(32))
         user_id = execute(
-            "INSERT INTO users (name, email, password_hash, role, status) VALUES (%s, %s, %s, %s, %s)",
-            (clean_name, clean_email, pw_hash, clean_role, "active"),
+            "INSERT INTO users (name, email, password_hash, role, status, email_verified) VALUES (%s, %s, %s, %s, %s, %s)",
+            (clean_name, clean_email, pw_hash, clean_role, "active", 1),
         )
         handle = _slugify(clean_name)
         links_seed: dict = {}
@@ -352,7 +616,7 @@ def signup(payload: SignupRequest) -> dict:
     if clean_role not in ("student", "mentor"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid role.")
 
-    clean_email = payload.email.strip().lower()
+    clean_email = _validate_email_address(payload.email)
     existing = fetch_one("SELECT id FROM users WHERE LOWER(email) = %s", (clean_email,))
     if existing:
         raise HTTPException(
@@ -360,10 +624,15 @@ def signup(payload: SignupRequest) -> dict:
             detail="An account with this email already exists.",
         )
 
+    email_verified_flag = 0
+    if settings.email_otp_enabled:
+        _consume_verified_otp_token(clean_email, "signup", payload.otp_token)
+        email_verified_flag = 1
+
     pw_hash = hash_password(payload.password)
     user_id = execute(
-        "INSERT INTO users (name, email, password_hash, role, status) VALUES (%s, %s, %s, %s, %s)",
-        (payload.name.strip(), clean_email, pw_hash, clean_role, "active"),
+        "INSERT INTO users (name, email, password_hash, role, status, email_verified) VALUES (%s, %s, %s, %s, %s, %s)",
+        (payload.name.strip(), clean_email, pw_hash, clean_role, "active", email_verified_flag),
     )
 
     handle = _slugify(payload.name)
@@ -465,16 +734,25 @@ def reset_password(payload: ResetPasswordRequest) -> dict:
     if user["status"] != "active":
         raise HTTPException(status_code=403, detail="This account is suspended.")
 
-    reg_clean = re.sub(r"\s+", " ", (payload.registered_name or "").strip().lower())
-    db_clean = re.sub(r"\s+", " ", (user.get("name") or "").strip().lower())
-    if not reg_clean or reg_clean != db_clean:
-        raise HTTPException(
-            status_code=401,
-            detail="Registered full name does not match this account.",
-        )
+    if settings.email_otp_enabled:
+        _consume_verified_otp_token(clean_email, "reset", payload.otp_token)
+    else:
+        reg_clean = re.sub(r"\s+", " ", (payload.registered_name or "").strip().lower())
+        db_clean = re.sub(r"\s+", " ", (user.get("name") or "").strip().lower())
+        if not reg_clean or reg_clean != db_clean:
+            raise HTTPException(
+                status_code=401,
+                detail="Registered full name does not match this account.",
+            )
 
     new_hash = hash_password(payload.new_password)
-    execute("UPDATE users SET password_hash = %s WHERE id = %s", (new_hash, user["id"]))
+    if settings.email_otp_enabled:
+        execute(
+            "UPDATE users SET password_hash = %s, email_verified = 1 WHERE id = %s",
+            (new_hash, user["id"]),
+        )
+    else:
+        execute("UPDATE users SET password_hash = %s WHERE id = %s", (new_hash, user["id"]))
     execute("DELETE FROM auth_sessions WHERE user_id = %s", (user["id"],))
     return {"ok": True, "message": "Password reset successfully. You can log in now."}
 
