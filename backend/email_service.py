@@ -70,6 +70,36 @@ def _build_otp_content(otp_code: str, purpose: str, recipient_name: str = "") ->
     return subject, text_body, html_body
 
 
+def _send_via_apps_script(to_email: str, subject: str, text_body: str, html_body: str) -> None:
+    resp = requests.post(
+        settings.APPS_SCRIPT_EMAIL_URL,
+        json={
+            "secret": settings.APPS_SCRIPT_EMAIL_SECRET,
+            "to": to_email,
+            "subject": subject,
+            "text": text_body,
+            "html": html_body,
+            "from_name": settings.EMAIL_FROM_NAME,
+        },
+        timeout=15,
+        allow_redirects=True,
+    )
+    if resp.status_code != 200:
+        raise EmailDeliveryError(
+            f"Google Apps Script email relay failed ({resp.status_code}). Check APPS_SCRIPT_EMAIL_URL."
+        )
+    try:
+        data = resp.json()
+    except Exception as exc:
+        raise EmailDeliveryError(
+            "Google Apps Script returned a non-JSON response. Make sure Web App access is set to 'Anyone' and Execute as 'Me'."
+        ) from exc
+    if not isinstance(data, dict) or not data.get("ok"):
+        raise EmailDeliveryError(
+            f"Google Apps Script relay rejected send: {data.get('error', 'unknown error') if isinstance(data, dict) else 'invalid response'}"
+        )
+
+
 def _send_via_brevo(to_email: str, subject: str, text_body: str, html_body: str) -> None:
     sender_email = settings.EMAIL_FROM or settings.SMTP_USER
     if not sender_email:
@@ -162,7 +192,9 @@ def send_otp_email(to_email: str, otp_code: str, purpose: str = "signup", recipi
         )
 
     subject, text_body, html_body = _build_otp_content(otp_code, purpose, recipient_name)
-    if provider == "brevo":
+    if provider == "apps_script":
+        _send_via_apps_script(to_email, subject, text_body, html_body)
+    elif provider == "brevo":
         _send_via_brevo(to_email, subject, text_body, html_body)
     elif provider == "resend":
         _send_via_resend(to_email, subject, text_body, html_body)

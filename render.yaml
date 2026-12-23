@@ -31,3 +31,7 @@ services:
         sync: false
       - key: EMAIL_FROM
         sync: false
+      - key: APPS_SCRIPT_EMAIL_URL
+        sync: false
+      - key: APPS_SCRIPT_EMAIL_SECRET
+        sync: false

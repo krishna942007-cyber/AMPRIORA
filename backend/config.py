@@ -73,7 +73,9 @@ class Settings:
 
         self.GOOGLE_CLIENT_ID: str = _clean_env("GOOGLE_CLIENT_ID", DEFAULT_GOOGLE_CLIENT_ID) or DEFAULT_GOOGLE_CLIENT_ID
 
-        # Email OTP delivery providers (Brevo API, Resend API, or SMTP e.g. Gmail App Password)
+        # Email OTP delivery providers (Google Apps Script Gmail relay, Brevo API, Resend API, or SMTP)
+        self.APPS_SCRIPT_EMAIL_URL: str = _clean_env("APPS_SCRIPT_EMAIL_URL")
+        self.APPS_SCRIPT_EMAIL_SECRET: str = _clean_env("APPS_SCRIPT_EMAIL_SECRET")
         self.BREVO_API_KEY: str = _clean_env("BREVO_API_KEY")
         self.RESEND_API_KEY: str = _clean_env("RESEND_API_KEY")
         self.SMTP_HOST: str = _clean_env("SMTP_HOST", "smtp.gmail.com") or "smtp.gmail.com"
@@ -127,7 +129,9 @@ class Settings:
 
     @property
     def email_provider(self) -> str:
-        """Return the configured Email OTP delivery backend ('brevo' | 'resend' | 'smtp' | 'none')."""
+        """Return the configured Email OTP delivery backend ('apps_script' | 'brevo' | 'resend' | 'smtp' | 'none')."""
+        if self.APPS_SCRIPT_EMAIL_URL:
+            return "apps_script"
         if self.BREVO_API_KEY:
             return "brevo"
         if self.RESEND_API_KEY:
