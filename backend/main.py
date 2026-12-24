@@ -75,6 +75,13 @@ app.include_router(platform_router)
 app.include_router(ai_router)
 
 if FRONTEND_DIR.exists():
+    @app.get("/u/{slug}", include_in_schema=False)
+    @app.get("/u/{slug}/", include_in_schema=False)
+    def serve_public_portfolio(slug: str):
+        portfolio_page = FRONTEND_DIR / "u.html"
+        target = portfolio_page if portfolio_page.exists() else (FRONTEND_DIR / "index.html")
+        return FileResponse(str(target))
+
     @app.get("/", include_in_schema=False)
     def serve_loading_entry():
         loading_page = FRONTEND_DIR / "loading.html"

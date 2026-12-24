@@ -184,6 +184,7 @@ window.AMPRIORA_STATE = (function () {
       if (!data || !data.user) return false;
       state.authRole = data.user.role || state.authRole;
       if (state.authRole === 'student') {
+        if (data.user.id) state.profile.userId = Number(data.user.id);
         if (data.user.name) state.profile.name = data.user.name;
         if (data.user.email) state.profile.email = data.user.email;
         if (data.profile) {
@@ -658,6 +659,7 @@ window.AMPRIORA_STATE = (function () {
     state.resumeVersions = [];
     state.activityLog = cleanPersonal ? [] : fresh.activityLog;
     if (cleanPersonal) {
+      state.profile.userId = null;
       state.profile.name = '';
       state.profile.handle = 'student';
       state.profile.headline = '';

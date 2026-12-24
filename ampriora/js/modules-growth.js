@@ -640,6 +640,21 @@ window.AMPRIORA_GROWTH = (function () {
   }
 
   /* ---------------- MODULE 8: 30s VOICE + QR PROOF PASSPORT ---------------- */
+  function getPublicPortfolioUrl(profile) {
+    const rawHandle =
+      String(profile?.handle || 'student')
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '')
+        .replace(/^-|-$/g, '') || 'student';
+    const uid = Number(profile?.userId);
+    const slug = uid && !rawHandle.endsWith(`-${uid}`) ? `${rawHandle}-${uid}` : rawHandle;
+    const origin =
+      typeof window !== 'undefined' && window.location && /^https?:/i.test(window.location.protocol)
+        ? window.location.origin
+        : 'https://ampriora.onrender.com';
+    return `${origin}/u/${slug}`;
+  }
+
   function previewRecruiterScan() {
     const st = S.get();
     const p = st.profile;
@@ -694,7 +709,7 @@ window.AMPRIORA_GROWTH = (function () {
     const p = st.profile;
     const company = S.getDreamCompany();
     const readiness = S.computeReadiness(company);
-    const shareUrl = `https://ampriora.io/u/${p.handle}`;
+    const shareUrl = getPublicPortfolioUrl(p);
     const isMidnight = st.portfolioTheme === 'midnight';
     const latestPitch = st.speechScores?.[0];
     const mentorReviewed = (st.mentorData?.reviewQueue || []).filter((r) => r.status === 'Reviewed');
@@ -707,15 +722,16 @@ window.AMPRIORA_GROWTH = (function () {
     return `
       <div class="view-header">
         <div>
-          <span class="pill pill-accent">Shareable Recruiter Profile &amp; QR</span>
+          <span class="pill pill-accent">Live Shareable Recruiter Profile &amp; QR</span>
           <h1 style="margin-top:8px;">Digital Portfolio &amp; QR Code</h1>
-          <p>Recruiters scan your QR code once to verify earned skill badges, hear your 30-second intro pitch, and view mentor-checked projects.</p>
+          <p>Anyone scanning this QR code on a phone or resume opens your live verified AMPRIORA portfolio page.</p>
         </div>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
           <button class="btn btn-lime btn-sm" onclick="AMPRIORA_GROWTH.togglePortfolioFlip()">
             ${portfolioFlipped ? '↻ Flip to Front (QR Pass)' : '↻ Flip 3D Card (Credentials)'}
           </button>
-          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.previewRecruiterScan()">Preview Recruiter Scan ↗</button>
+          <a class="btn btn-outline btn-sm" href="${esc(shareUrl)}" target="_blank" rel="noopener noreferrer">Open Live Page ↗</a>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.previewRecruiterScan()">Preview Scan</button>
           <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.togglePortfolioTheme()">
             ${isMidnight ? 'Midnight Card' : 'Light Studio Card'}
           </button>
@@ -861,7 +877,7 @@ window.AMPRIORA_GROWTH = (function () {
   function hydrateQR() {
     const container = document.getElementById('qr-container');
     if (!container || !window.AmprioraQR) return;
-    const url = `https://ampriora.io/u/${S.get().profile.handle}`;
+    const url = getPublicPortfolioUrl(S.get().profile);
     container.innerHTML = window.AmprioraQR.toSVG(url, { size: 168, fg: '#0f172a', bg: '#ffffff' });
   }
 
@@ -1378,13 +1394,14 @@ window.AMPRIORA_GROWTH = (function () {
       window.AMPRIORA_UI.toast(`Copied: ${url}`);
     },
     downloadQR: (handle) => {
-      const svg = window.AmprioraQR.toSVG(`https://ampriora.io/u/${handle}`, { size: 320 });
+      const shareUrl = getPublicPortfolioUrl(S.get().profile);
+      const svg = window.AmprioraQR.toSVG(shareUrl, { size: 320 });
       const blob = new Blob([svg], { type: 'image/svg+xml' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `${handle}-ampriora-qr.svg`;
+      a.download = `${handle || 'student'}-ampriora-qr.svg`;
       a.click();
-      window.AMPRIORA_UI.toast('Downloaded QR SVG!');
+      window.AMPRIORA_UI.toast('Downloaded scannable QR SVG!');
     },
     selectChat: (id) => {
       S.get().activeChatId = id;

@@ -886,3 +886,180 @@ def bootstrap_state(user: dict = Depends(get_current_user)) -> dict:
         "mentor_assignments": mentor_assignments,
         "registered_students": registered_students,
     }
+
+
+@router.get("/public/portfolio/{slug}")
+def get_public_portfolio(slug: str) -> dict:
+    """Public unauthenticated read-only Digital Portfolio & QR Proof Pass endpoint."""
+    clean_slug = re.sub(r"[^a-z0-9-]+", "", (slug or "").strip().lower()).strip("-")
+    if not clean_slug:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Portfolio not found.")
+
+    base_select = """
+        SELECT u.id, u.name, u.role, u.status,
+               sp.handle, sp.university, sp.headline, sp.bio,
+               sp.target_company_id, sp.xp, sp.streak_days, sp.links_json
+        FROM users u
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
+    """
+
+    row = None
+    if clean_slug.isdigit():
+        row = fetch_one(
+            base_select + " WHERE u.id = %s AND u.role = 'student' AND u.status = 'active'",
+            (int(clean_slug),),
+        )
+    else:
+        id_match = re.search(r"-(\d+)$", clean_slug)
+        if id_match:
+            uid_candidate = int(id_match.group(1))
+            candidate = fetch_one(
+                base_select + " WHERE u.id = %s AND u.role = 'student' AND u.status = 'active'",
+                (uid_candidate,),
+            )
+            if candidate:
+                stored_handle = re.sub(r"[^a-z0-9-]+", "", str(candidate.get("handle") or "").lower())
+                if clean_slug == f"{stored_handle}-{uid_candidate}" or clean_slug.startswith(stored_handle or "u"):
+                    row = candidate
+        if not row:
+            row = fetch_one(
+                base_select
+                + " WHERE LOWER(sp.handle) = %s AND u.role = 'student' AND u.status = 'active' ORDER BY u.id DESC LIMIT 1",
+                (clean_slug,),
+            )
+
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="AMPRIORA Digital Portfolio not found.")
+
+    uid = int(row["id"])
+    raw_links = _parse_json_field(row.get("links_json"), {})
+    if not isinstance(raw_links, dict):
+        raw_links = {}
+
+    safe_links = {
+        k: str(raw_links.get(k) or "").strip()
+        for k in ("github", "linkedin", "portfolio", "availability", "location", "gpa")
+        if str(raw_links.get(k) or "").strip()
+    }
+
+    skills = fetch_all(
+        "SELECT name, level, category, verified FROM user_skills WHERE user_id = %s ORDER BY verified DESC, level DESC",
+        (uid,),
+    )
+    items = fetch_all(
+        "SELECT id, item_type, external_id, title, subtitle, period, description, metadata_json "
+        "FROM profile_items WHERE user_id = %s ORDER BY id ASC",
+        (uid,),
+    )
+    projects, experience, education, certifications, achievements = [], [], [], [], []
+    for it in items:
+        meta = _parse_json_field(it.get("metadata_json"), {})
+        if not isinstance(meta, dict):
+            meta = {}
+        itype = it.get("item_type")
+        if itype == "project":
+            stack = meta.get("stack") if isinstance(meta.get("stack"), list) else [
+                s.strip() for s in str(it.get("subtitle") or "").split(",") if s.strip()
+            ]
+            projects.append(
+                {
+                    "title": it.get("title") or "",
+                    "stack": stack,
+                    "impact": it.get("description") or "",
+                    "link": str(meta.get("link") or it.get("period") or ""),
+                }
+            )
+        elif itype == "experience":
+            bullets = meta.get("bullets") if isinstance(meta.get("bullets"), list) else [
+                b.strip() for b in str(it.get("description") or "").splitlines() if b.strip()
+            ]
+            experience.append(
+                {
+                    "role": it.get("title") or "",
+                    "org": it.get("subtitle") or "",
+                    "period": it.get("period") or "",
+                    "bullets": bullets,
+                }
+            )
+        elif itype == "education":
+            education.append(
+                {
+                    "school": it.get("title") or "",
+                    "degree": it.get("subtitle") or "",
+                    "period": it.get("period") or "",
+                    "detail": it.get("description") or "",
+                }
+            )
+        elif itype == "certification":
+            certifications.append(
+                {
+                    "title": it.get("title") or "",
+                    "issuer": it.get("subtitle") or "",
+                    "year": it.get("period") or "",
+                }
+            )
+        elif itype == "achievement":
+            if it.get("title"):
+                achievements.append(it["title"])
+
+    passed_assessments = fetch_all(
+        "SELECT assessment_id, sector, score_pct, taken_at "
+        "FROM assessment_records WHERE user_id = %s AND passed = 1 ORDER BY taken_at DESC LIMIT 30",
+        (uid,),
+    )
+    verified_sprints = fetch_all(
+        "SELECT sprint_id, sector, title, summary, proof_link, score, feedback, submitted_at, reviewed_at "
+        "FROM sprint_submissions WHERE user_id = %s AND status = 'Verified' ORDER BY submitted_at DESC LIMIT 20",
+        (uid,),
+    )
+    latest_speech = fetch_one(
+        "SELECT score, wpm, fillers, transcript, recorded_at "
+        "FROM speech_sessions WHERE user_id = %s ORDER BY recorded_at DESC LIMIT 1",
+        (uid,),
+    )
+
+    target_track = None
+    target_id = str(row.get("target_company_id") or "").strip()
+    if target_id:
+        custom_tr = fetch_one(
+            "SELECT id, company, role_title, sector FROM dream_tracks WHERE id = %s AND user_id = %s",
+            (target_id, uid),
+        )
+        if custom_tr:
+            target_track = custom_tr
+
+    raw_handle = re.sub(r"[^a-z0-9-]+", "", str(row.get("handle") or "").lower()).strip("-") or "student"
+    canonical_slug = raw_handle if raw_handle.endswith(f"-{uid}") else f"{raw_handle}-{uid}"
+
+    return {
+        "slug": canonical_slug,
+        "user_id": uid,
+        "handle": raw_handle,
+        "name": row.get("name") or "AMPRIORA Student",
+        "university": row.get("university") or "",
+        "headline": row.get("headline") or "",
+        "bio": row.get("bio") or "",
+        "avatar_url": str(raw_links.get("avatar") or "").strip(),
+        "target_company_id": target_id,
+        "target_track": target_track,
+        "xp": int(row.get("xp") or 0),
+        "streak_days": int(row.get("streak_days") or 1),
+        "links": safe_links,
+        "skills": [
+            {
+                "name": s["name"],
+                "level": int(s.get("level") or 60),
+                "category": s.get("category") or "Technical",
+                "verified": bool(s.get("verified")),
+            }
+            for s in skills
+        ],
+        "projects": projects,
+        "experience": experience,
+        "education": education,
+        "certifications": certifications,
+        "achievements": achievements,
+        "passed_assessments": passed_assessments,
+        "verified_sprints": verified_sprints,
+        "latest_speech": latest_speech,
+    }

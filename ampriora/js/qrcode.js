@@ -1,6 +1,6 @@
 /**
- * Pure JavaScript QR Code Generator (Version 3 - 29x29, Error Correction L)
- * Generates valid, scannable QR codes for URLs up to 53 bytes with zero dependencies.
+ * Pure JavaScript QR Code Generator (Version 3 [29x29, <=53B] & Version 5 [37x37, <=106B], EC-L)
+ * Generates valid, scannable QR codes for URLs up to 106 bytes with zero dependencies.
  */
 window.AmprioraQR = (function () {
   const GF_EXP = new Uint8Array(512);
@@ -51,10 +51,12 @@ window.AmprioraQR = (function () {
   }
 
   function encodeData(text) {
-    const bytes = new TextEncoder().encode(text.slice(0, 53));
-    // Version 3-L: 55 data codewords, 15 EC codewords = 70 total
-    const DATA_CW = 55;
-    const EC_CW = 15;
+    const rawBytes = new TextEncoder().encode(String(text || ''));
+    const useV5 = rawBytes.length > 53;
+    const DATA_CW = useV5 ? 108 : 55;
+    const EC_CW = useV5 ? 26 : 15;
+    const maxBytes = DATA_CW - 2; // 4-bit mode + 8-bit length (+ 4-bit terminator)
+    const bytes = rawBytes.slice(0, maxBytes);
     const bits = [];
     const pushBits = (val, len) => {
       for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
@@ -81,11 +83,12 @@ window.AmprioraQR = (function () {
     const all = new Uint8Array(DATA_CW + EC_CW);
     all.set(data);
     all.set(ec, DATA_CW);
-    return all;
+    return { codewords: all, size: useV5 ? 37 : 29, alignCoord: useV5 ? 30 : 22 };
   }
 
   function buildMatrix(text) {
-    const size = 29; // Version 3
+    const encoded = encodeData(text);
+    const size = encoded.size;
     const grid = Array.from({ length: size }, () => new Int8Array(size).fill(-1));
     const fixed = Array.from({ length: size }, () => new Uint8Array(size));
 
@@ -123,7 +126,7 @@ window.AmprioraQR = (function () {
     placeFinder(0, 0);
     placeFinder(0, size - 7);
     placeFinder(size - 7, 0);
-    placeAlignment(22, 22);
+    placeAlignment(encoded.alignCoord, encoded.alignCoord);
 
     for (let i = 8; i < size - 8; i++) {
       setModule(6, i, i % 2 === 0, true);
@@ -144,7 +147,7 @@ window.AmprioraQR = (function () {
     }
 
     // Place data bits (mask 0: (r + c) % 2 === 0)
-    const codewords = encodeData(text);
+    const codewords = encoded.codewords;
     const bitStream = [];
     for (const cw of codewords) {
       for (let b = 7; b >= 0; b--) bitStream.push((cw >> b) & 1);
