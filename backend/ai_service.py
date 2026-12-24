@@ -9,6 +9,9 @@ import requests
 from coach_knowledge import build_coach_system_prompt
 from config import settings
 
+_AI_HTTP = requests.Session()
+_CACHED_GROQ_MODEL: str = ""
+
 SYSTEM_PROMPTS = {
     "career_coach": (
         "You are AMPRIORA Career Coach, an actionable multi-domain mentor across Tech, "
@@ -105,7 +108,7 @@ def call_gemini(
             "Content-Type": "application/json",
             "x-goog-api-key": api_key,
         }
-        resp = requests.post(url, json=payload, headers=headers, timeout=25)
+        resp = _AI_HTTP.post(url, json=payload, headers=headers, timeout=25)
         if resp.status_code == 404 and model_name != candidate_models[-1]:
             last_error = f"Gemini model {model_name} returned 404"
             continue
@@ -123,13 +126,43 @@ def call_gemini(
     raise RuntimeError(last_error or "Gemini request failed")
 
 
+def _discover_live_groq_model(api_key: str) -> str:
+    """Query Groq's /models endpoint to pick an active chat model if defaults change."""
+    try:
+        r = _AI_HTTP.get(
+            "https://api.groq.com/openai/v1/models",
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=10,
+        )
+        if not r.ok:
+            return ""
+        rows = (r.json() or {}).get("data") or []
+        skip_terms = ("whisper", "tts", "guard", "safeguard", "embed", "rerank", "moderation")
+        chat_ids = [
+            str(m.get("id") or "").strip()
+            for m in rows
+            if m.get("id") and not any(t in str(m.get("id")).lower() for t in skip_terms)
+        ]
+        if not chat_ids:
+            return ""
+        preferred = ("openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama", "qwen", "gpt-oss", "gemma")
+        for pref in preferred:
+            for cid in chat_ids:
+                if pref in cid.lower():
+                    return cid
+        return chat_ids[0]
+    except Exception:
+        return ""
+
+
 def call_grok(
     prompt: str,
     mode: str = "career_coach",
     context: str = "",
     history: Optional[list[dict]] = None,
 ) -> tuple[str, str, str]:
-    """Call Groq Cloud or xAI Grok Chat Completions API with grounded prompt & history."""
+    """Call Groq Cloud or xAI Grok Chat Completions API with grounded prompt, history & live model fallback."""
+    global _CACHED_GROQ_MODEL
     api_key = settings.GROK_API_KEY
     if not api_key:
         raise RuntimeError("GROK_API_KEY / GROQ_API_KEY is not configured in backend/.env")
@@ -138,7 +171,6 @@ def call_grok(
     system_text = build_coach_system_prompt(base_system, prompt, context)
     user_text = _build_user_message(prompt, context)
     endpoint = settings.resolved_grok_endpoint
-    model_name = settings.resolved_grok_model
     flavor = settings.grok_flavor
 
     messages = [{"role": "system", "content": system_text}]
@@ -146,26 +178,64 @@ def call_grok(
         messages.append({"role": turn["role"], "content": turn["content"]})
     messages.append({"role": "user", "content": user_text})
 
-    payload = {
-        "model": model_name,
-        "messages": messages,
-        "temperature": 0.6,
-        "max_tokens": 900,
-    }
     headers = {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {api_key}",
     }
-    resp = requests.post(endpoint, json=payload, headers=headers, timeout=25)
-    if not resp.ok:
-        raise RuntimeError(f"{flavor.upper()} API error ({resp.status_code}): {resp.text[:260]}")
 
-    data = resp.json()
-    choices = data.get("choices") or []
-    text = ((choices[0] if choices else {}).get("message") or {}).get("content", "").strip()
-    if not text:
-        raise RuntimeError(f"{flavor.upper()} returned an empty response")
-    return text, flavor, model_name
+    candidates: list[str] = []
+    if settings.GROK_MODEL:
+        candidates.append(settings.GROK_MODEL)
+    elif flavor == "groq":
+        for m in (_CACHED_GROQ_MODEL, settings.resolved_grok_model, "openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"):
+            if m and m not in candidates:
+                candidates.append(m)
+    else:
+        candidates.append(settings.resolved_grok_model)
+
+    tried: set[str] = set()
+    last_err = ""
+    idx = 0
+    discovered_once = False
+    while idx < len(candidates):
+        model_name = candidates[idx]
+        idx += 1
+        if not model_name or model_name in tried:
+            continue
+        tried.add(model_name)
+
+        payload = {
+            "model": model_name,
+            "messages": messages,
+            "temperature": 0.6,
+            "max_tokens": 900,
+        }
+        resp = _AI_HTTP.post(endpoint, json=payload, headers=headers, timeout=25)
+        if not resp.ok:
+            err_body = resp.text[:300]
+            last_err = f"{flavor.upper()} API error ({resp.status_code}): {err_body}"
+            is_model_err = resp.status_code in (400, 404) and any(
+                k in err_body.lower() for k in ("model", "not_found", "decommissioned", "does not exist")
+            )
+            if is_model_err:
+                if flavor == "groq" and not discovered_once:
+                    discovered_once = True
+                    live_m = _discover_live_groq_model(api_key)
+                    if live_m and live_m not in tried:
+                        candidates.insert(idx, live_m)
+                continue
+            raise RuntimeError(last_err)
+
+        data = resp.json()
+        choices = data.get("choices") or []
+        text = ((choices[0] if choices else {}).get("message") or {}).get("content", "").strip()
+        if not text:
+            raise RuntimeError(f"{flavor.upper()} returned an empty response")
+        if flavor == "groq":
+            _CACHED_GROQ_MODEL = model_name
+        return text, flavor, model_name
+
+    raise RuntimeError(last_err or f"{flavor.upper()} request failed")
 
 
 def _parse_coach_context(context: str) -> dict:

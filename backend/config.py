@@ -125,7 +125,7 @@ class Settings:
             return self.GROK_MODEL
         if self.grok_flavor == "grok":
             return "grok-2-latest"
-        return "llama-3.3-70b-versatile"
+        return "openai/gpt-oss-20b"
 
     @property
     def email_provider(self) -> str:
