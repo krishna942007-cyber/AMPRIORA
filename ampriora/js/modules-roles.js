@@ -408,7 +408,7 @@ window.AMPRIORA_ROLES = (function () {
         <div>
           <span class="pill pill-lime">Rubric &amp; AI-Assisted Feedback</span>
           <h1 style="margin-top:8px;">Submissions to Review</h1>
-          <p>Review 48-Hour Mini Projects, resumes, and interview drafts with Gemini / Groq AI assistance.</p>
+          <p>Review 48-Hour Mini Projects, resumes, and interview drafts with AMPRIORA AI assistance.</p>
         </div>
       </div>
 
@@ -1294,7 +1294,7 @@ window.AMPRIORA_ROLES = (function () {
       }
       if (noteEl && res && res.reply) {
         noteEl.value = res.reply.replace(/\s+/g, ' ').trim();
-        window.AMPRIORA_UI.toast(`Drafted via ${res.provider_used || 'AI'}!`);
+        window.AMPRIORA_UI.toast('AI feedback drafted!');
       } else if (noteEl) {
         noteEl.value = `Strong foundational effort on ${item.title}. Quantify your key metrics and verify edge cases before finalizing.`;
         window.AMPRIORA_UI.toast('Inserted rubric template draft.');

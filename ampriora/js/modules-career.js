@@ -2357,27 +2357,13 @@ window.AMPRIORA_CAREER = (function () {
               <strong style="font-size:0.88rem;">AI Resume Assistant</strong>
               <span class="mono pill pill-accent" style="font-size:0.7rem;">${esc(sem.sector_detected || 'Tech')}</span>
             </div>
-            <div class="grid-2" style="gap:8px;">
-              <div>
-                <label class="field-label" style="font-size:0.72rem;">Domain Focus</label>
-                <select class="select" style="font-size:0.8rem;" onchange="AMPRIORA_CAREER.setResumeAISector(this.value)">
-                  ${['Auto', 'Tech', 'Banking', 'Sports', 'Dance & Arts']
-                    .map((s) => `<option value="${s}" ${resumeAISector === s ? 'selected' : ''}>${s}</option>`)
-                    .join('')}
-                </select>
-              </div>
-              <div>
-                <label class="field-label" style="font-size:0.72rem;">AI Provider</label>
-                <select class="select" style="font-size:0.8rem;" onchange="AMPRIORA_CAREER.setResumeAIProvider(this.value)">
-                  ${[
-                    ['auto', 'Auto (Gemini/Groq)'],
-                    ['gemini', 'Google Gemini'],
-                    ['groq', 'Groq / Grok']
-                  ]
-                    .map(([v, lbl]) => `<option value="${v}" ${resumeAIProvider === v ? 'selected' : ''}>${lbl}</option>`)
-                    .join('')}
-                </select>
-              </div>
+            <div>
+              <label class="field-label" style="font-size:0.72rem;">Domain Focus</label>
+              <select class="select" style="font-size:0.8rem;" onchange="AMPRIORA_CAREER.setResumeAISector(this.value)">
+                ${['Auto', 'Tech', 'Banking', 'Sports', 'Dance & Arts']
+                  .map((s) => `<option value="${s}" ${resumeAISector === s ? 'selected' : ''}>${s}</option>`)
+                  .join('')}
+              </select>
             </div>
             <button type="button" class="btn btn-primary btn-sm" style="width:100%;" ${resumeAILoading ? 'disabled' : ''} onclick="AMPRIORA_CAREER.generateResumeAI()">
               ${resumeAILoading ? 'Creating AI Suggestions…' : '✨ Write Summary &amp; Key Points'}

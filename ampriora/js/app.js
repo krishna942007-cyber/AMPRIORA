@@ -2765,30 +2765,6 @@ ${gapLines}
         </div>
 
         <form id="ai-coach-form" style="display:flex; flex-direction:column; gap:10px;">
-          <div class="grid-2" style="gap:10px;">
-            <div>
-              <label class="field-label">Coaching Mode</label>
-              <select class="select" id="ai-coach-mode">
-                <option value="career_coach" ${defaultMode === 'career_coach' ? 'selected' : ''}>Career Coach</option>
-                <option value="dream_track" ${defaultMode === 'dream_track' ? 'selected' : ''}>Career Goal Strategist</option>
-                <option value="interview_hr" ${defaultMode === 'interview_hr' ? 'selected' : ''}>HR Interview Practice</option>
-                <option value="interview_gd" ${defaultMode === 'interview_gd' ? 'selected' : ''}>Group Discussion</option>
-                <option value="interview_viva" ${defaultMode === 'interview_viva' ? 'selected' : ''}>Technical &amp; Role Q&amp;A Examiner</option>
-                <option value="speech_coach" ${defaultMode === 'speech_coach' ? 'selected' : ''}>Speaking Practice &amp; Confidence</option>
-                <option value="resume_jd" ${defaultMode === 'resume_jd' ? 'selected' : ''}>Resume Optimization Helper</option>
-                <option value="sprint_review" ${defaultMode === 'sprint_review' ? 'selected' : ''}>48h Mini Project Check</option>
-              </select>
-            </div>
-            <div>
-              <label class="field-label">AI Provider</label>
-              <select class="select" id="ai-coach-provider">
-                <option value="auto">Auto (Gemini → Groq/Grok Failover)</option>
-                <option value="gemini">Google Gemini</option>
-                <option value="grok">Groq / xAI Grok</option>
-              </select>
-            </div>
-          </div>
-
           <div>
             <label class="field-label">Ask Anything or Paste a Draft Answer / Follow-Up</label>
             <textarea class="textarea" id="ai-coach-prompt" rows="3" required>${esc(defaultPrompt)}</textarea>
@@ -2800,8 +2776,8 @@ ${gapLines}
             <span id="ai-coach-provider-badge" style="font-size:0.78rem; color:${isFileProto ? 'var(--amber)' : 'var(--ink-muted)'};">
               ${
                 isFileProto
-                  ? 'Opened via file:// — run python run_server.py & open http://127.0.0.1:8000/ for Live AI (Offline Coach ready)'
-                  : 'Checking Live AI status…'
+                  ? 'Local preview mode — Personalized Career Coach ready'
+                  : 'Connecting to AMPRIORA AI…'
               }
             </span>
             <button type="submit" id="ai-coach-submit" class="btn btn-primary btn-sm">Ask AI Coach →</button>
@@ -2826,12 +2802,11 @@ ${gapLines}
         const gemOn = Boolean(stInfo.gemini?.configured);
         const grokOn = Boolean(stInfo.grok_or_groq?.configured);
         if (gemOn || grokOn) {
-          const activeNames = [gemOn ? 'Gemini' : '', grokOn ? (stInfo.grok_or_groq.flavor || 'Groq/Grok').toUpperCase() : ''].filter(Boolean).join(' + ');
           badge.style.color = 'var(--emerald)';
-          badge.textContent = `● Live AI Ready (${activeNames}) · Context Grounded`;
+          badge.textContent = '● AMPRIORA AI Online · Personalized to your profile';
         } else {
           badge.style.color = 'var(--amber)';
-          badge.textContent = '● Smart Local Coach active (Add GEMINI_API_KEY or GROK_API_KEY in Render for Live LLM)';
+          badge.textContent = '● Smart Local Coach active · Personalized to your profile';
         }
       });
     }
@@ -2954,8 +2929,8 @@ ${gapLines}
       }
       form.onsubmit = async (e) => {
         e.preventDefault();
-        const mode = document.getElementById('ai-coach-mode')?.value || 'career_coach';
-        const provider = document.getElementById('ai-coach-provider')?.value || 'auto';
+        const mode = defaultMode || 'career_coach';
+        const provider = 'auto';
         const prompt = (promptEl?.value || '').trim();
         const context = document.getElementById('ai-coach-context')?.value || '';
         const btn = document.getElementById('ai-coach-submit');
@@ -2992,7 +2967,7 @@ ${gapLines}
           pillEl.textContent =
             usedProvider === 'offline-fallback' || usedProvider === 'offline-file'
               ? 'Smart Local Coach · Personalized'
-              : `${usedProvider} · ${usedModel}`;
+              : 'AMPRIORA AI · Context Grounded';
         }
         if (promptEl) promptEl.placeholder = 'Ask a follow-up question…';
       };
@@ -3466,7 +3441,7 @@ ${gapLines}
             <div class="topbar-right">
               ${topbarChips}
               ${renderAudioControl('topbar')}
-              <button class="btn btn-outline btn-sm" onclick="AMPRIORA_UI.openAICoachModal()" title="Ask Gemini / Groq AI Coach">
+              <button class="btn btn-outline btn-sm" onclick="AMPRIORA_UI.openAICoachModal()" title="Ask AMPRIORA AI Coach">
                 ✨ AI Coach
               </button>
               <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.toggleTheme()" title="Switch between Light and Dark mode" aria-label="Toggle Light or Dark mode">
