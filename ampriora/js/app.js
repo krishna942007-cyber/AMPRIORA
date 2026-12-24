@@ -2463,6 +2463,162 @@ window.AMPRIORA_UI = (function () {
     toast(`+6% boost applied to ${skillName}!`);
   }
 
+  /* ---------------- AI COACH MARKDOWN FORMATTER ---------------- */
+  function _formatInlineMarkdown(escapedText) {
+    const codeTokens = [];
+    let out = String(escapedText || '').replace(/`([^`\n]+)`/g, (_, code) => {
+      const idx = codeTokens.length;
+      codeTokens.push(`<code class="ai-md-code">${code}</code>`);
+      return `\u0000CODE${idx}\u0000`;
+    });
+    out = out
+      .replace(/&lt;br\s*\/?&gt;/gi, '<br>')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
+      .replace(/(^|[^\w*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+    return out.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeTokens[Number(idx)] || '');
+  }
+
+  function formatAICoachMarkdown(rawText) {
+    const normalized = String(rawText ?? '').replace(/\r\n?/g, '\n').trim();
+    if (!normalized) return '';
+
+    const codeBlocks = [];
+    const withPlaceholders = normalized.replace(/```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+      const idx = codeBlocks.length;
+      const cleanLang = esc((lang || 'code').trim());
+      const cleanCode = esc(code.replace(/\n$/, ''));
+      codeBlocks.push(
+        `<div class="ai-md-pre-wrap"><div class="ai-md-pre-bar"><span>${cleanLang}</span><button type="button" class="ai-coach-copy-btn" data-copy-code="1">Copy code</button></div><pre class="ai-md-pre"><code>${cleanCode}</code></pre></div>`
+      );
+      return `\n\u0000BLOCK${idx}\u0000\n`;
+    });
+
+    const lines = withPlaceholders.split('\n');
+    const html = [];
+    let i = 0;
+
+    const isTableSep = (line) => /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/.test(line);
+    const parseCells = (line) => {
+      let s = line.trim();
+      if (s.startsWith('|')) s = s.slice(1);
+      if (s.endsWith('|')) s = s.slice(0, -1);
+      return s.split('|').map((c) => c.trim());
+    };
+    const isUlLine = (line) => /^\s*[-*•]\s+/.test(line);
+    const isOlLine = (line) => /^\s*\d+[.)]\s+/.test(line);
+    const isHeadingLine = (line) => /^\s*#{1,4}\s+/.test(line);
+    const isHrLine = (line) => /^\s*([-*_])\1{2,}\s*$/.test(line);
+    const isQuoteLine = (line) => /^\s*>\s?/.test(line);
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (!trimmed) {
+        i += 1;
+        continue;
+      }
+
+      const blockMatch = trimmed.match(/^\u0000BLOCK(\d+)\u0000$/);
+      if (blockMatch) {
+        html.push(codeBlocks[Number(blockMatch[1])] || '');
+        i += 1;
+        continue;
+      }
+
+      if (isHrLine(trimmed)) {
+        html.push('<hr class="ai-md-hr" />');
+        i += 1;
+        continue;
+      }
+
+      if (isHeadingLine(line)) {
+        const m = line.match(/^\s*(#{1,4})\s+(.*)$/);
+        const level = m ? m[1].length : 3;
+        const content = _formatInlineMarkdown(esc(m ? m[2] : trimmed));
+        html.push(level <= 3 ? `<h4 class="ai-md-h">${content}</h4>` : `<h5 class="ai-md-h5">${content}</h5>`);
+        i += 1;
+        continue;
+      }
+
+      // Markdown table: header row + separator row + 1+ body rows
+      if (line.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+        const headers = parseCells(line);
+        i += 2;
+        const bodyRows = [];
+        while (i < lines.length && lines[i].trim() && lines[i].includes('|') && !isTableSep(lines[i])) {
+          bodyRows.push(parseCells(lines[i]));
+          i += 1;
+        }
+        const thead = `<thead><tr>${headers.map((h) => `<th>${_formatInlineMarkdown(esc(h))}</th>`).join('')}</tr></thead>`;
+        const tbody = bodyRows.length
+          ? `<tbody>${bodyRows
+              .map(
+                (row) =>
+                  `<tr>${headers
+                    .map((_, colIdx) => `<td>${_formatInlineMarkdown(esc(row[colIdx] || ''))}</td>`)
+                    .join('')}</tr>`
+              )
+              .join('')}</tbody>`
+          : '';
+        html.push(`<div class="ai-md-table-wrap"><table class="ai-md-table">${thead}${tbody}</table></div>`);
+        continue;
+      }
+
+      if (isQuoteLine(line)) {
+        const qLines = [];
+        while (i < lines.length && isQuoteLine(lines[i])) {
+          qLines.push(_formatInlineMarkdown(esc(lines[i].replace(/^\s*>\s?/, ''))));
+          i += 1;
+        }
+        html.push(`<blockquote class="ai-md-quote">${qLines.join('<br>')}</blockquote>`);
+        continue;
+      }
+
+      if (isUlLine(line)) {
+        const items = [];
+        while (i < lines.length && isUlLine(lines[i])) {
+          items.push(`<li>${_formatInlineMarkdown(esc(lines[i].replace(/^\s*[-*•]\s+/, '')))}</li>`);
+          i += 1;
+        }
+        html.push(`<ul class="ai-md-list">${items.join('')}</ul>`);
+        continue;
+      }
+
+      if (isOlLine(line)) {
+        const items = [];
+        while (i < lines.length && isOlLine(lines[i])) {
+          items.push(`<li>${_formatInlineMarkdown(esc(lines[i].replace(/^\s*\d+[.)]\s+/, '')))}</li>`);
+          i += 1;
+        }
+        html.push(`<ol class="ai-md-list">${items.join('')}</ol>`);
+        continue;
+      }
+
+      const pLines = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !/^\u0000BLOCK\d+\u0000$/.test(lines[i].trim()) &&
+        !isHeadingLine(lines[i]) &&
+        !isHrLine(lines[i]) &&
+        !isQuoteLine(lines[i]) &&
+        !isUlLine(lines[i]) &&
+        !isOlLine(lines[i]) &&
+        !(lines[i].includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1]))
+      ) {
+        pLines.push(_formatInlineMarkdown(esc(lines[i].trim())));
+        i += 1;
+      }
+      if (pLines.length) {
+        html.push(`<p class="ai-md-p">${pLines.join('<br>')}</p>`);
+      }
+    }
+
+    return `<div class="ai-md-body">${html.join('')}</div>`;
+  }
+
   /* ---------------- COMMAND PALETTE (Ctrl+K) ---------------- */
   function _buildOfflineAICoachReply(mode, prompt, st, company, readiness) {
     const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
@@ -2585,11 +2741,11 @@ ${gapLines}
           ];
 
     openModal(`
-      <div class="modal-card" style="max-width:720px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:10px;">
+      <div class="modal-card ai-coach-modal">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
           <div>
             <span class="pill pill-lime">Grounded AI Career Coach · Context-Aware</span>
-            <h2 style="font-size:1.32rem; margin-top:6px;">AMPRIORA AI Career &amp; Interview Coach</h2>
+            <h2 style="font-size:1.3rem; margin-top:6px;">AMPRIORA AI Career &amp; Interview Coach</h2>
           </div>
           <div style="display:flex; gap:8px; align-items:center;">
             <button type="button" id="ai-coach-clear-btn" class="btn btn-outline btn-sm" style="display:none;">New Chat</button>
@@ -2597,9 +2753,9 @@ ${gapLines}
           </div>
         </div>
 
-        <div id="ai-coach-thread" class="hidden" style="max-height:280px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding:12px; margin-bottom:12px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);"></div>
+        <div id="ai-coach-thread" class="ai-coach-thread hidden"></div>
 
-        <div id="ai-coach-starters" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+        <div id="ai-coach-starters" style="display:flex; gap:6px; flex-wrap:wrap;">
           ${quickChips
             .map(
               (q) =>
@@ -2652,7 +2808,7 @@ ${gapLines}
           </div>
         </form>
 
-        <div id="ai-coach-feedback-bar" class="hidden" style="margin-top:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.76rem; color:var(--ink-muted);">
+        <div id="ai-coach-feedback-bar" class="hidden" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.76rem; color:var(--ink-muted); padding-top:4px; border-top:1px solid var(--border);">
           <span id="ai-coach-model-pill" class="mono pill pill-emerald" style="font-size:0.72rem;"></span>
           <div style="display:flex; gap:6px; align-items:center;">
             <span>Was this helpful?</span>
@@ -2681,6 +2837,7 @@ ${gapLines}
     }
 
     const threadEl = document.getElementById('ai-coach-thread');
+    const startersEl = document.getElementById('ai-coach-starters');
     const clearBtn = document.getElementById('ai-coach-clear-btn');
     const fbBar = document.getElementById('ai-coach-feedback-bar');
     const pillEl = document.getElementById('ai-coach-model-pill');
@@ -2694,23 +2851,53 @@ ${gapLines}
       if (!coachTurns.length) {
         threadEl.classList.add('hidden');
         threadEl.innerHTML = '';
+        if (startersEl) startersEl.style.display = 'flex';
         if (clearBtn) clearBtn.style.display = 'none';
         if (fbBar) fbBar.classList.add('hidden');
+        if (promptEl) promptEl.rows = 3;
         return;
       }
       threadEl.classList.remove('hidden');
+      if (startersEl) startersEl.style.display = 'none';
       if (clearBtn) clearBtn.style.display = 'inline-flex';
+      if (promptEl) promptEl.rows = 2;
       threadEl.innerHTML = coachTurns
-        .map((t) => {
+        .map((t, idx) => {
           const isUser = t.role === 'user';
-          return `
-            <div style="align-self:${isUser ? 'flex-end' : 'flex-start'}; max-width:92%; padding:10px 12px; border-radius:12px; background:${isUser ? 'rgba(99,102,241,0.16)' : 'var(--bg-card)'}; border:1px solid var(--border); font-size:0.84rem; line-height:1.52; white-space:pre-wrap;">
-              <div style="font-size:0.7rem; font-weight:700; color:${isUser ? 'var(--accent)' : 'var(--emerald)'}; margin-bottom:4px;">${isUser ? 'YOU' : 'AMPRIORA AI COACH'}</div>
-              <div>${esc(t.content)}</div>
-            </div>
-          `;
+          const bodyHtml = isUser
+            ? `<div class="ai-coach-user-text">${esc(t.content)}</div>`
+            : formatAICoachMarkdown(t.content);
+          const copyBtn = isUser
+            ? ''
+            : `<button type="button" class="ai-coach-copy-btn" data-copy-turn="${idx}">Copy</button>`;
+          return `<div class="ai-coach-bubble ${isUser ? 'user' : 'assistant'}"><div class="ai-coach-bubble-head"><span class="ai-coach-bubble-role">${isUser ? 'You' : 'AMPRIORA AI Coach'}</span>${copyBtn}</div>${bodyHtml}</div>`;
         })
         .join('');
+      threadEl.querySelectorAll('[data-copy-turn]').forEach((btn) => {
+        btn.onclick = async () => {
+          const turn = coachTurns[Number(btn.getAttribute('data-copy-turn'))];
+          if (!turn) return;
+          try {
+            await navigator.clipboard.writeText(turn.content || '');
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+          } catch (_) {
+            toast('Copy failed — select text manually.');
+          }
+        };
+      });
+      threadEl.querySelectorAll('[data-copy-code]').forEach((btn) => {
+        btn.onclick = async () => {
+          const codeText = btn.closest('.ai-md-pre-wrap')?.querySelector('code')?.textContent || '';
+          try {
+            await navigator.clipboard.writeText(codeText);
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = 'Copy code'; }, 1500);
+          } catch (_) {
+            toast('Copy failed — select text manually.');
+          }
+        };
+      });
       threadEl.scrollTop = threadEl.scrollHeight;
     };
 

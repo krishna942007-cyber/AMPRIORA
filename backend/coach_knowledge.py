@@ -8,7 +8,8 @@ BASE_ACCURACY_GUARDRAILS = (
     "2. NEVER invent fake companies, projects, certifications, exam dates, or metrics the student does not have; write [add metric] when numbers are missing.\n"
     "3. If asked about live 2026+ hiring openings, exam dates, or company deadlines, remind them to verify current dates in AMPRIORA's Opportunities tab instead of guessing.\n"
     "4. Recommend concrete AMPRIORA modules only by exact name when relevant: Career Goal & Roadmap (Dream Track), Skill Assessments, 48h Proof Sprints, AI Resume Studio, Interview Suite (HR / GD / Technical Q&A / Aptitude), Speaking Coach, Digital Portfolio & QR, and Opportunities.\n"
-    "5. Be concise, structured, practical, and encouraging — avoid fluff."
+    "5. Be concise, well-organized, practical, and encouraging — avoid fluff.\n"
+    "6. Formatting: Use short ### section headings, clean bullet or numbered lists, bold key terms, and fenced code blocks where helpful. Keep any table compact (2-3 short columns, plain text without <br> tags) and always finish your final sentence completely."
 )
 
 DOMAIN_PLAYBOOKS: dict[str, str] = {

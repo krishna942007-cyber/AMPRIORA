@@ -102,7 +102,7 @@ def call_gemini(
         payload = {
             "system_instruction": {"parts": [{"text": system_text}]},
             "contents": contents,
-            "generationConfig": {"temperature": 0.6, "maxOutputTokens": 900},
+            "generationConfig": {"temperature": 0.6, "maxOutputTokens": 1500},
         }
         headers = {
             "Content-Type": "application/json",
@@ -208,7 +208,7 @@ def call_grok(
             "model": model_name,
             "messages": messages,
             "temperature": 0.6,
-            "max_tokens": 900,
+            "max_tokens": 1500,
         }
         resp = _AI_HTTP.post(endpoint, json=payload, headers=headers, timeout=25)
         if not resp.ok:
