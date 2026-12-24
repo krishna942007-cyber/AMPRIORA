@@ -15,7 +15,6 @@ window.AMPRIORA_UI = (function () {
   let dashTab = 'gaps'; // 'gaps' | 'courses' | 'streak'
   let mobileNavOpen = false;
   let showLoginPassword = false;
-  let loginMode = 'password'; // 'password' | 'otp'
   let loginEmailDraft = '';
   let animateAuthRise = true;
   let lastPublicRendered = '';
@@ -820,48 +819,24 @@ window.AMPRIORA_UI = (function () {
                   <label class="field-label">${roleMeta.emailLabel}</label>
                   <input class="input" id="login-email" name="ampriora_login_email" type="email" value="${esc(loginEmailDraft)}" placeholder="${roleMeta.emailPlaceholder}" autocomplete="off" required />
                 </div>
-                ${
-                  loginMode === 'otp'
-                    ? `
-                  <div style="padding:11px 12px; border-radius:12px; border:1px solid rgba(94,234,212,0.24); background:rgba(15,23,42,0.45); display:flex; flex-direction:column; gap:10px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                      <span style="font-size:0.78rem; color:rgba(226,232,240,0.82);">Get a 6-digit login code in your inbox</span>
-                      <button type="button" id="login-send-otp-btn" class="btn btn-outline btn-sm" style="padding:5px 11px; font-size:0.76rem; border-color:rgba(94,234,212,0.4); color:#5eead4;">Send OTP</button>
+                <div>
+                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                    <label class="field-label" style="margin-bottom:0;">Password</label>
+                    <div style="display:flex; gap:6px; align-items:center;">
+                      <button type="button" class="aurora-hint-btn" onclick="AMPRIORA_UI.openForgotPasswordModal()">Forgot password?</button>
+                      <button type="button" class="aurora-hint-btn" onclick="AMPRIORA_UI.toggleLoginPass()">
+                        ${showLoginPassword ? 'Hide' : 'Show'}
+                      </button>
                     </div>
-                    <div>
-                      <label class="field-label" style="margin-bottom:4px;">6-Digit Email OTP</label>
-                      <input class="input" id="login-otp-input" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit OTP" autocomplete="one-time-code" style="letter-spacing:3px; font-family:var(--font-mono, monospace); text-align:center;" />
-                    </div>
-                    <div id="login-otp-status" style="display:none; font-size:0.76rem; line-height:1.4;"></div>
                   </div>
-                `
-                    : `
-                  <div>
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                      <label class="field-label" style="margin-bottom:0;">Password</label>
-                      <div style="display:flex; gap:6px; align-items:center;">
-                        <button type="button" class="aurora-hint-btn" onclick="AMPRIORA_UI.openForgotPasswordModal()">Forgot password?</button>
-                        <button type="button" class="aurora-hint-btn" onclick="AMPRIORA_UI.toggleLoginPass()">
-                          ${showLoginPassword ? 'Hide' : 'Show'}
-                        </button>
-                      </div>
-                    </div>
-                    <input class="input" id="login-password" name="ampriora_login_password" type="${showLoginPassword ? 'text' : 'password'}" value="" placeholder="Enter your password" autocomplete="new-password" required />
-                  </div>
-                `
-                }
+                  <input class="input" id="login-password" name="ampriora_login_password" type="${showLoginPassword ? 'text' : 'password'}" value="" placeholder="Enter your password" autocomplete="new-password" required />
+                </div>
 
                 <div id="aurora-login-error" class="aurora-error-banner hidden" role="alert">
                   <span id="aurora-login-error-text">Invalid email or password. Please check your credentials and try again.</span>
                 </div>
 
-                <button type="submit" id="login-submit-btn" class="btn btn-primary" style="width:100%;">
-                  ${loginMode === 'otp' ? `Verify OTP & Sign In as ${roleMeta.label} →` : `Sign In as ${roleMeta.label} →`}
-                </button>
-                <button type="button" class="btn btn-ghost btn-sm" style="width:100%; color:#5eead4; font-size:0.8rem;"
-                  onclick="AMPRIORA_UI.setLoginMode('${loginMode === 'otp' ? 'password' : 'otp'}')">
-                  ${loginMode === 'otp' ? '← Back to Password login' : 'Log in with Email OTP instead →'}
-                </button>
+                <button type="submit" id="login-submit-btn" class="btn btn-primary" style="width:100%;">Sign In as ${roleMeta.label} →</button>
               </form>
 
               <div style="display:flex; align-items:center; gap:10px; margin:14px 0 12px; color:rgba(148,163,184,0.72); font-size:0.74rem;">
@@ -1643,7 +1618,6 @@ window.AMPRIORA_UI = (function () {
 
       const completeLogin = (emailVal, passVal, safeRole, resolvedName = '', skipSync = false) => {
         loginEmailDraft = '';
-        loginMode = 'password';
         const label = safeRole === 'mentor' ? 'Mentor' : 'Student';
         const rawLocal = emailVal.split('@')[0].split(/[._-]/)[0] || label;
         const firstName =
@@ -1673,60 +1647,6 @@ window.AMPRIORA_UI = (function () {
         );
       };
 
-      const loginSendOtpBtn = document.getElementById('login-send-otp-btn');
-      const loginOtpInput = document.getElementById('login-otp-input');
-      const loginOtpStatus = document.getElementById('login-otp-status');
-      if (loginOtpInput) loginOtpInput.addEventListener('input', clearErr);
-      if (loginSendOtpBtn) {
-        const setLoginOtpStatus = (msg, tone = 'info') => {
-          if (!loginOtpStatus) return;
-          if (!msg) {
-            loginOtpStatus.style.display = 'none';
-            loginOtpStatus.textContent = '';
-            return;
-          }
-          loginOtpStatus.style.display = 'block';
-          loginOtpStatus.style.color = tone === 'error' ? '#fda4af' : tone === 'success' ? '#6ee7b7' : '#93c5fd';
-          loginOtpStatus.textContent = msg;
-        };
-        loginSendOtpBtn.onclick = async () => {
-          clearErr();
-          const emailVal = (emailEl?.value || '').trim();
-          const safeRole = loginRole === 'mentor' ? 'mentor' : 'student';
-          if (!emailVal || !emailVal.includes('@')) {
-            showLoginError('Please enter your registered email address first.');
-            emailEl?.focus();
-            return;
-          }
-          loginSendOtpBtn.disabled = true;
-          loginSendOtpBtn.textContent = 'Sending…';
-          setLoginOtpStatus('');
-          const res = await S.sendEmailOtp({ email: emailVal, purpose: 'login', role: safeRole });
-          if (res && res.ok) {
-            setLoginOtpStatus(res.message || `6-digit OTP sent to ${emailVal}.`, 'info');
-            if (_otpCountdownTimers.login) clearInterval(_otpCountdownTimers.login);
-            let left = Math.max(1, Number(res.cooldown_seconds || 45));
-            loginSendOtpBtn.textContent = `Resend (${left}s)`;
-            _otpCountdownTimers.login = setInterval(() => {
-              left -= 1;
-              if (left <= 0) {
-                clearInterval(_otpCountdownTimers.login);
-                delete _otpCountdownTimers.login;
-                loginSendOtpBtn.disabled = false;
-                loginSendOtpBtn.textContent = 'Resend OTP';
-                return;
-              }
-              loginSendOtpBtn.textContent = `Resend (${left}s)`;
-            }, 1000);
-            loginOtpInput?.focus();
-          } else {
-            loginSendOtpBtn.disabled = false;
-            loginSendOtpBtn.textContent = 'Send OTP';
-            setLoginOtpStatus(res?.detail || 'Could not send login OTP right now.', 'error');
-          }
-        };
-      }
-
       loginForm.onsubmit = (e) => {
         e.preventDefault();
         const emailVal = (emailEl?.value || '').trim();
@@ -1739,36 +1659,6 @@ window.AMPRIORA_UI = (function () {
 
         if (!emailVal || !emailVal.includes('@')) {
           showLoginError('Please enter a valid email address.');
-          return;
-        }
-
-        if (loginMode === 'otp') {
-          const otpVal = (loginOtpInput?.value || '').replace(/\D+/g, '');
-          if (otpVal.length !== 6) {
-            showLoginError('Enter the 6-digit OTP sent to your email.');
-            loginOtpInput?.focus();
-            return;
-          }
-          if (!hasLiveFetch || typeof S.loginWithOtp !== 'function') {
-            showLoginError('Start the live server (python run_server.py) to sign in with Email OTP.');
-            return;
-          }
-          const submitBtn = document.getElementById('login-submit-btn');
-          const prevTxt = submitBtn ? submitBtn.textContent : '';
-          if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Verifying OTP…'; }
-          S.loginWithOtp({ email: emailVal, otp: otpVal, role: safeRole }).then((res) => {
-            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = prevTxt; }
-            if (res && res.ok === true) {
-              const confirmedRole = res.user?.role || safeRole;
-              completeLogin(emailVal, '', confirmedRole, res.user?.name || '', true);
-              return;
-            }
-            if (res && res.ok === false) {
-              showLoginError(res.detail || 'Invalid or expired OTP code.');
-              return;
-            }
-            showLoginError('Authentication server unreachable. Please try again.');
-          });
           return;
         }
 
@@ -3439,12 +3329,6 @@ ${gapLines}
       animateAuthRise = true;
       render();
       window.AMPRIORA_3D?.triggerAuroraState('role-' + loginRole, document.getElementById('aurora-auth-card'));
-    },
-    setLoginMode: (mode) => {
-      loginEmailDraft = document.getElementById('login-email')?.value || '';
-      loginMode = mode === 'otp' ? 'otp' : 'password';
-      animateAuthRise = false;
-      render();
     },
     toggleLoginPass: () => {
       const emailEl = document.getElementById('login-email');
