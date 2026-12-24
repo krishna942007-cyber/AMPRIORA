@@ -2540,29 +2540,75 @@ ${gapLines}
 
   function openAICoachModal(defaultMode = 'career_coach', prefillPrompt = '', extraContext = '') {
     const st = S.get();
+    const role = st.authRole || 'student';
     const company = S.getDreamCompany();
     const readiness = S.computeReadiness(company);
     const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
+    const cal = st.profile?.calibration || null;
     const defaultPrompt =
       prefillPrompt ||
-      (readiness.hasTarget
+      (role === 'mentor'
+        ? 'Give me a crisp rubric checklist to review student 48h Proof Sprints constructively.'
+        : readiness.hasTarget
         ? `Analyze my gaps for ${company.company} (${company.role}, ${readiness.overallPct}% fit) and give me a focused 7-day plan.`
-        : 'Review my current skills and recommend the highest-impact next project or assessment.');
-    const autoContext =
-      extraContext ||
-      `Candidate: ${st.profile.name} | Skills: ${(st.profile.skills || []).map((s) => `${s.name} (${s.level}%)`).join(', ') || 'None yet'} | Target: ${readiness.hasTarget ? `${company.company} - ${company.role} (${readiness.overallPct}% fit)` : 'Not selected yet'}`;
+        : 'Review my current skills and recommend the highest-impact next project or skill test.');
+
+    let autoContext = extraContext;
+    if (!autoContext) {
+      if (role === 'mentor') {
+        autoContext = `Role: mentor | Candidate: ${st.mentorProfile?.name || 'Mentor'} | Domain: ${st.mentorProfile?.domain || 'Multi-Domain'} | Skills: ${(st.mentorProfile?.expertise || []).join(', ') || 'Mentoring'}`;
+      } else {
+        const verifiedNames = (st.profile.skills || []).filter((s) => s.verified).map((s) => s.name).join(', ') || 'None yet';
+        const projNames = (st.profile.projects || []).slice(0, 3).map((p) => p.title).join(', ') || 'None yet';
+        const expNames = (st.profile.experience || []).slice(0, 2).map((e) => `${e.role} @ ${e.org}`).join(', ') || 'None yet';
+        const calText = cal
+          ? `${cal.timeline || '1_to_3m'}, ${cal.weekly_hours || st.profile.weeklyStudyHours || 10}h/week, blocker: ${cal.primary_blocker || 'projects_proof'}`
+          : 'not calibrated yet';
+        autoContext =
+          `Role: student | Candidate: ${st.profile.name} | Skills: ${(st.profile.skills || []).map((s) => `${s.name} (${s.level}%)`).join(', ') || 'None yet'} | ` +
+          `Verified Badges: ${verifiedNames} | Projects: ${projNames} | Experience: ${expNames} | ` +
+          `Target: ${readiness.hasTarget ? `${company.company} - ${company.role} (${readiness.overallPct}% fit, sector: ${company.sector || 'Tech'})` : 'Not selected yet'} | Calibration: ${calText}`;
+      }
+    }
+
+    const coachTurns = [];
+    const quickChips =
+      role === 'mentor'
+        ? [
+            'How should I structure 1-on-1 feedback for a student weak in system design?',
+            'Write a crisp review checklist for 48h Proof Sprints.'
+          ]
+        : [
+            'Give me a 7-day study plan based on my profile & gaps',
+            'Help me prepare a 60s Tell Me About Yourself pitch',
+            'What top 2 interview questions should I expect for my target role?'
+          ];
 
     openModal(`
-      <div class="modal-card" style="max-width:680px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <div class="modal-card" style="max-width:720px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:10px;">
           <div>
-            <span class="pill pill-lime">Gemini + Groq / Grok Live AI</span>
-            <h2 style="font-size:1.35rem; margin-top:6px;">AMPRIORA AI Career &amp; Interview Coach</h2>
+            <span class="pill pill-lime">Grounded AI Career Coach · Context-Aware</span>
+            <h2 style="font-size:1.32rem; margin-top:6px;">AMPRIORA AI Career &amp; Interview Coach</h2>
           </div>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <button type="button" id="ai-coach-clear-btn" class="btn btn-outline btn-sm" style="display:none;">New Chat</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+          </div>
         </div>
 
-        <form id="ai-coach-form" style="display:flex; flex-direction:column; gap:12px;">
+        <div id="ai-coach-thread" class="hidden" style="max-height:280px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding:12px; margin-bottom:12px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);"></div>
+
+        <div id="ai-coach-starters" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+          ${quickChips
+            .map(
+              (q) =>
+                `<button type="button" class="btn btn-outline btn-sm ai-coach-chip" data-q="${esc(q)}" style="font-size:0.74rem; padding:4px 9px;">${esc(q)}</button>`
+            )
+            .join('')}
+        </div>
+
+        <form id="ai-coach-form" style="display:flex; flex-direction:column; gap:10px;">
           <div class="grid-2" style="gap:10px;">
             <div>
               <label class="field-label">Coaching Mode</label>
@@ -2588,8 +2634,8 @@ ${gapLines}
           </div>
 
           <div>
-            <label class="field-label">Your Question or Draft Answer / Resume Bullet</label>
-            <textarea class="textarea" id="ai-coach-prompt" rows="4" required>${esc(defaultPrompt)}</textarea>
+            <label class="field-label">Ask Anything or Paste a Draft Answer / Follow-Up</label>
+            <textarea class="textarea" id="ai-coach-prompt" rows="3" required>${esc(defaultPrompt)}</textarea>
           </div>
 
           <input type="hidden" id="ai-coach-context" value="${esc(autoContext)}" />
@@ -2599,79 +2645,169 @@ ${gapLines}
               ${
                 isFileProto
                   ? 'Opened via file:// — run python run_server.py & open http://127.0.0.1:8000/ for Live AI (Offline Coach ready)'
-                  : 'Connected to /api/ai/coach'
+                  : 'Checking Live AI status…'
               }
             </span>
             <button type="submit" id="ai-coach-submit" class="btn btn-primary btn-sm">Ask AI Coach →</button>
           </div>
         </form>
 
-        <div id="ai-coach-output" class="hidden" style="margin-top:16px; padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
-            <strong style="font-size:0.86rem;">AI Coach Feedback</strong>
-            <span id="ai-coach-model-pill" class="mono pill pill-emerald" style="font-size:0.72rem;"></span>
+        <div id="ai-coach-feedback-bar" class="hidden" style="margin-top:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.76rem; color:var(--ink-muted);">
+          <span id="ai-coach-model-pill" class="mono pill pill-emerald" style="font-size:0.72rem;"></span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span>Was this helpful?</span>
+            <button type="button" id="ai-rate-up" class="btn btn-outline btn-sm" style="padding:3px 9px; font-size:0.74rem;">👍 Helpful</button>
+            <button type="button" id="ai-rate-down" class="btn btn-outline btn-sm" style="padding:3px 9px; font-size:0.74rem;">👎 Needs Work</button>
           </div>
-          <div id="ai-coach-reply-text" style="font-size:0.86rem; white-space:pre-wrap; line-height:1.55;"></div>
         </div>
       </div>
     `);
 
-    if (!isFileProto && typeof fetch === 'function') {
-      fetch(`${window.location.protocol}//${window.location.hostname}:8000/api/ai/status`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((stInfo) => {
-          const badge = document.getElementById('ai-coach-provider-badge');
-          if (!badge || !stInfo) return;
-          const gemOn = Boolean(stInfo.gemini?.configured);
-          const grokOn = Boolean(stInfo.grok_or_groq?.configured);
-          if (gemOn || grokOn) {
-            const activeNames = [gemOn ? 'Gemini' : '', grokOn ? (stInfo.grok_or_groq.flavor || 'Groq/Grok').toUpperCase() : ''].filter(Boolean).join(' + ');
-            badge.style.color = 'var(--emerald)';
-            badge.textContent = `● Live AI Ready (${activeNames})`;
-          } else {
-            badge.style.color = 'var(--amber)';
-            badge.textContent = '● Smart Local Coach active (Add Gemini/Groq API key via setup_env.py for Live LLM)';
-          }
-        })
-        .catch(() => {});
+    if (!isFileProto && typeof S.getAIStatus === 'function') {
+      S.getAIStatus().then((stInfo) => {
+        const badge = document.getElementById('ai-coach-provider-badge');
+        if (!badge || !stInfo) return;
+        const gemOn = Boolean(stInfo.gemini?.configured);
+        const grokOn = Boolean(stInfo.grok_or_groq?.configured);
+        if (gemOn || grokOn) {
+          const activeNames = [gemOn ? 'Gemini' : '', grokOn ? (stInfo.grok_or_groq.flavor || 'Groq/Grok').toUpperCase() : ''].filter(Boolean).join(' + ');
+          badge.style.color = 'var(--emerald)';
+          badge.textContent = `● Live AI Ready (${activeNames}) · Context Grounded`;
+        } else {
+          badge.style.color = 'var(--amber)';
+          badge.textContent = '● Smart Local Coach active (Add GEMINI_API_KEY or GROK_API_KEY in Render for Live LLM)';
+        }
+      });
     }
+
+    const threadEl = document.getElementById('ai-coach-thread');
+    const clearBtn = document.getElementById('ai-coach-clear-btn');
+    const fbBar = document.getElementById('ai-coach-feedback-bar');
+    const pillEl = document.getElementById('ai-coach-model-pill');
+    const promptEl = document.getElementById('ai-coach-prompt');
+    const rateUpBtn = document.getElementById('ai-rate-up');
+    const rateDownBtn = document.getElementById('ai-rate-down');
+    let lastExchange = null;
+
+    const renderThread = () => {
+      if (!threadEl) return;
+      if (!coachTurns.length) {
+        threadEl.classList.add('hidden');
+        threadEl.innerHTML = '';
+        if (clearBtn) clearBtn.style.display = 'none';
+        if (fbBar) fbBar.classList.add('hidden');
+        return;
+      }
+      threadEl.classList.remove('hidden');
+      if (clearBtn) clearBtn.style.display = 'inline-flex';
+      threadEl.innerHTML = coachTurns
+        .map((t) => {
+          const isUser = t.role === 'user';
+          return `
+            <div style="align-self:${isUser ? 'flex-end' : 'flex-start'}; max-width:92%; padding:10px 12px; border-radius:12px; background:${isUser ? 'rgba(99,102,241,0.16)' : 'var(--bg-card)'}; border:1px solid var(--border); font-size:0.84rem; line-height:1.52; white-space:pre-wrap;">
+              <div style="font-size:0.7rem; font-weight:700; color:${isUser ? 'var(--accent)' : 'var(--emerald)'}; margin-bottom:4px;">${isUser ? 'YOU' : 'AMPRIORA AI COACH'}</div>
+              <div>${esc(t.content)}</div>
+            </div>
+          `;
+        })
+        .join('');
+      threadEl.scrollTop = threadEl.scrollHeight;
+    };
+
+    document.querySelectorAll('.ai-coach-chip').forEach((chip) => {
+      chip.onclick = () => {
+        const q = chip.getAttribute('data-q') || '';
+        if (promptEl && q) {
+          promptEl.value = q;
+          promptEl.focus();
+        }
+      };
+    });
+
+    if (clearBtn) {
+      clearBtn.onclick = () => {
+        coachTurns.length = 0;
+        lastExchange = null;
+        renderThread();
+        if (promptEl) {
+          promptEl.value = defaultPrompt;
+          promptEl.focus();
+        }
+      };
+    }
+
+    const sendFeedback = async (ratingVal) => {
+      if (!lastExchange) return;
+      if (rateUpBtn) rateUpBtn.disabled = true;
+      if (rateDownBtn) rateDownBtn.disabled = true;
+      if (typeof S.rateAICoach === 'function') {
+        await S.rateAICoach({
+          mode: lastExchange.mode,
+          prompt: lastExchange.prompt,
+          reply: lastExchange.reply,
+          rating: ratingVal,
+          provider_used: lastExchange.provider_used,
+          model_used: lastExchange.model_used
+        });
+      }
+      toast(ratingVal === 'up' ? 'Thanks! Marked helpful for AI training.' : 'Feedback saved — we will keep refining AI Coach.');
+    };
+    if (rateUpBtn) rateUpBtn.onclick = () => sendFeedback('up');
+    if (rateDownBtn) rateDownBtn.onclick = () => sendFeedback('down');
 
     const form = document.getElementById('ai-coach-form');
     if (form) {
+      if (promptEl) {
+        promptEl.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter' && !ev.shiftKey) {
+            ev.preventDefault();
+            form.requestSubmit ? form.requestSubmit() : form.onsubmit({ preventDefault() {} });
+          }
+        });
+      }
       form.onsubmit = async (e) => {
         e.preventDefault();
         const mode = document.getElementById('ai-coach-mode')?.value || 'career_coach';
         const provider = document.getElementById('ai-coach-provider')?.value || 'auto';
-        const prompt = (document.getElementById('ai-coach-prompt')?.value || '').trim();
+        const prompt = (promptEl?.value || '').trim();
         const context = document.getElementById('ai-coach-context')?.value || '';
         const btn = document.getElementById('ai-coach-submit');
-        const outBox = document.getElementById('ai-coach-output');
-        const replyEl = document.getElementById('ai-coach-reply-text');
-        const pillEl = document.getElementById('ai-coach-model-pill');
         if (!prompt) return;
+
+        const historySnapshot = coachTurns.slice(-6).map((t) => ({ role: t.role, content: t.content }));
+        coachTurns.push({ role: 'user', content: prompt });
+        renderThread();
+        if (promptEl) promptEl.value = '';
 
         if (btn) {
           btn.disabled = true;
           btn.textContent = 'Thinking…';
         }
-        const res = await S.askAI(mode, prompt, context, provider);
+        const res = await S.askAI(mode, prompt, context, provider, historySnapshot);
         if (btn) {
           btn.disabled = false;
           btn.textContent = 'Ask AI Coach →';
         }
-        if (outBox) outBox.classList.remove('hidden');
-        if (res && res.reply) {
-          if (pillEl) {
-            pillEl.textContent =
-              res.provider_used === 'offline-fallback'
-                ? 'Smart Local Coach · Personalized'
-                : `${res.provider_used || 'ai'} · ${res.model_used || ''}`;
-          }
-          if (replyEl) replyEl.textContent = res.reply;
-        } else {
-          if (pillEl) pillEl.textContent = isFileProto ? 'Offline Fallback (file://)' : 'Offline Smart Coach';
-          if (replyEl) replyEl.textContent = _buildOfflineAICoachReply(mode, prompt, st, company, readiness);
+
+        const replyText =
+          res && res.reply ? res.reply : _buildOfflineAICoachReply(mode, prompt, st, company, readiness);
+        const usedProvider = res?.provider_used || (isFileProto ? 'offline-file' : 'offline-fallback');
+        const usedModel = res?.model_used || 'smart-local-coach-v2';
+
+        coachTurns.push({ role: 'assistant', content: replyText });
+        renderThread();
+
+        lastExchange = { mode, prompt, reply: replyText, provider_used: usedProvider, model_used: usedModel };
+        if (fbBar) fbBar.classList.remove('hidden');
+        if (rateUpBtn) rateUpBtn.disabled = false;
+        if (rateDownBtn) rateDownBtn.disabled = false;
+        if (pillEl) {
+          pillEl.textContent =
+            usedProvider === 'offline-fallback' || usedProvider === 'offline-file'
+              ? 'Smart Local Coach · Personalized'
+              : `${usedProvider} · ${usedModel}`;
         }
+        if (promptEl) promptEl.placeholder = 'Ask a follow-up question…';
       };
     }
   }

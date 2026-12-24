@@ -6,6 +6,7 @@ from typing import Optional
 
 import requests
 
+from coach_knowledge import build_coach_system_prompt
 from config import settings
 
 SYSTEM_PROMPTS = {
@@ -55,14 +56,38 @@ def _build_user_message(prompt: str, context: str = "") -> str:
     return clean_prompt
 
 
-def call_gemini(prompt: str, mode: str = "career_coach", context: str = "") -> tuple[str, str]:
-    """Call Google Gemini REST API. Returns (reply_text, model_used)."""
+def _normalize_history(history: Optional[list[dict]]) -> list[dict[str, str]]:
+    cleaned: list[dict[str, str]] = []
+    for item in (history or [])[-6:]:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "").strip().lower()
+        content = str(item.get("content") or "").strip()
+        if role in ("user", "assistant") and content:
+            cleaned.append({"role": role, "content": content[:2000]})
+    return cleaned
+
+
+def call_gemini(
+    prompt: str,
+    mode: str = "career_coach",
+    context: str = "",
+    history: Optional[list[dict]] = None,
+) -> tuple[str, str]:
+    """Call Google Gemini REST API with grounded system prompt and optional multi-turn history."""
     api_key = settings.GEMINI_API_KEY
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not configured in backend/.env")
 
-    system_text = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS["career_coach"])
+    base_system = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS["career_coach"])
+    system_text = build_coach_system_prompt(base_system, prompt, context)
     user_text = _build_user_message(prompt, context)
+
+    contents: list[dict] = []
+    for turn in _normalize_history(history):
+        gem_role = "model" if turn["role"] == "assistant" else "user"
+        contents.append({"role": gem_role, "parts": [{"text": turn["content"]}]})
+    contents.append({"role": "user", "parts": [{"text": user_text}]})
 
     candidate_models = [settings.GEMINI_MODEL]
     if "gemini-2.0-flash" not in candidate_models:
@@ -73,8 +98,8 @@ def call_gemini(prompt: str, mode: str = "career_coach", context: str = "") -> t
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
         payload = {
             "system_instruction": {"parts": [{"text": system_text}]},
-            "contents": [{"role": "user", "parts": [{"text": user_text}]}],
-            "generationConfig": {"temperature": 0.65, "maxOutputTokens": 900},
+            "contents": contents,
+            "generationConfig": {"temperature": 0.6, "maxOutputTokens": 900},
         }
         headers = {
             "Content-Type": "application/json",
@@ -98,25 +123,33 @@ def call_gemini(prompt: str, mode: str = "career_coach", context: str = "") -> t
     raise RuntimeError(last_error or "Gemini request failed")
 
 
-def call_grok(prompt: str, mode: str = "career_coach", context: str = "") -> tuple[str, str, str]:
-    """Call Groq Cloud or xAI Grok Chat Completions API. Returns (reply, flavor, model_used)."""
+def call_grok(
+    prompt: str,
+    mode: str = "career_coach",
+    context: str = "",
+    history: Optional[list[dict]] = None,
+) -> tuple[str, str, str]:
+    """Call Groq Cloud or xAI Grok Chat Completions API with grounded prompt & history."""
     api_key = settings.GROK_API_KEY
     if not api_key:
         raise RuntimeError("GROK_API_KEY / GROQ_API_KEY is not configured in backend/.env")
 
-    system_text = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS["career_coach"])
+    base_system = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS["career_coach"])
+    system_text = build_coach_system_prompt(base_system, prompt, context)
     user_text = _build_user_message(prompt, context)
     endpoint = settings.resolved_grok_endpoint
     model_name = settings.resolved_grok_model
     flavor = settings.grok_flavor
 
+    messages = [{"role": "system", "content": system_text}]
+    for turn in _normalize_history(history):
+        messages.append({"role": turn["role"], "content": turn["content"]})
+    messages.append({"role": "user", "content": user_text})
+
     payload = {
         "model": model_name,
-        "messages": [
-            {"role": "system", "content": system_text},
-            {"role": "user", "content": user_text},
-        ],
-        "temperature": 0.65,
+        "messages": messages,
+        "temperature": 0.6,
         "max_tokens": 900,
     }
     headers = {
@@ -335,6 +368,7 @@ def generate_ai_response(
     context: str = "",
     provider: str = "auto",
     user_id: Optional[int] = None,
+    history: Optional[list[dict]] = None,
 ) -> dict:
     """Route an AI request through Gemini and/or Groq/Grok with clean failover."""
     req_provider = (provider or "auto").strip().lower()
@@ -356,7 +390,7 @@ def generate_ai_response(
     for target in order:
         try:
             if target == "gemini":
-                text, model_used = call_gemini(prompt, mode=clean_mode, context=context)
+                text, model_used = call_gemini(prompt, mode=clean_mode, context=context, history=history)
                 result = {
                     "reply": text,
                     "provider_used": "gemini",
@@ -365,7 +399,7 @@ def generate_ai_response(
                 }
                 break
             if target == "grok":
-                text, flavor, model_used = call_grok(prompt, mode=clean_mode, context=context)
+                text, flavor, model_used = call_grok(prompt, mode=clean_mode, context=context, history=history)
                 result = {
                     "reply": text,
                     "provider_used": flavor,

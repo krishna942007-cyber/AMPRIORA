@@ -326,3 +326,17 @@ CREATE TABLE IF NOT EXISTS email_otps (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_email_otps_lookup (email, purpose, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_coach_feedback (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NULL,
+    mode VARCHAR(80) NOT NULL DEFAULT 'career_coach',
+    prompt_text TEXT NOT NULL,
+    reply_text TEXT NOT NULL,
+    rating ENUM('up', 'down') NOT NULL DEFAULT 'up',
+    provider_used VARCHAR(40) DEFAULT '',
+    model_used VARCHAR(120) DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_acf_rating_mode (rating, mode),
+    INDEX idx_acf_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

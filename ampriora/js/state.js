@@ -4670,8 +4670,10 @@ window.AMPRIORA_STATE = (function () {
     approveMentorApplication,
     toggleAdminUserStatus,
     publishAdminAnnouncement,
-    askAI: (mode, prompt, context = '', provider = 'auto') =>
-      _apiPost('/ai/coach', { mode, prompt, context, provider }),
+    askAI: (mode, prompt, context = '', provider = 'auto', history = []) =>
+      _apiPost('/ai/coach', { mode, prompt, context, provider, history }),
+    getAIStatus: () => _apiGet('/ai/status'),
+    rateAICoach: (payload) => _apiPost('/ai/coach-feedback', payload),
     registerWithBackend,
     fetchOtpConfig,
     sendEmailOtp,

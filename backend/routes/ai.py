@@ -32,6 +32,16 @@ class AICoachRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=6000)
     context: str = ""
     provider: str = "auto"  # 'auto' | 'gemini' | 'grok' | 'groq'
+    history: list[dict[str, str]] = Field(default_factory=list)
+
+
+class AICoachFeedbackRequest(BaseModel):
+    mode: str = Field("career_coach", max_length=80)
+    prompt: str = Field(..., min_length=1, max_length=6000)
+    reply: str = Field(..., min_length=1, max_length=12000)
+    rating: str = Field("up", max_length=10)
+    provider_used: str = Field("", max_length=40)
+    model_used: str = Field("", max_length=120)
 
 
 class ResumeBuildRequest(BaseModel):
@@ -113,9 +123,37 @@ def ai_coach(
         context=payload.context,
         provider=payload.provider,
         user_id=uid,
+        history=payload.history,
     )
     res["rate_limit"] = quota
     return res
+
+
+@router.post("/coach-feedback")
+def ai_coach_feedback(
+    payload: AICoachFeedbackRequest,
+    user: Optional[dict] = Depends(get_optional_user),
+) -> dict:
+    from database import execute
+
+    clean_rating = "down" if str(payload.rating or "").strip().lower() in ("down", "bad", "0") else "up"
+    uid = int(user["id"]) if user else None
+    fid = execute(
+        """
+        INSERT INTO ai_coach_feedback (user_id, mode, prompt_text, reply_text, rating, provider_used, model_used)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            uid,
+            (payload.mode or "career_coach")[:80],
+            payload.prompt[:6000],
+            payload.reply[:12000],
+            clean_rating,
+            (payload.provider_used or "")[:40],
+            (payload.model_used or "")[:120],
+        ),
+    )
+    return {"ok": True, "id": fid, "rating": clean_rating}
 
 
 @router.post("/resume-analyze-jd")
