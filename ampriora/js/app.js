@@ -1562,13 +1562,18 @@ window.AMPRIORA_UI = (function () {
         try {
           await S.submitCalibrationRoadmap(answers);
           const firstName = (S.get().profile?.name || 'Builder').split(' ')[0];
-          triggerAuroraSuccess(firstName, 'Personalized roadmap ready — launching your Student Dashboard…', () => {
-            if (typeof window !== 'undefined' && window.location && /^https?:/i.test(window.location.protocol)) {
-              window.location.href = 'dashboard.html';
-            } else {
-              S.setView('dashboard');
-            }
-          });
+          triggerAuroraSuccess(
+            firstName,
+            'Personalized roadmap ready — opening Student Dashboard…',
+            () => {
+              if (typeof window !== 'undefined' && window.location && /^https?:/i.test(window.location.protocol)) {
+                window.location.href = 'dashboard.html';
+              } else {
+                S.setView('dashboard');
+              }
+            },
+            220
+          );
         } catch (_) {
           if (btn) {
             btn.disabled = false;
@@ -1581,7 +1586,7 @@ window.AMPRIORA_UI = (function () {
     }
   }
 
-  function triggerAuroraSuccess(firstName, subtitle, onComplete) {
+  function triggerAuroraSuccess(firstName, subtitle, onComplete, delayMs = 450) {
     const card = document.getElementById('aurora-auth-card');
     const welcome = document.getElementById('aurora-welcome-reveal');
     const titleEl = document.getElementById('aurora-welcome-title');
@@ -1605,7 +1610,7 @@ window.AMPRIORA_UI = (function () {
       pendingAuthAction = null;
       pendingWelcomeTimer = null;
       if (fn) fn();
-    }, 1550);
+    }, Math.max(80, Number(delayMs) || 450));
   }
 
   function wireAuthListeners() {
@@ -1644,10 +1649,28 @@ window.AMPRIORA_UI = (function () {
         const firstName =
           (resolvedName && resolvedName.trim().split(/\s+/)[0]) ||
           rawLocal.charAt(0).toUpperCase() + rawLocal.slice(1);
-        triggerAuroraSuccess(firstName, `Entering AMPRIORA ${label} Dashboard…`, () => {
-          S.signInWithEmail(emailVal, safeRole, passVal, skipSync, resolvedName);
-          toast(`Welcome to AMPRIORA ${label} Dashboard!`);
-        });
+        const isLiveHttp =
+          typeof window !== 'undefined' &&
+          window.location &&
+          /^https?:/i.test(window.location.protocol);
+        const deferUntilHydrated = Boolean(skipSync && isLiveHttp && safeRole === 'student');
+        triggerAuroraSuccess(
+          firstName,
+          `Entering AMPRIORA ${label} Dashboard…`,
+          async () => {
+            const hydrateProm = S.signInWithEmail(emailVal, safeRole, passVal, skipSync, resolvedName, deferUntilHydrated);
+            if (deferUntilHydrated && hydrateProm && typeof hydrateProm.then === 'function') {
+              await Promise.race([hydrateProm, new Promise((r) => setTimeout(r, 2600))]);
+              if (!S.get().profile?.calibrationCompleted) {
+                window.location.href = 'calibration.html';
+                return;
+              }
+              S.notify();
+            }
+            toast(`Welcome to AMPRIORA ${label} Dashboard!`);
+          },
+          deferUntilHydrated ? 220 : 450
+        );
       };
 
       const loginSendOtpBtn = document.getElementById('login-send-otp-btn');
@@ -2175,7 +2198,7 @@ window.AMPRIORA_UI = (function () {
             otp_token: signupDraft.otpToken || ''
           },
           firstName,
-          'Extracting skills & launching your personalized Dashboard…',
+          'Extracting skills & opening Calibration Questions…',
           (skipBackendSignup) => {
             const resMeta = S.applyOnboarding({
               mode: 'resume',
@@ -2199,12 +2222,13 @@ window.AMPRIORA_UI = (function () {
             if (typeof window !== 'undefined' && window.location && /^https?:/i.test(window.location.protocol)) {
               Promise.race([
                 resMeta?.syncPromise || Promise.resolve(null),
-                new Promise((r) => setTimeout(r, 2400))
+                new Promise((r) => setTimeout(r, 1500))
               ]).finally(() => {
                 window.location.href = 'calibration.html';
               });
             }
-          }
+          },
+          220
         );
       };
     }

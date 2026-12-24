@@ -1153,7 +1153,7 @@ window.AMPRIORA_STATE = (function () {
     notify();
   }
 
-  function signInWithEmail(email, role = 'student', password = 'ampriora2026', skipBackendSync = false, resolvedName = '') {
+  function signInWithEmail(email, role = 'student', password = 'ampriora2026', skipBackendSync = false, resolvedName = '', deferNotify = false) {
     _persistActiveUserWorkspace();
     const nextRole = role || 'student';
     const clean = (email || '').trim();
@@ -1202,12 +1202,16 @@ window.AMPRIORA_STATE = (function () {
         : state.authRole === 'admin'
         ? state.adminProfile.email
         : state.profile.email;
+    let hydratePromise = Promise.resolve(false);
     if (!skipBackendSync) {
       _syncSessionLogin(activeEmail, state.authRole, password || 'ampriora2026');
     } else {
-      hydrateFromBackend();
+      hydratePromise = hydrateFromBackend();
     }
-    notify();
+    if (!deferNotify) {
+      notify();
+    }
+    return hydratePromise;
   }
 
   function signOut() {
@@ -3409,8 +3413,17 @@ window.AMPRIORA_STATE = (function () {
         });
       }
     }
+    const isLiveHttp =
+      typeof window !== 'undefined' &&
+      window.location &&
+      /^https?:/i.test(window.location.protocol);
     state.isAuthenticated = true;
-    state.currentView = defaultViewForRole(state.authRole);
+    if (mode === 'resume' && isLiveHttp) {
+      state.publicPage = 'calibration';
+      state.currentView = 'calibration';
+    } else {
+      state.currentView = defaultViewForRole(state.authRole);
+    }
     _saveLocalAccount({
       email: state.profile.email,
       password: form?.password || 'ampriora2026',

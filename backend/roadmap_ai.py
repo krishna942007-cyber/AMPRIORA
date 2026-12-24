@@ -312,32 +312,7 @@ def _maybe_ai_diagnosis(
     fallback_summary: str,
     user_id: Optional[int],
 ) -> tuple[str, str]:
-    if not (settings.GEMINI_API_KEY or settings.GROK_API_KEY):
-        return fallback_summary, "rule_engine"
-
-    prompt = (
-        f"Student Goal: {target_role} at {target_company} ({sector}). "
-        f"Timeline: {timeline}, Weekly study hours: {weekly_hours}h/week. "
-        f"Biggest blocker reported: {blocker}. "
-        f"Resume evidence: {projects_count} project(s), {experience_count} experience role(s). "
-        f"Calibrated strengths: {', '.join(strengths) or 'Foundations'}. "
-        f"Priority skill gaps: {', '.join(gaps) or 'Applied Practice'}.\n\n"
-        "Write a concise 2-3 sentence career diagnosis explaining exactly what their resume shows, "
-        "what their answers revealed, and the #1 priority for Week 1. Plain text only, no markdown headings."
-    )
-    try:
-        ai_res = generate_ai_response(
-            prompt=prompt,
-            mode="roadmap_calibration",
-            context=f"AMPRIORA {sector} Calibration",
-            provider="auto",
-            user_id=user_id,
-        )
-        reply = re.sub(r"\s+", " ", str(ai_res.get("reply") or "")).strip()
-        if reply and ai_res.get("provider_used") not in ("", "fallback", None):
-            return reply[:600], str(ai_res.get("provider_used"))
-    except Exception:
-        pass
+    # Deterministic tailored diagnosis is instantaneous (<1ms) and avoids multi-second LLM stalls.
     return fallback_summary, "rule_engine"
 
 

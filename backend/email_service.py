@@ -11,6 +11,9 @@ import requests
 
 from config import settings
 
+# Reuse a persistent HTTP session so TLS connections to Apps Script / Brevo stay warm.
+_HTTP = requests.Session()
+
 
 class EmailDeliveryError(Exception):
     """Raised when sending an OTP email fails or no provider is configured."""
@@ -71,7 +74,7 @@ def _build_otp_content(otp_code: str, purpose: str, recipient_name: str = "") ->
 
 
 def _send_via_apps_script(to_email: str, subject: str, text_body: str, html_body: str) -> None:
-    resp = requests.post(
+    resp = _HTTP.post(
         settings.APPS_SCRIPT_EMAIL_URL,
         json={
             "secret": settings.APPS_SCRIPT_EMAIL_SECRET,
@@ -81,7 +84,7 @@ def _send_via_apps_script(to_email: str, subject: str, text_body: str, html_body
             "html": html_body,
             "from_name": settings.EMAIL_FROM_NAME,
         },
-        timeout=15,
+        timeout=12,
         allow_redirects=True,
     )
     if resp.status_code != 200:
@@ -107,7 +110,7 @@ def _send_via_brevo(to_email: str, subject: str, text_body: str, html_body: str)
             "EMAIL_FROM is required with BREVO_API_KEY (set it to your verified Brevo sender email).",
             status_code=503,
         )
-    resp = requests.post(
+    resp = _HTTP.post(
         "https://api.brevo.com/v3/smtp/email",
         headers={
             "api-key": settings.BREVO_API_KEY,
@@ -131,7 +134,7 @@ def _send_via_brevo(to_email: str, subject: str, text_body: str, html_body: str)
 
 def _send_via_resend(to_email: str, subject: str, text_body: str, html_body: str) -> None:
     sender_email = settings.EMAIL_FROM or "onboarding@resend.dev"
-    resp = requests.post(
+    resp = _HTTP.post(
         "https://api.resend.com/emails",
         headers={
             "Authorization": f"Bearer {settings.RESEND_API_KEY}",

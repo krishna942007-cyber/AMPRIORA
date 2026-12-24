@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import re
 import secrets
@@ -113,6 +116,30 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _OTP_COOLDOWN_SECONDS = 45
 _OTP_MAX_ATTEMPTS = 5
 _OTP_VERIFIED_TOKEN_TTL_MINUTES = 30
+
+
+def _hash_otp_code(clean_email: str, clean_purpose: str, otp_code: str) -> str:
+    """Fast salted SHA-256 digest for short-lived 6-digit OTPs (keeps 0.1 vCPU hosts snappy)."""
+    salt = secrets.token_bytes(16)
+    msg = f"{clean_email}:{clean_purpose}:{otp_code}".encode("utf-8")
+    digest = hashlib.sha256(salt + msg).hexdigest()
+    salt_b64 = base64.b64encode(salt).decode("ascii")
+    return f"otp_sha256${salt_b64}${digest}"
+
+
+def _verify_otp_hash(clean_email: str, clean_purpose: str, otp_code: str, stored_hash: str) -> bool:
+    raw = f"{clean_email}:{clean_purpose}:{otp_code}"
+    if stored_hash.startswith("otp_sha256$"):
+        parts = stored_hash.split("$", 2)
+        if len(parts) != 3:
+            return False
+        try:
+            salt = base64.b64decode(parts[1].encode("ascii"))
+        except Exception:
+            return False
+        actual = hashlib.sha256(salt + raw.encode("utf-8")).hexdigest()
+        return hmac.compare_digest(actual, parts[2])
+    return verify_password(raw, stored_hash)
 
 
 def _utcnow_naive() -> datetime:
@@ -282,7 +309,7 @@ def send_email_otp(payload: SendOtpRequest) -> dict:
         (
             clean_email,
             clean_purpose,
-            hash_password(f"{clean_email}:{clean_purpose}:{otp_code}"),
+            _hash_otp_code(clean_email, clean_purpose, otp_code),
             expires_str,
             now_str,
         ),
@@ -332,7 +359,7 @@ def _verify_otp_code_row(clean_email: str, clean_purpose: str, raw_otp: str) -> 
             detail="Too many wrong OTP attempts. Please request a new code.",
         )
 
-    if not verify_password(f"{clean_email}:{clean_purpose}:{clean_otp}", row["code_hash"]):
+    if not _verify_otp_hash(clean_email, clean_purpose, clean_otp, row["code_hash"]):
         new_attempts = attempts + 1
         execute("UPDATE email_otps SET attempts = %s WHERE id = %s", (new_attempts, row["id"]))
         remaining = max(0, _OTP_MAX_ATTEMPTS - new_attempts)

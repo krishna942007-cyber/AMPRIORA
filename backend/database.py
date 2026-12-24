@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import queue
 import re
 import ssl
 from contextlib import contextmanager
@@ -15,6 +16,7 @@ from pymysql.cursors import DictCursor
 from config import BACKEND_DIR, settings
 
 _SAFE_DB_NAME_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
+_DB_POOL: queue.Queue[pymysql.connections.Connection] = queue.Queue(maxsize=6)
 
 
 def _ssl_connect_kwargs() -> dict[str, Any]:
@@ -72,19 +74,56 @@ def get_db_connection() -> pymysql.connections.Connection:
     )
 
 
+def _acquire_db_connection() -> pymysql.connections.Connection:
+    """Reuse a warm pooled MySQL connection when available to avoid TLS cold-starts."""
+    while True:
+        try:
+            conn = _DB_POOL.get_nowait()
+        except queue.Empty:
+            return get_db_connection()
+        try:
+            conn.ping(reconnect=True)
+            return conn
+        except Exception:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def _release_db_connection(conn: pymysql.connections.Connection) -> None:
+    try:
+        _DB_POOL.put_nowait(conn)
+    except queue.Full:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 @contextmanager
 def db_cursor() -> Generator[DictCursor, None, None]:
-    """Transactional cursor context manager with automatic commit/rollback."""
-    conn = get_db_connection()
+    """Transactional cursor context manager backed by a warm connection pool."""
+    conn = _acquire_db_connection()
+    broken = False
     try:
         with conn.cursor() as cur:
             yield cur
         conn.commit()
     except Exception:
-        conn.rollback()
+        try:
+            conn.rollback()
+        except Exception:
+            broken = True
         raise
     finally:
-        conn.close()
+        if broken:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        else:
+            _release_db_connection(conn)
 
 
 def fetch_one(sql: str, params: Sequence[Any] = ()) -> Optional[dict]:

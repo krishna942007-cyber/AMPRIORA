@@ -9,7 +9,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from database import execute, fetch_all, fetch_one
+from database import db_cursor, execute, fetch_all, fetch_one
 from roadmap_ai import analyze_resume_and_qa_roadmap
 from security import get_current_user
 
@@ -301,47 +301,22 @@ def calibrate_student_roadmap(
     cal = result["calibration"]
     track = result["track"]
 
-    for sk in result["skills"]:
-        existing = fetch_one(
-            "SELECT id, verified FROM user_skills WHERE user_id = %s AND LOWER(name) = %s",
-            (uid, sk["name"].lower()),
-        )
-        if existing:
-            keep_verified = 1 if (existing["verified"] or sk.get("verified")) else 0
-            execute(
-                "UPDATE user_skills SET level = %s, category = %s, verified = %s WHERE id = %s",
-                (sk["level"], sk["category"], keep_verified, existing["id"]),
-            )
-        else:
-            execute(
-                "INSERT INTO user_skills (user_id, name, level, category, verified) VALUES (%s, %s, %s, %s, %s)",
-                (uid, sk["name"][:150], sk["level"], sk["category"][:80], 1 if sk.get("verified") else 0),
-            )
-
-    execute(
-        """
-        INSERT INTO dream_tracks
-            (id, user_id, company, role_title, sector, location, avg_comp, required_skills_json, weekly_tasks_json)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-        ON DUPLICATE KEY UPDATE
-            company = VALUES(company),
-            role_title = VALUES(role_title),
-            sector = VALUES(sector),
-            required_skills_json = VALUES(required_skills_json),
-            weekly_tasks_json = VALUES(weekly_tasks_json)
-        """,
+    existing_verified = {
+        str(r["name"]).lower(): bool(r.get("verified"))
+        for r in (db_skills or [])
+        if r.get("name")
+    }
+    skill_rows = [
         (
-            track["id"][:120],
             uid,
-            track["company"][:160],
-            track["role_title"][:180],
-            track["sector"][:80],
-            track["location"][:150],
-            track["avg_comp"][:120],
-            json.dumps(track["required_skills"]),
-            json.dumps(track["weekly_tasks"]),
-        ),
-    )
+            sk["name"][:150],
+            int(sk["level"]),
+            sk["category"][:80],
+            1 if (existing_verified.get(sk["name"].lower()) or sk.get("verified")) else 0,
+        )
+        for sk in result["skills"]
+        if str(sk.get("name") or "").strip()
+    ]
 
     cur_headline = (sp.get("headline") or "").strip()
     next_headline = (
@@ -349,24 +324,64 @@ def calibrate_student_roadmap(
         if not cur_headline or "AMPRIORA Member" in cur_headline or "Student Candidate" in cur_headline
         else cur_headline
     )
-    execute(
-        """
-        UPDATE student_profiles
-        SET calibration_completed = 1,
-            calibration_json = %s,
-            weekly_study_hours = %s,
-            target_company_id = %s,
-            headline = %s
-        WHERE user_id = %s
-        """,
-        (
-            json.dumps(cal),
-            int(cal["weekly_hours"]),
-            track["id"][:120],
-            next_headline[:255],
-            uid,
-        ),
-    )
+
+    with db_cursor() as cur:
+        if skill_rows:
+            cur.executemany(
+                """
+                INSERT INTO user_skills (user_id, name, level, category, verified)
+                VALUES (%s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    level = VALUES(level),
+                    category = VALUES(category),
+                    verified = GREATEST(verified, VALUES(verified))
+                """,
+                skill_rows,
+            )
+
+        cur.execute(
+            """
+            INSERT INTO dream_tracks
+                (id, user_id, company, role_title, sector, location, avg_comp, required_skills_json, weekly_tasks_json)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON DUPLICATE KEY UPDATE
+                company = VALUES(company),
+                role_title = VALUES(role_title),
+                sector = VALUES(sector),
+                required_skills_json = VALUES(required_skills_json),
+                weekly_tasks_json = VALUES(weekly_tasks_json)
+            """,
+            (
+                track["id"][:120],
+                uid,
+                track["company"][:160],
+                track["role_title"][:180],
+                track["sector"][:80],
+                track["location"][:150],
+                track["avg_comp"][:120],
+                json.dumps(track["required_skills"]),
+                json.dumps(track["weekly_tasks"]),
+            ),
+        )
+
+        cur.execute(
+            """
+            UPDATE student_profiles
+            SET calibration_completed = 1,
+                calibration_json = %s,
+                weekly_study_hours = %s,
+                target_company_id = %s,
+                headline = %s
+            WHERE user_id = %s
+            """,
+            (
+                json.dumps(cal),
+                int(cal["weekly_hours"]),
+                track["id"][:120],
+                next_headline[:255],
+                uid,
+            ),
+        )
     return result
 
 
@@ -579,63 +594,70 @@ def sync_full_profile(payload: ProfileFullSync, user: dict = Depends(get_current
         links_json = json.dumps(merged_links)
     else:
         links_json = json.dumps(old_links)
-    execute(
-        """
-        UPDATE student_profiles
-        SET university = %s,
-            headline = %s,
-            bio = %s,
-            target_company_id = %s,
-            weekly_study_hours = %s,
-            links_json = %s
-        WHERE user_id = %s
-        """,
-        (
-            (payload.university if payload.university is not None else current.get("university", ""))[:200],
-            (payload.headline if payload.headline is not None else current.get("headline", ""))[:255],
-            payload.bio if payload.bio is not None else current.get("bio", ""),
-            (payload.target_company_id if payload.target_company_id is not None else current.get("target_company_id", ""))[:120],
-            payload.weekly_study_hours if payload.weekly_study_hours is not None else int(current.get("weekly_study_hours") or 10),
-            links_json,
-            user["id"],
-        ),
-    )
+    with db_cursor() as cur:
+        cur.execute(
+            """
+            UPDATE student_profiles
+            SET university = %s,
+                headline = %s,
+                bio = %s,
+                target_company_id = %s,
+                weekly_study_hours = %s,
+                links_json = %s
+            WHERE user_id = %s
+            """,
+            (
+                (payload.university if payload.university is not None else current.get("university", ""))[:200],
+                (payload.headline if payload.headline is not None else current.get("headline", ""))[:255],
+                payload.bio if payload.bio is not None else current.get("bio", ""),
+                (payload.target_company_id if payload.target_company_id is not None else current.get("target_company_id", ""))[:120],
+                payload.weekly_study_hours if payload.weekly_study_hours is not None else int(current.get("weekly_study_hours") or 10),
+                links_json,
+                user["id"],
+            ),
+        )
 
-    if payload.skills is not None:
-        execute("DELETE FROM user_skills WHERE user_id = %s", (user["id"],))
-        for sk in payload.skills:
-            clean = sk.name.strip()[:150]
-            if clean:
-                execute(
+        if payload.skills is not None:
+            cur.execute("DELETE FROM user_skills WHERE user_id = %s", (user["id"],))
+            skill_rows = [
+                (user["id"], sk.name.strip()[:150], sk.level, sk.category[:80], 1 if sk.verified else 0)
+                for sk in payload.skills
+                if sk.name.strip()
+            ]
+            if skill_rows:
+                cur.executemany(
                     """
                     INSERT INTO user_skills (user_id, name, level, category, verified)
                     VALUES (%s, %s, %s, %s, %s)
                     ON DUPLICATE KEY UPDATE level = VALUES(level), category = VALUES(category), verified = VALUES(verified)
                     """,
-                    (user["id"], clean, sk.level, sk.category[:80], 1 if sk.verified else 0),
+                    skill_rows,
                 )
 
-    if payload.items is not None:
-        valid_types = {"project", "experience", "achievement", "education", "certification"}
-        execute("DELETE FROM profile_items WHERE user_id = %s", (user["id"],))
-        for it in payload.items:
-            t = it.item_type.strip().lower()
-            if t in valid_types and it.title.strip():
-                execute(
+        if payload.items is not None:
+            valid_types = {"project", "experience", "achievement", "education", "certification"}
+            cur.execute("DELETE FROM profile_items WHERE user_id = %s", (user["id"],))
+            item_rows = [
+                (
+                    user["id"],
+                    it.item_type.strip().lower(),
+                    it.external_id[:100],
+                    it.title.strip()[:220],
+                    it.subtitle[:220],
+                    it.period[:120],
+                    it.description,
+                    json.dumps(it.metadata),
+                )
+                for it in payload.items
+                if it.item_type.strip().lower() in valid_types and it.title.strip()
+            ]
+            if item_rows:
+                cur.executemany(
                     """
                     INSERT INTO profile_items (user_id, item_type, external_id, title, subtitle, period, description, metadata_json)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """,
-                    (
-                        user["id"],
-                        t,
-                        it.external_id[:100],
-                        it.title.strip()[:220],
-                        it.subtitle[:220],
-                        it.period[:120],
-                        it.description,
-                        json.dumps(it.metadata),
-                    ),
+                    item_rows,
                 )
 
     return {"ok": True}
