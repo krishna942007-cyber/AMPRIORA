@@ -760,7 +760,7 @@ window.AMPRIORA_CAREER = (function () {
     const fileInput = document.getElementById('re-file');
     const statusBox = document.getElementById('re-status');
     const submitBtn = document.getElementById('re-submit-btn');
-    const runSync = (rawText, fileName = '') => {
+    const runSync = async (rawText, fileName = '') => {
       const replaceExisting = document.getElementById('re-replace').checked;
       const res = S.extractResumeIntoProfile(rawText, replaceExisting, { preserveAccountIdentity: true });
       window.AMPRIORA_UI.closeModal();
@@ -768,6 +768,19 @@ window.AMPRIORA_CAREER = (function () {
       window.AMPRIORA_UI.toast(
         `Analyzed ${label}${res.skillsCount} skill(s), ${res.projectsCount} project(s), ${res.experienceCount} experience & ${res.achievementsCount || 0} achievement(s)!`
       );
+      if (
+        S.get().authRole === 'student' &&
+        typeof window !== 'undefined' &&
+        window.location &&
+        /^https?:/i.test(window.location.protocol)
+      ) {
+        try {
+          if (res?.syncPromise) {
+            await Promise.race([res.syncPromise, new Promise((r) => setTimeout(r, 2200))]);
+          }
+        } catch (_) {}
+        window.location.href = 'calibration.html';
+      }
     };
     if (fileInput) {
       fileInput.onchange = async () => {

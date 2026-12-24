@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS student_profiles (
     weekly_study_hours INT NOT NULL DEFAULT 10,
     xp INT NOT NULL DEFAULT 0,
     streak_days INT NOT NULL DEFAULT 1,
+    calibration_completed TINYINT(1) NOT NULL DEFAULT 0,
+    calibration_json JSON NULL,
     links_json JSON NULL,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE

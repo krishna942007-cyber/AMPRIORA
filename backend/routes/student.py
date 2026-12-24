@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from database import execute, fetch_all, fetch_one
+from roadmap_ai import analyze_resume_and_qa_roadmap
 from security import get_current_user
 
 router = APIRouter(prefix="/api", tags=["student"])
@@ -88,6 +89,11 @@ class SprintSubmitRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=220)
     summary: str = Field(..., min_length=1, max_length=5000)
     proof_link: str = ""
+
+
+class CalibrateRoadmapRequest(BaseModel):
+    answers: dict[str, Any] = Field(default_factory=dict)
+    profile: Optional[dict[str, Any]] = None
 
 
 @router.get("/profile")
@@ -237,6 +243,131 @@ def toggle_roadmap(payload: RoadmapToggleRequest, user: dict = Depends(get_curre
             (user["id"],),
         )
     return {"ok": True, "task_id": payload.task_id, "completed": payload.completed}
+
+
+@router.post("/student/reset-calibration")
+def reset_calibration(user: dict = Depends(get_current_user)) -> dict:
+    if user.get("role") != "student":
+        return {"ok": True}
+    execute("UPDATE student_profiles SET calibration_completed = 0 WHERE user_id = %s", (user["id"],))
+    return {"ok": True}
+
+
+@router.post("/student/calibrate-roadmap")
+def calibrate_student_roadmap(
+    payload: CalibrateRoadmapRequest,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    uid = int(user["id"])
+    if user.get("role") != "student":
+        raise HTTPException(status_code=403, detail="Roadmap calibration is for student accounts.")
+
+    sp = fetch_one("SELECT * FROM student_profiles WHERE user_id = %s", (uid,)) or {}
+    if not sp:
+        handle = re.sub(r"[^a-z0-9]+", "-", (user.get("name") or "student").lower()).strip("-") or "student"
+        execute("INSERT INTO student_profiles (user_id, handle) VALUES (%s, %s)", (uid, handle))
+        sp = fetch_one("SELECT * FROM student_profiles WHERE user_id = %s", (uid,)) or {}
+
+    db_skills = fetch_all(
+        "SELECT name, level, category, verified FROM user_skills WHERE user_id = %s ORDER BY level DESC",
+        (uid,),
+    )
+    db_items = fetch_all(
+        "SELECT item_type, title FROM profile_items WHERE user_id = %s",
+        (uid,),
+    )
+    client_profile = payload.profile if isinstance(payload.profile, dict) else {}
+    merged_skills = client_profile.get("skills") if client_profile.get("skills") else db_skills
+    merged_projects = (
+        client_profile.get("projects")
+        if isinstance(client_profile.get("projects"), list) and client_profile.get("projects")
+        else [it for it in db_items if it.get("item_type") == "project"]
+    )
+    merged_experience = (
+        client_profile.get("experience")
+        if isinstance(client_profile.get("experience"), list) and client_profile.get("experience")
+        else [it for it in db_items if it.get("item_type") == "experience"]
+    )
+
+    merged_profile = {
+        "headline": client_profile.get("headline") or sp.get("headline") or "",
+        "university": client_profile.get("university") or sp.get("university") or "",
+        "skills": merged_skills or [],
+        "projects": merged_projects or [],
+        "experience": merged_experience or [],
+    }
+
+    result = analyze_resume_and_qa_roadmap(merged_profile, payload.answers, user_id=uid)
+    cal = result["calibration"]
+    track = result["track"]
+
+    for sk in result["skills"]:
+        existing = fetch_one(
+            "SELECT id, verified FROM user_skills WHERE user_id = %s AND LOWER(name) = %s",
+            (uid, sk["name"].lower()),
+        )
+        if existing:
+            keep_verified = 1 if (existing["verified"] or sk.get("verified")) else 0
+            execute(
+                "UPDATE user_skills SET level = %s, category = %s, verified = %s WHERE id = %s",
+                (sk["level"], sk["category"], keep_verified, existing["id"]),
+            )
+        else:
+            execute(
+                "INSERT INTO user_skills (user_id, name, level, category, verified) VALUES (%s, %s, %s, %s, %s)",
+                (uid, sk["name"][:150], sk["level"], sk["category"][:80], 1 if sk.get("verified") else 0),
+            )
+
+    execute(
+        """
+        INSERT INTO dream_tracks
+            (id, user_id, company, role_title, sector, location, avg_comp, required_skills_json, weekly_tasks_json)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON DUPLICATE KEY UPDATE
+            company = VALUES(company),
+            role_title = VALUES(role_title),
+            sector = VALUES(sector),
+            required_skills_json = VALUES(required_skills_json),
+            weekly_tasks_json = VALUES(weekly_tasks_json)
+        """,
+        (
+            track["id"][:120],
+            uid,
+            track["company"][:160],
+            track["role_title"][:180],
+            track["sector"][:80],
+            track["location"][:150],
+            track["avg_comp"][:120],
+            json.dumps(track["required_skills"]),
+            json.dumps(track["weekly_tasks"]),
+        ),
+    )
+
+    cur_headline = (sp.get("headline") or "").strip()
+    next_headline = (
+        cal["target_role"]
+        if not cur_headline or "AMPRIORA Member" in cur_headline or "Student Candidate" in cur_headline
+        else cur_headline
+    )
+    execute(
+        """
+        UPDATE student_profiles
+        SET calibration_completed = 1,
+            calibration_json = %s,
+            weekly_study_hours = %s,
+            target_company_id = %s,
+            headline = %s
+        WHERE user_id = %s
+        """,
+        (
+            json.dumps(cal),
+            int(cal["weekly_hours"]),
+            track["id"][:120],
+            next_headline[:255],
+            uid,
+        ),
+    )
+    return result
 
 
 @router.get("/tracks")
@@ -517,6 +648,8 @@ def bootstrap_state(user: dict = Depends(get_current_user)) -> dict:
     profile = fetch_one("SELECT * FROM student_profiles WHERE user_id = %s", (uid,)) or {}
     if profile:
         profile["links"] = _parse_json_field(profile.get("links_json"), {})
+        profile["calibration"] = _parse_json_field(profile.get("calibration_json"), None)
+        profile["calibration_completed"] = bool(profile.get("calibration_completed"))
 
     skills = fetch_all(
         "SELECT id, name, level, category, verified FROM user_skills WHERE user_id = %s ORDER BY level DESC",

@@ -176,8 +176,8 @@ def _seed_initial_data() -> None:
             execute(
                 """
                 INSERT INTO student_profiles
-                    (user_id, handle, university, headline, bio, target_company_id, weekly_study_hours, xp, streak_days, links_json)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    (user_id, handle, university, headline, bio, target_company_id, weekly_study_hours, xp, streak_days, calibration_completed, links_json)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     sid,
@@ -189,6 +189,7 @@ def _seed_initial_data() -> None:
                     12,
                     1420,
                     7,
+                    1,
                     json.dumps(
                         {
                             "github": f"github.com/{shandle}",
@@ -249,6 +250,8 @@ def _ensure_schema_upgrades() -> None:
     """Apply safe idempotent column upgrades to pre-existing MySQL installs."""
     upgrades = [
         "ALTER TABLE users ADD COLUMN email_verified TINYINT(1) NOT NULL DEFAULT 0",
+        "ALTER TABLE student_profiles ADD COLUMN calibration_completed TINYINT(1) NOT NULL DEFAULT 0",
+        "ALTER TABLE student_profiles ADD COLUMN calibration_json JSON NULL",
         "ALTER TABLE sprint_submissions MODIFY COLUMN status ENUM('Active', 'Pending', 'Verified', 'Needs Revision') NOT NULL DEFAULT 'Pending'",
         "ALTER TABLE mentor_sessions ADD COLUMN sector VARCHAR(80) NOT NULL DEFAULT 'Tech'",
         "ALTER TABLE mentor_sessions ADD COLUMN mode VARCHAR(120) DEFAULT 'Video + Coaching'",

@@ -21,6 +21,7 @@ from resume_ai import (
     record_resume_feedback,
 )
 from resume_extractor import extract_resume_text_from_bytes
+from roadmap_ai import analyze_resume_and_qa_roadmap
 from security import get_optional_user, require_roles
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
@@ -236,3 +237,21 @@ async def ai_resume_extract_text(file: UploadFile = File(...)) -> dict:
     if len(raw) > 6 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Resume file exceeds 6 MB limit.")
     return extract_resume_text_from_bytes(raw, file.filename or "")
+
+
+class RoadmapAnalyzeRequest(BaseModel):
+    profile: dict[str, Any] = Field(default_factory=dict)
+    answers: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/roadmap-analyze")
+def ai_roadmap_analyze(
+    payload: RoadmapAnalyzeRequest,
+    request: Request,
+    user: Optional[dict] = Depends(get_optional_user),
+) -> dict:
+    quota = enforce_ai_rate_limit(user=user, request=request, scope="roadmap_analyze", max_requests=20, window_seconds=60)
+    uid = int(user["id"]) if user else None
+    res = analyze_resume_and_qa_roadmap(payload.profile, payload.answers, user_id=uid)
+    res["rate_limit"] = quota
+    return res

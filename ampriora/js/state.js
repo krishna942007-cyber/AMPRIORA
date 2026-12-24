@@ -193,6 +193,9 @@ window.AMPRIORA_STATE = (function () {
           if (bp.headline !== undefined && bp.headline !== null) state.profile.headline = bp.headline;
           if (bp.bio !== undefined && bp.bio !== null) state.profile.bio = bp.bio;
           if (bp.target_company_id !== undefined) state.profile.targetCompanyId = bp.target_company_id || '';
+          if (typeof bp.weekly_study_hours === 'number') state.profile.weeklyStudyHours = bp.weekly_study_hours;
+          state.profile.calibrationCompleted = Boolean(bp.calibration_completed);
+          state.profile.calibration = bp.calibration && typeof bp.calibration === 'object' ? bp.calibration : null;
           if (typeof bp.xp === 'number') state.profile.xp = bp.xp;
           if (typeof bp.streak_days === 'number') state.profile.streakDays = bp.streak_days;
           if (bp.links && typeof bp.links === 'object') {
@@ -347,7 +350,10 @@ window.AMPRIORA_STATE = (function () {
             demandTrend: `Personal Target · ${tr.sector || 'Tech'}`,
             summary: `Target roadmap built for ${tr.role_title} at ${tr.company}.`,
             skillsList: (tr.requiredSkills || []).map((s) => s.name || s),
-            extraProps: { isCustom: true }
+            extraProps: {
+              isCustom: true,
+              customRoadmap: Array.isArray(tr.weeklyTasks) && tr.weeklyTasks.length ? tr.weeklyTasks : null
+            }
           })
         );
       }
@@ -535,6 +541,20 @@ window.AMPRIORA_STATE = (function () {
         }));
       }
       notify();
+      try {
+        const pageFile = (window.location?.pathname?.split('/').pop() || 'index.html').toLowerCase();
+        if (
+          state.authRole === 'student' &&
+          state.isAuthenticated &&
+          !state.profile.calibrationCompleted &&
+          typeof window !== 'undefined' &&
+          window.location &&
+          /^https?:/i.test(window.location.protocol) &&
+          !['calibration.html', 'signup.html', 'policies.html', 'loading.html'].includes(pageFile)
+        ) {
+          window.location.href = 'calibration.html';
+        }
+      } catch (_) {}
       return true;
     });
   }
@@ -652,6 +672,9 @@ window.AMPRIORA_STATE = (function () {
       state.profile.availability = '';
       state.profile.bio = '';
       state.profile.targetCompanyId = '';
+      state.profile.weeklyStudyHours = 10;
+      state.profile.calibrationCompleted = false;
+      state.profile.calibration = null;
       state.profile.xp = 150;
       state.profile.streakDays = 1;
       state.profile.skills = [];
@@ -964,7 +987,12 @@ window.AMPRIORA_STATE = (function () {
       publicPage: 'landing', // 'landing' | 'login' | 'signup'
       currentView: 'dashboard',
       theme: 'light',
-      profile: clone(data.defaultProfile),
+      profile: {
+        ...clone(data.defaultProfile),
+        calibrationCompleted: true,
+        calibration: null,
+        weeklyStudyHours: 10
+      },
       mentorProfile: clone(data.mentorProfile),
       adminProfile: clone(data.adminProfile),
       mentorData: clone(data.mentorSuite),
@@ -1043,7 +1071,15 @@ window.AMPRIORA_STATE = (function () {
     }
     const boot = window.AMPRIORA_BOOT;
     if (boot) {
-      if (boot.publicPage) {
+      if (boot.publicPage === 'calibration') {
+        base.publicPage = 'calibration';
+        base.currentView = 'calibration';
+        if (!base.isAuthenticated) {
+          try {
+            if (localStorage.getItem(TOKEN_KEY)) base.isAuthenticated = true;
+          } catch (_) {}
+        }
+      } else if (boot.publicPage) {
         base.isAuthenticated = false;
         base.publicPage = boot.publicPage;
       } else if (boot.view) {
@@ -1234,6 +1270,39 @@ window.AMPRIORA_STATE = (function () {
       .join('')
       .toUpperCase() || 'TR';
 
+    const customRoadmap = Array.isArray(extraProps.customRoadmap) && extraProps.customRoadmap.length
+      ? extraProps.customRoadmap
+      : [
+          {
+            phase: `Phase 01 · ${company} Core Skills`,
+            tag: 'Weeks 1–3',
+            tasks: requiredSkills.slice(0, 2).map((sk, idx) => ({
+              id: `${id}-t${idx + 1}`,
+              title: `Reach ${sk.target}% proficiency & build proof in ${sk.name}`,
+              category: idx === 0 ? 'Core Skill' : 'Project',
+              skillBoost: sk.name,
+              boostAmt: 18,
+              estHours: '8h',
+              linkView: sec === 'Tech' || sec === 'Banking' || sec === 'Sports' || sec === 'Dance & Arts' ? 'proof-sprints' : 'assessments'
+            }))
+          },
+          {
+            phase: 'Phase 02 · Portfolio & Interview Readiness',
+            tag: 'Weeks 4–5',
+            tasks: [
+              {
+                id: `${id}-t3`,
+                title: `Tailor Resume & Practice ${role} Pitch in Speaking Coach`,
+                category: 'Interview',
+                skillBoost: requiredSkills[requiredSkills.length - 1].name,
+                boostAmt: 15,
+                estHours: '4h',
+                linkView: 'personality'
+              }
+            ]
+          }
+        ];
+
     return {
       id,
       company,
@@ -1246,36 +1315,7 @@ window.AMPRIORA_STATE = (function () {
       demandTrend: demandTrend || `${sec} Track`,
       summary: summary || `Targeted readiness roadmap for ${role} at ${company} (${sec}).`,
       requiredSkills,
-      roadmap: [
-        {
-          phase: `Phase 01 · ${company} Core Skills`,
-          tag: 'Weeks 1–3',
-          tasks: requiredSkills.slice(0, 2).map((sk, idx) => ({
-            id: `${id}-t${idx + 1}`,
-            title: `Reach ${sk.target}% proficiency & build proof in ${sk.name}`,
-            category: idx === 0 ? 'Core Skill' : 'Project',
-            skillBoost: sk.name,
-            boostAmt: 18,
-            estHours: '8h',
-            linkView: sec === 'Tech' || sec === 'Banking' || sec === 'Sports' || sec === 'Dance & Arts' ? 'proof-sprints' : 'assessments'
-          }))
-        },
-        {
-          phase: 'Phase 02 · Portfolio & Interview Readiness',
-          tag: 'Weeks 4–5',
-          tasks: [
-            {
-              id: `${id}-t3`,
-              title: `Tailor Resume & Practice ${role} Pitch in Speaking Coach`,
-              category: 'Interview',
-              skillBoost: requiredSkills[requiredSkills.length - 1].name,
-              boostAmt: 15,
-              estHours: '4h',
-              linkView: 'personality'
-            }
-          ]
-        }
-      ],
+      roadmap: customRoadmap,
       ...extraProps
     };
   }
@@ -2880,6 +2920,7 @@ window.AMPRIORA_STATE = (function () {
         state.profile.headline = `${parsed.skills.slice(0, 3).map((s) => s.name).join(' · ')} Candidate`;
       }
       state.profile.bio = `Resume-verified profile (${parsed.experience.length} experience, ${parsed.projects.length} project(s), ${state.profile.achievements.length} achievement(s), ${state.profile.skills.length} extracted skills).`;
+      state.profile.calibrationCompleted = false;
     } else {
       parsed.skills.forEach((skillObj) => {
         const existing = state.profile.skills.find((s) => s.name.toLowerCase() === skillObj.name.toLowerCase());
@@ -2899,7 +2940,10 @@ window.AMPRIORA_STATE = (function () {
         type: 'profile'
       });
     }
-    _syncProfileToBackend();
+    const syncPromise = _syncProfileToBackend();
+    if (replaceWithParsed && hasResumeBody && options?.resetCalibration !== false) {
+      _apiPost('/student/reset-calibration', {});
+    }
     notify();
     return {
       addedSkills,
@@ -2909,7 +2953,8 @@ window.AMPRIORA_STATE = (function () {
       educationCount: parsed.education.length,
       achievementsCount: parsed.achievements.length,
       certificationsCount: parsed.certifications.length,
-      totalChanges
+      totalChanges,
+      syncPromise
     };
   }
 
@@ -3292,6 +3337,7 @@ window.AMPRIORA_STATE = (function () {
     let resumeNameMismatch = false;
     let extractedName = '';
     if (mode === 'resume') {
+      state.profile.calibrationCompleted = false;
       const parsed = _parseResumeContent(resumeText, resumeFileName);
       const detectedSkills = parsed.skills.map((s) => ({ ...s, category: s.category || 'Extracted' }));
 
@@ -3373,11 +3419,12 @@ window.AMPRIORA_STATE = (function () {
       profileSnapshot: state.profile,
       workspaceSnapshot: _captureUserWorkspace()
     });
+    let syncPromise = Promise.resolve(null);
     if (form && form.email) {
       if (skipBackendSignup) {
-        _syncProfileToBackend();
+        syncPromise = _syncProfileToBackend();
       } else {
-        _apiPost('/auth/signup', {
+        syncPromise = _apiPost('/auth/signup', {
           name: state.profile.name,
           email: state.profile.email,
           password: form.password || 'ampriora2026',
@@ -3393,8 +3440,9 @@ window.AMPRIORA_STATE = (function () {
             try {
               localStorage.setItem(TOKEN_KEY, res.token);
             } catch (_) {}
-            _syncProfileToBackend();
+            return _syncProfileToBackend();
           }
+          return null;
         });
       }
     }
@@ -3403,7 +3451,8 @@ window.AMPRIORA_STATE = (function () {
       ok: true,
       resumeNameMismatch,
       extractedName,
-      accountName: state.profile.name
+      accountName: state.profile.name,
+      syncPromise
     };
   }
 
@@ -4365,6 +4414,153 @@ window.AMPRIORA_STATE = (function () {
     });
   }
 
+  function resetCalibrationStatus() {
+    state.profile.calibrationCompleted = false;
+    _apiPost('/student/reset-calibration', {});
+    notify();
+  }
+
+  function openCalibrationView() {
+    state.publicPage = 'calibration';
+    state.currentView = 'calibration';
+    notify();
+  }
+
+  async function submitCalibrationRoadmap(answers = {}) {
+    const cleanAnswers = {
+      goal_type: String(answers.goal_type || 'placement'),
+      target_domain: String(answers.target_domain || 'Auto'),
+      target_role: String(answers.target_role || state.profile.headline || 'Career Readiness Candidate').trim(),
+      target_company: String(answers.target_company || 'Personal Career Goal').trim(),
+      timeline: String(answers.timeline || '1_to_3m'),
+      weekly_hours: Math.max(3, Math.min(50, Number(answers.weekly_hours) || 10)),
+      primary_blocker: String(answers.primary_blocker || 'projects_proof'),
+      skill_ratings: answers.skill_ratings && typeof answers.skill_ratings === 'object' ? answers.skill_ratings : {},
+      mini_checks: Array.isArray(answers.mini_checks) ? answers.mini_checks : []
+    };
+
+    const profileSnapshot = {
+      headline: state.profile.headline || '',
+      university: state.profile.university || '',
+      skills: clone(state.profile.skills || []),
+      projects: clone(state.profile.projects || []),
+      experience: clone(state.profile.experience || [])
+    };
+
+    let res = null;
+    if (API_BASE && typeof fetch === 'function') {
+      try {
+        const tok = localStorage.getItem(TOKEN_KEY);
+        if (tok) {
+          const resp = await fetch(`${API_BASE}/student/calibrate-roadmap`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${tok}`
+            },
+            body: JSON.stringify({ answers: cleanAnswers, profile: profileSnapshot })
+          });
+          if (resp.ok) {
+            res = await resp.json().catch(() => null);
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (!res || !res.ok) {
+      // Deterministic offline/local calibration fallback
+      const sec = cleanAnswers.target_domain !== 'Auto' ? cleanAnswers.target_domain : 'Tech';
+      const ratingScores = { beginner: 46, intermediate: 72, interview_ready: 85 };
+      const bonusBySkill = {};
+      cleanAnswers.mini_checks.forEach((chk) => {
+        const k = String(chk?.skill || '').toLowerCase();
+        if (k) bonusBySkill[k] = (bonusBySkill[k] || 0) + (chk.is_correct ? 6 : -6);
+      });
+      const calSkills = (state.profile.skills || []).map((sk) => {
+        if (sk.verified) return { ...sk };
+        const rKey = String(cleanAnswers.skill_ratings[sk.name] || '').toLowerCase();
+        const base = ratingScores[rKey] || Number(sk.level) || 65;
+        const lvl = Math.max(32, Math.min(89, base + (bonusBySkill[sk.name.toLowerCase()] || 0)));
+        return { ...sk, level: lvl };
+      });
+      const strengths = calSkills.filter((s) => s.level >= 72).map((s) => s.name).slice(0, 4);
+      const gaps = [...calSkills].sort((a, b) => a.level - b.level).filter((s) => s.level < 75).map((s) => s.name).slice(0, 4);
+      const tid = `cal-${cleanAnswers.target_company.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'goal'}`;
+      const diag = `Based on your resume (${(state.profile.projects || []).length} project(s)) and ${cleanAnswers.weekly_hours}h/week calibration plan for ${cleanAnswers.target_role}, focus first on ${gaps.slice(0, 2).join(' & ') || sec}.`;
+      const builtTrack = _buildTrackTemplate({
+        id: tid,
+        company: cleanAnswers.target_company,
+        role: cleanAnswers.target_role,
+        sector: sec,
+        location: 'India / Hybrid',
+        avgComp: 'Calibrated Personal Roadmap',
+        skillsList: calSkills.slice(0, 5).map((s) => s.name),
+        extraProps: { isCustom: true }
+      });
+      res = {
+        ok: true,
+        skills: calSkills,
+        calibration: { ...cleanAnswers, target_domain: sec, strengths, priority_gaps: gaps, diagnosis_summary: diag, provider_used: 'local_engine' },
+        track: {
+          id: tid,
+          company: builtTrack.company,
+          role_title: builtTrack.role,
+          sector: builtTrack.sector,
+          required_skills: builtTrack.requiredSkills,
+          weekly_tasks: builtTrack.roadmap
+        }
+      };
+    }
+
+    if (Array.isArray(res.skills) && res.skills.length) {
+      state.profile.skills = res.skills.map((s) => ({
+        name: s.name,
+        level: Number(s.level) || 60,
+        category: s.category || 'Technical',
+        verified: Boolean(s.verified)
+      }));
+    }
+    state.profile.calibrationCompleted = true;
+    state.profile.calibration = res.calibration || cleanAnswers;
+    state.profile.weeklyStudyHours = Number(res.calibration?.weekly_hours || cleanAnswers.weekly_hours) || 10;
+    if (res.track) {
+      const hydratedTrack = _buildTrackTemplate({
+        id: res.track.id,
+        company: res.track.company,
+        role: res.track.role_title,
+        sector: res.track.sector || 'Tech',
+        location: res.track.location || 'India / Hybrid',
+        avgComp: res.track.avg_comp || 'Calibrated Personal Roadmap',
+        demandTrend: `Calibrated Roadmap · ${res.track.sector || 'Tech'}`,
+        summary: res.calibration?.diagnosis_summary || `Calibrated roadmap for ${res.track.role_title}.`,
+        skillsList: (res.track.required_skills || []).map((s) => s.name || s),
+        extraProps: {
+          isCustom: true,
+          customRoadmap: Array.isArray(res.track.weekly_tasks) && res.track.weekly_tasks.length ? res.track.weekly_tasks : null
+        }
+      });
+      state.customTracks = [hydratedTrack, ...(state.customTracks || []).filter((t) => t.id !== hydratedTrack.id)];
+      state.profile.targetCompanyId = hydratedTrack.id;
+    }
+    state.activityLog.unshift({
+      text: `Calibrated personalized ${res.track?.sector || 'Career'} roadmap (${cleanAnswers.weekly_hours}h/week) from Resume + Q&A`,
+      time: 'Just now',
+      type: 'roadmap'
+    });
+    state.publicPage = 'landing';
+    state.currentView = 'dashboard';
+    state.isAuthenticated = true;
+    _saveLocalAccount({
+      email: state.profile.email,
+      role: 'student',
+      name: state.profile.name,
+      profileSnapshot: state.profile,
+      workspaceSnapshot: _captureUserWorkspace()
+    });
+    notify();
+    return res;
+  }
+
   return {
     get,
     subscribe,
@@ -4476,6 +4672,9 @@ window.AMPRIORA_STATE = (function () {
     deleteOwnAccount,
     submitMentorVerificationProof,
     hydrateFromBackend,
+    submitCalibrationRoadmap,
+    resetCalibrationStatus,
+    openCalibrationView,
     refreshOpportunities,
     syncProfileToBackend: _syncProfileToBackend,
     notify

@@ -1143,6 +1143,444 @@ window.AMPRIORA_UI = (function () {
     `;
   }
 
+  function getCalibrationQuestionsForProfile(profile) {
+    const skills = Array.isArray(profile?.skills) ? profile.skills : [];
+    const blob = `${profile?.headline || ''} ${skills.map((s) => s.name).join(' ')}`.toLowerCase();
+    let defaultDomain = 'Tech';
+    if (/(bank|finance|kyc|credit|audit|tally|excel|commerce)/.test(blob)) defaultDomain = 'Banking';
+    else if (/(sport|coach|cricket|football|athletic|fitness)/.test(blob)) defaultDomain = 'Sports';
+    else if (/(dance|choreo|kathak|stage|performing|arts)/.test(blob)) defaultDomain = 'Dance & Arts';
+
+    const checkBank = [
+      {
+        match: /python/,
+        skill: 'Python',
+        question: 'Which Python data structure gives O(1) average lookup by key?',
+        options: ['List', 'Dictionary (dict)', 'Tuple', 'Linked List'],
+        correctIdx: 1
+      },
+      {
+        match: /sql|database|mysql|analytics/,
+        skill: 'SQL & Data Analytics',
+        question: 'Which SQL clause filters grouped aggregate rows (like COUNT > 5)?',
+        options: ['WHERE', 'ORDER BY', 'HAVING', 'DISTINCT'],
+        correctIdx: 2
+      },
+      {
+        match: /react|javascript|typescript|node|web|html/,
+        skill: 'JavaScript & React',
+        question: 'In React, which hook runs side effects like fetching API data after render?',
+        options: ['useState', 'useEffect', 'useRef', 'useId'],
+        correctIdx: 1
+      },
+      {
+        match: /java|c\+\+|dsa|algorithm|data structure/,
+        skill: 'Data Structures & Algorithms',
+        question: 'Which traversal of a Binary Search Tree visits nodes in sorted ascending order?',
+        options: ['Pre-order', 'In-order', 'Post-order', 'Level-order'],
+        correctIdx: 1
+      },
+      {
+        match: /bank|kyc|finance|credit|audit|excel/,
+        skill: 'Banking & Financial Literacy',
+        question: 'In banking KYC onboarding, what is the main purpose of Customer Due Diligence (CDD)?',
+        options: ['Increasing branch footfall', 'Verifying identity & preventing financial fraud/AML', 'Setting ATM limits', 'Marketing credit cards'],
+        correctIdx: 1
+      },
+      {
+        match: /sport|coach|athletic|fitness/,
+        skill: 'Sports Coaching & Tactics',
+        question: 'Why do athletes track workload spikes (Acute:Chronic Workload Ratio)?',
+        options: ['To shorten warmups', 'To reduce overtraining injury risk while improving fitness', 'To avoid team selection', 'To replace nutrition plans'],
+        correctIdx: 1
+      },
+      {
+        match: /dance|choreo|stage|kathak|arts/,
+        skill: 'Choreography & Stage Direction',
+        question: 'What makes a 60-second performance audition reel strongest for selectors?',
+        options: ['Long slow intro credits', 'Clean framing, musicality variety, and strong opening 10 seconds', 'Heavy screen filters', 'Only wide group shots'],
+        correctIdx: 1
+      }
+    ];
+
+    const matchedChecks = checkBank.filter((q) => q.match.test(blob)).slice(0, 2);
+    const fallbackChecks = [
+      {
+        skill: skills[0]?.name || 'Problem Solving',
+        question: 'In a project interview, what explains your engineering or work impact best?',
+        options: ['Listing library names only', 'Problem -> Your action -> Measurable result', 'Reading code line-by-line', 'Skipping trade-offs'],
+        correctIdx: 1
+      },
+      {
+        skill: 'Communication & STAR',
+        question: 'What does the "R" stand for in the STAR behavioral interview framework?',
+        options: ['Routine', 'Result (quantified outcome)', 'Requirement', 'Review'],
+        correctIdx: 1
+      }
+    ];
+    while (matchedChecks.length < 2) {
+      matchedChecks.push(fallbackChecks[matchedChecks.length]);
+    }
+    return {
+      defaultDomain,
+      topSkills: skills.slice(0, 4),
+      miniChecks: matchedChecks
+    };
+  }
+
+  let calUploadVisible = false;
+
+  function renderCalibrationPage() {
+    const st = S.get();
+    if (!st.isAuthenticated) {
+      return `
+        <div class="aurora-auth-page">
+          <canvas id="auth-aurora-canvas" class="aurora-bg-canvas"></canvas>
+          ${renderAuroraTopbar('Career Calibration · Login Required')}
+          <main class="aurora-stage">
+            <div class="aurora-card-wrap">
+              <div class="aurora-card" style="text-align:center;">
+                <h1 style="font-size:1.5rem; margin-bottom:8px;">Sign in to continue calibration</h1>
+                <p style="color:rgba(226,232,240,0.78); font-size:0.88rem; margin-bottom:18px;">Please log in to your Student account to answer the resume calibration questions.</p>
+                <a href="login.html" class="btn btn-primary" style="width:100%;">Go to Log In →</a>
+              </div>
+            </div>
+          </main>
+          ${renderAuroraFooter()}
+        </div>
+      `;
+    }
+
+    if (st.authRole !== 'student') {
+      const target = st.authRole === 'mentor' ? 'mentor-dashboard' : 'admin-dashboard';
+      return `
+        <div class="aurora-auth-page">
+          <canvas id="auth-aurora-canvas" class="aurora-bg-canvas"></canvas>
+          ${renderAuroraTopbar('Account Ready')}
+          <main class="aurora-stage">
+            <div class="aurora-card-wrap">
+              <div class="aurora-card" style="text-align:center;">
+                <h1 style="font-size:1.5rem; margin-bottom:8px;">Calibration is for Student accounts</h1>
+                <p style="color:rgba(226,232,240,0.78); font-size:0.88rem; margin-bottom:18px;">Your ${esc(st.authRole)} hub is ready.</p>
+                <button type="button" class="btn btn-primary" style="width:100%;" onclick="AMPRIORA_STATE.setView('${target}'); if(/^https?:/i.test(location.protocol)) location.href='dashboard.html';">Open ${esc(st.authRole)} Hub →</button>
+              </div>
+            </div>
+          </main>
+          ${renderAuroraFooter()}
+        </div>
+      `;
+    }
+
+    const p = st.profile || {};
+    const calMeta = getCalibrationQuestionsForProfile(p);
+    const hasResumeData = (p.skills?.length || 0) > 0 || (p.projects?.length || 0) > 0 || (p.experience?.length || 0) > 0;
+    const prevCal = p.calibration || {};
+    const activeTrack = S.getDreamCompany();
+    const defaultRole = prevCal.target_role || (!activeTrack.isPlaceholder ? activeTrack.role : p.headline) || '';
+    const defaultCompany = prevCal.target_company || (!activeTrack.isPlaceholder ? activeTrack.company : 'Personal Target Goal') || 'Personal Target Goal';
+    const defaultDomain = prevCal.target_domain || calMeta.defaultDomain || 'Tech';
+    const showUploadCard = !hasResumeData || calUploadVisible;
+
+    return `
+      <div class="aurora-auth-page">
+        <canvas id="auth-aurora-canvas" class="aurora-bg-canvas"></canvas>
+        ${renderAuroraTopbar('Step Final · Resume + Career Calibration Questions')}
+
+        <main class="aurora-stage">
+          <div class="aurora-hero-caption">
+            <h2>Fine-tune your <span class="gradient-text">Career Roadmap.</span></h2>
+            <p>Combining your resume with 5 quick answers lets AMPRIORA pinpoint exact skill gaps, study hours, and weekly milestones before entering your Student Dashboard.</p>
+          </div>
+
+          <div class="aurora-card-wrap" style="width:min(580px, 100%);">
+            <div id="aurora-auth-card" class="aurora-card ${animateAuthRise ? 'is-rising' : ''}">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+                <div>
+                  <span class="pill pill-lime">Resume &amp; Q&amp;A Calibration</span>
+                  <h1 style="font-size:1.52rem; margin-top:6px;">Quick 5-Question Check</h1>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <button type="button" class="aurora-hint-btn" onclick="AMPRIORA_UI.toggleCalUpload()">
+                    ${showUploadCard && hasResumeData ? 'Hide Resume Upload' : hasResumeData ? 'Update Resume' : 'Upload Resume'}
+                  </button>
+                  <button type="button" class="aurora-hint-btn" onclick="AMPRIORA_STATE.signOut(); if(/^https?:/i.test(location.protocol)) location.href='login.html';">Sign Out</button>
+                </div>
+              </div>
+
+              ${
+                hasResumeData
+                  ? `<div style="padding:10px 12px; border-radius:12px; border:1px solid rgba(110,231,183,0.35); background:rgba(16,185,129,0.12); color:#a7f3d0; font-size:0.8rem; margin-bottom:14px;">
+                      ✓ <strong>Resume data loaded:</strong> ${p.skills?.length || 0} skill(s), ${p.projects?.length || 0} project(s), ${p.experience?.length || 0} experience.
+                    </div>`
+                  : `<div style="padding:10px 12px; border-radius:12px; border:1px dashed rgba(94,234,212,0.4); background:rgba(15,23,42,0.45); color:rgba(226,232,240,0.86); font-size:0.8rem; margin-bottom:14px;">
+                      No resume uploaded yet — upload a <strong>.pdf / .docx / .txt</strong> below for deeper analysis, or answer the questions directly!
+                    </div>`
+              }
+
+              ${
+                showUploadCard
+                  ? `<div style="padding:12px; border-radius:12px; border:1px solid rgba(148,163,184,0.28); background:rgba(15,23,42,0.52); margin-bottom:16px; display:flex; flex-direction:column; gap:8px;">
+                      <label class="field-label" style="margin-bottom:0;">Upload or Paste Resume (.pdf / .docx / .txt)</label>
+                      <input class="input" type="file" id="cal-resume-file" accept=".txt,.md,.pdf,.docx" />
+                      <textarea class="textarea" rows="3" id="cal-resume-text" placeholder="Or paste resume text here to refresh detected skills & questions..."></textarea>
+                      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                        <span id="cal-resume-status" style="font-size:0.76rem; color:#93c5fd;"></span>
+                        <button type="button" id="cal-resume-apply-btn" class="btn btn-outline btn-sm">Extract &amp; Refresh Questions</button>
+                      </div>
+                    </div>`
+                  : ''
+              }
+
+              <form id="calibration-form" style="display:flex; flex-direction:column; gap:15px;">
+                <div style="padding:12px; border-radius:12px; background:rgba(15,23,42,0.42); border:1px solid rgba(148,163,184,0.2); display:flex; flex-direction:column; gap:10px;">
+                  <div style="font-size:0.82rem; font-weight:700; color:#5eead4;">1. Target Goal &amp; Role</div>
+                  <div class="grid-2" style="gap:10px;">
+                    <div>
+                      <label class="field-label">Goal Type</label>
+                      <select class="select" id="cal-goal-type">
+                        <option value="placement" ${prevCal.goal_type === 'placement' ? 'selected' : ''}>Full-Time Placement / Job</option>
+                        <option value="internship" ${prevCal.goal_type === 'internship' ? 'selected' : ''}>Internship</option>
+                        <option value="switch" ${prevCal.goal_type === 'switch' ? 'selected' : ''}>Domain / Career Switch</option>
+                        <option value="skill_growth" ${prevCal.goal_type === 'skill_growth' ? 'selected' : ''}>Skill Mastery &amp; Portfolio</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="field-label">Target Field</label>
+                      <select class="select" id="cal-domain">
+                        ${['Tech', 'Banking', 'Sports', 'Dance & Arts']
+                          .map((d) => `<option value="${d}" ${defaultDomain === d ? 'selected' : ''}>${d}</option>`)
+                          .join('')}
+                      </select>
+                    </div>
+                  </div>
+                  <div class="grid-2" style="gap:10px;">
+                    <div>
+                      <label class="field-label">Target Role</label>
+                      <input class="input" id="cal-role" value="${esc(defaultRole)}" placeholder="e.g. Backend Engineer / Financial Analyst" required />
+                    </div>
+                    <div>
+                      <label class="field-label">Target Company / Goal</label>
+                      <input class="input" id="cal-company" value="${esc(defaultCompany)}" placeholder="e.g. Google, HDFC, or Open Target" required />
+                    </div>
+                  </div>
+                </div>
+
+                ${
+                  calMeta.topSkills.length
+                    ? `<div style="padding:12px; border-radius:12px; background:rgba(15,23,42,0.42); border:1px solid rgba(148,163,184,0.2); display:flex; flex-direction:column; gap:9px;">
+                        <div style="font-size:0.82rem; font-weight:700; color:#5eead4;">2. Honest Depth Check on Your Resume Skills</div>
+                        <p style="font-size:0.75rem; color:rgba(226,232,240,0.72); margin:0;">Resumes often list tools at varying depths — rate your real hands-on confidence today:</p>
+                        ${calMeta.topSkills
+                          .map(
+                            (sk, i) => `
+                          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <span style="font-size:0.82rem; font-weight:600;">${esc(sk.name)}</span>
+                            <select class="select cal-skill-rating" data-skill="${esc(sk.name)}" style="width:auto; min-width:165px; padding:6px 10px; font-size:0.78rem;">
+                              <option value="beginner">Just learning / Coursework</option>
+                              <option value="intermediate" ${sk.level >= 65 ? 'selected' : ''}>Built projects with it</option>
+                              <option value="interview_ready" ${sk.level >= 82 ? 'selected' : ''}>Interview-ready</option>
+                            </select>
+                          </div>
+                        `
+                          )
+                          .join('')}
+                      </div>`
+                    : ''
+                }
+
+                <div style="padding:12px; border-radius:12px; background:rgba(15,23,42,0.42); border:1px solid rgba(148,163,184,0.2); display:flex; flex-direction:column; gap:10px;">
+                  <div style="font-size:0.82rem; font-weight:700; color:#5eead4;">${calMeta.topSkills.length ? '3' : '2'}. Timeline &amp; Weekly Study Hours</div>
+                  <div class="grid-2" style="gap:10px;">
+                    <div>
+                      <label class="field-label">Target Readiness Timeline</label>
+                      <select class="select" id="cal-timeline">
+                        <option value="under_1m" ${prevCal.timeline === 'under_1m' ? 'selected' : ''}>Urgent (&lt; 30 days)</option>
+                        <option value="1_to_3m" ${!prevCal.timeline || prevCal.timeline === '1_to_3m' ? 'selected' : ''}>1–3 Months</option>
+                        <option value="3_to_6m" ${prevCal.timeline === '3_to_6m' ? 'selected' : ''}>3–6+ Months</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="field-label">Hours / Week Available</label>
+                      <select class="select" id="cal-hours">
+                        <option value="5" ${Number(p.weeklyStudyHours) === 5 ? 'selected' : ''}>5 hours / week</option>
+                        <option value="10" ${!p.weeklyStudyHours || Number(p.weeklyStudyHours) === 10 ? 'selected' : ''}>10 hours / week</option>
+                        <option value="15" ${Number(p.weeklyStudyHours) === 15 ? 'selected' : ''}>15 hours / week</option>
+                        <option value="20" ${Number(p.weeklyStudyHours) >= 20 ? 'selected' : ''}>20+ hours / week</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div style="padding:12px; border-radius:12px; background:rgba(15,23,42,0.42); border:1px solid rgba(148,163,184,0.2); display:flex; flex-direction:column; gap:8px;">
+                  <div style="font-size:0.82rem; font-weight:700; color:#5eead4;">${calMeta.topSkills.length ? '4' : '3'}. What is your biggest hurdle right now?</div>
+                  <select class="select" id="cal-blocker">
+                    <option value="projects_proof" ${prevCal.primary_blocker === 'projects_proof' ? 'selected' : ''}>Lack of real portfolio projects / proof of work</option>
+                    <option value="theory_dsa" ${prevCal.primary_blocker === 'theory_dsa' ? 'selected' : ''}>Core concepts, problem-solving &amp; technical tests</option>
+                    <option value="resume_ats" ${prevCal.primary_blocker === 'resume_ats' ? 'selected' : ''}>Resume formatting &amp; getting shortlisted</option>
+                    <option value="spoken_hr" ${prevCal.primary_blocker === 'spoken_hr' ? 'selected' : ''}>Spoken English &amp; HR interview confidence</option>
+                  </select>
+                </div>
+
+                <div style="padding:12px; border-radius:12px; background:rgba(15,23,42,0.42); border:1px solid rgba(148,163,184,0.2); display:flex; flex-direction:column; gap:10px;">
+                  <div style="font-size:0.82rem; font-weight:700; color:#5eead4;">${calMeta.topSkills.length ? '5' : '4'}. Quick 2-Question Readiness Check</div>
+                  ${calMeta.miniChecks
+                    .map(
+                      (q, qIdx) => `
+                    <div style="display:flex; flex-direction:column; gap:5px;">
+                      <label class="field-label" style="margin-bottom:0; color:#e2e8f0; text-transform:none; letter-spacing:0;">${qIdx + 1}. ${esc(q.question)}</label>
+                      <select class="select cal-mini-check" data-idx="${qIdx}" data-skill="${esc(q.skill)}" data-correct="${q.correctIdx}" required>
+                        <option value="">Choose best answer…</option>
+                        ${q.options.map((opt, oIdx) => `<option value="${oIdx}">${esc(opt)}</option>`).join('')}
+                      </select>
+                    </div>
+                  `
+                    )
+                    .join('')}
+                </div>
+
+                <div id="cal-error" class="aurora-error-banner hidden" role="alert">
+                  <span id="cal-error-text">Please complete the calibration questions.</span>
+                </div>
+
+                <button type="submit" id="cal-submit-btn" class="btn btn-primary" style="width:100%;">
+                  Analyze Resume &amp; Enter Student Dashboard →
+                </button>
+              </form>
+            </div>
+
+            <div id="aurora-welcome-reveal" class="aurora-welcome-reveal">
+              <span class="aurora-role-pill">Roadmap Calibrated</span>
+              <h2 id="aurora-welcome-title">Welcome to AMPRIORA</h2>
+              <p id="aurora-welcome-sub">Generating your personalized multi-week roadmap &amp; opening Student Dashboard…</p>
+              <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.enterPendingAuth()">Open Student Dashboard →</button>
+            </div>
+          </div>
+        </main>
+
+        ${renderAuroraFooter()}
+      </div>
+    `;
+  }
+
+  function wireCalibrationListeners() {
+    const fileInput = document.getElementById('cal-resume-file');
+    const ta = document.getElementById('cal-resume-text');
+    const statusEl = document.getElementById('cal-resume-status');
+    const applyBtn = document.getElementById('cal-resume-apply-btn');
+
+    if (fileInput) {
+      fileInput.onchange = async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        if (statusEl) statusEl.textContent = `Reading ${file.name}…`;
+        try {
+          const { text, warning } = await S.extractTextFromResumeFile(file);
+          if (text && text.trim()) {
+            if (ta) ta.value = text;
+            S.extractResumeIntoProfile(text, true, { preserveAccountIdentity: true, resetCalibration: false });
+            calUploadVisible = false;
+            toast(`Loaded ${file.name} — questions updated for your resume!`);
+            render();
+          } else if (statusEl) {
+            statusEl.style.color = '#fda4af';
+            statusEl.textContent = warning || `Could not extract text from ${file.name} — paste text above.`;
+          }
+        } catch (_) {
+          if (statusEl) {
+            statusEl.style.color = '#fda4af';
+            statusEl.textContent = 'Could not read file — please paste resume text above.';
+          }
+        }
+      };
+    }
+
+    if (applyBtn) {
+      applyBtn.onclick = () => {
+        const raw = (ta?.value || '').trim();
+        if (raw.length < 15) {
+          if (statusEl) {
+            statusEl.style.color = '#fda4af';
+            statusEl.textContent = 'Paste at least 15 characters of resume text first.';
+          }
+          return;
+        }
+        S.extractResumeIntoProfile(raw, true, { preserveAccountIdentity: true, resetCalibration: false });
+        calUploadVisible = false;
+        toast('Resume analyzed — skill questions updated!');
+        render();
+      };
+    }
+
+    const calForm = document.getElementById('calibration-form');
+    if (calForm) {
+      calForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const errBox = document.getElementById('cal-error');
+        const errText = document.getElementById('cal-error-text');
+        const btn = document.getElementById('cal-submit-btn');
+        if (errBox) errBox.classList.add('hidden');
+
+        const skillRatings = {};
+        document.querySelectorAll('.cal-skill-rating').forEach((sel) => {
+          const sk = sel.getAttribute('data-skill');
+          if (sk) skillRatings[sk] = sel.value;
+        });
+
+        const miniChecks = [];
+        let missingCheck = false;
+        document.querySelectorAll('.cal-mini-check').forEach((sel) => {
+          if (sel.value === '') missingCheck = true;
+          miniChecks.push({
+            skill: sel.getAttribute('data-skill') || '',
+            chosen: sel.value,
+            is_correct: String(sel.value) === String(sel.getAttribute('data-correct'))
+          });
+        });
+
+        if (missingCheck) {
+          if (errText) errText.textContent = 'Please answer both quick readiness check questions before continuing.';
+          if (errBox) errBox.classList.remove('hidden');
+          return;
+        }
+
+        const answers = {
+          goal_type: document.getElementById('cal-goal-type')?.value || 'placement',
+          target_domain: document.getElementById('cal-domain')?.value || 'Auto',
+          target_role: document.getElementById('cal-role')?.value.trim() || 'Career Readiness Candidate',
+          target_company: document.getElementById('cal-company')?.value.trim() || 'Personal Target Goal',
+          timeline: document.getElementById('cal-timeline')?.value || '1_to_3m',
+          weekly_hours: Number(document.getElementById('cal-hours')?.value || 10),
+          primary_blocker: document.getElementById('cal-blocker')?.value || 'projects_proof',
+          skill_ratings: skillRatings,
+          mini_checks: miniChecks
+        };
+
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Analyzing Resume & Answers…';
+        }
+        try {
+          await S.submitCalibrationRoadmap(answers);
+          const firstName = (S.get().profile?.name || 'Builder').split(' ')[0];
+          triggerAuroraSuccess(firstName, 'Personalized roadmap ready — launching your Student Dashboard…', () => {
+            if (typeof window !== 'undefined' && window.location && /^https?:/i.test(window.location.protocol)) {
+              window.location.href = 'dashboard.html';
+            } else {
+              S.setView('dashboard');
+            }
+          });
+        } catch (_) {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Analyze Resume & Enter Student Dashboard →';
+          }
+          if (errText) errText.textContent = 'Could not save calibration right now. Please try again.';
+          if (errBox) errBox.classList.remove('hidden');
+        }
+      };
+    }
+  }
+
   function triggerAuroraSuccess(firstName, subtitle, onComplete) {
     const card = document.getElementById('aurora-auth-card');
     const welcome = document.getElementById('aurora-welcome-reveal');
@@ -1756,7 +2194,15 @@ window.AMPRIORA_UI = (function () {
             if (resMeta?.resumeNameMismatch) {
               toast(`Account created as ${resMeta.accountName}! (Resume header read "${resMeta.extractedName}" — kept your registered name.)`);
             } else {
-              toast('Account created & resume extracted!');
+              toast('Account created & resume extracted! Complete 5 quick questions to calibrate your roadmap.');
+            }
+            if (typeof window !== 'undefined' && window.location && /^https?:/i.test(window.location.protocol)) {
+              Promise.race([
+                resMeta?.syncPromise || Promise.resolve(null),
+                new Promise((r) => setTimeout(r, 2400))
+              ]).finally(() => {
+                window.location.href = 'calibration.html';
+              });
             }
           }
         );
@@ -1859,6 +2305,32 @@ window.AMPRIORA_UI = (function () {
           <div style="font-size:0.84rem; color:var(--ink-muted);">${readiness.hasTarget ? `${st.profile.streakDays}-day streak · ${st.profile.xp} XP` : 'Choose a target role to unlock milestones'}</div>
         </div>
       </div>
+
+      ${
+        st.profile.calibration && st.profile.calibration.diagnosis_summary
+          ? `<div class="card" style="margin-bottom:26px; border-left:4px solid var(--accent);">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+                <div style="max-width:720px;">
+                  <span class="pill pill-accent">Resume + Q&amp;A Diagnosis · ${Number(st.profile.calibration.weekly_hours || st.profile.weeklyStudyHours || 10)}h/week</span>
+                  <p style="margin:8px 0 8px; font-size:0.9rem; line-height:1.55;">${esc(st.profile.calibration.diagnosis_summary)}</p>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap; font-size:0.78rem;">
+                    ${(st.profile.calibration.strengths || []).slice(0, 2).map((s) => `<span class="pill pill-lime">Strong: ${esc(s)}</span>`).join('')}
+                    ${(st.profile.calibration.priority_gaps || []).slice(0, 2).map((g) => `<span class="pill" style="background:rgba(244,63,94,0.12); color:var(--coral);">Focus: ${esc(g)}</span>`).join('')}
+                  </div>
+                </div>
+                <button class="btn btn-outline btn-sm" onclick="AMPRIORA_UI.goCalibration()">Retake Questions</button>
+              </div>
+            </div>`
+          : !st.profile.calibrationCompleted
+          ? `<div class="card" style="margin-bottom:26px; border:1px dashed var(--accent); display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;">
+              <div>
+                <span class="pill pill-lime">Roadmap Calibration Pending</span>
+                <p style="margin:6px 0 0; font-size:0.88rem;">Answer 5 quick questions paired with your resume to get an accurate personalized roadmap.</p>
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.goCalibration()">Answer Calibration Questions →</button>
+            </div>`
+          : ''
+      }
 
       <div class="bento-asymmetric" style="margin-bottom:26px;">
         <div class="card" style="display:flex; flex-direction:column; gap:18px;">
@@ -2791,7 +3263,13 @@ ${gapLines}
       window.AMPRIORA_AUDIO?.ensurePlaying();
     }
 
-    if (st.isAuthenticated) {
+    if (st.publicPage === 'calibration') {
+      if (lastPublicRendered !== 'calibration') animateAuthRise = true;
+      lastPublicRendered = 'calibration';
+      app.innerHTML = renderCalibrationPage();
+      wireCalibrationListeners();
+      window.AMPRIORA_3D?.initAuroraAuth('auth-aurora-canvas', { role: 'student', mode: 'signup' });
+    } else if (st.isAuthenticated) {
       lastPublicRendered = '';
       app.innerHTML = renderShell();
       if (st.currentView === 'portfolio') {
@@ -2920,6 +3398,17 @@ ${gapLines}
     openModal,
     closeModal,
     goSignup,
+    toggleCalUpload: () => {
+      calUploadVisible = !calUploadVisible;
+      render();
+    },
+    goCalibration: () => {
+      if (typeof window !== 'undefined' && window.location && /^https?:/i.test(window.location.protocol)) {
+        window.location.href = 'calibration.html';
+      } else {
+        S.openCalibrationView();
+      }
+    },
     setLoginRole: (role) => {
       loginEmailDraft = document.getElementById('login-email')?.value || '';
       loginRole = role === 'mentor' ? 'mentor' : 'student';
