@@ -8,6 +8,7 @@ window.AMPRIORA_CAREER = (function () {
 
   let profileTab = 'skills'; // 'skills' | 'projects' | 'credentials'
   let skillCatFilter = 'All';
+  let skillSearchQuery = '';
   let verifiedOnlyFilter = false;
   let trackSectorFilter = 'All';
   let trackSearchQuery = '';
@@ -70,21 +71,119 @@ window.AMPRIORA_CAREER = (function () {
     let tabContent = '';
     if (profileTab === 'skills') {
       const catGroups = ['All', 'Technical', 'Banking', 'Sports', 'Dance & Arts', 'Soft Skills'];
-      const isTechCat = (c) => ['Language', 'Frontend', 'CS Core', 'Architecture', 'Cloud', 'Technical', 'JD Target', 'Verified'].includes(c);
+      const mapSkillGroup = (sk) => {
+        const c = String(sk?.category || '').toLowerCase();
+        if (c === 'banking' || /bank|finance|kyc|audit|tally|excel|account|credit/i.test(c)) return 'Banking';
+        if (c === 'sports' || /sport|athlet|fitness|coach/i.test(c)) return 'Sports';
+        if (c === 'dance & arts' || /dance|choreo|stage|art/i.test(c)) return 'Dance & Arts';
+        if (c === 'soft skills' || /soft|communicat|leader|office|present/i.test(c)) return 'Soft Skills';
+        return 'Technical';
+      };
+
+      const sq = skillSearchQuery.trim().toLowerCase();
       const countForGroup = (cg) =>
         p.skills.filter((sk) => {
           if (verifiedOnlyFilter && !sk.verified) return false;
           if (cg === 'All') return true;
-          if (cg === 'Technical') return isTechCat(sk.category);
-          return (sk.category || '').toLowerCase() === cg.toLowerCase();
+          return mapSkillGroup(sk) === cg;
         }).length;
 
-      const visibleSkills = p.skills.filter((sk) => {
-        if (verifiedOnlyFilter && !sk.verified) return false;
-        if (skillCatFilter === 'All') return true;
-        if (skillCatFilter === 'Technical') return isTechCat(sk.category);
-        return (sk.category || '').toLowerCase() === skillCatFilter.toLowerCase();
-      });
+      const visibleSkills = p.skills
+        .filter((sk) => {
+          if (verifiedOnlyFilter && !sk.verified) return false;
+          if (skillCatFilter !== 'All' && mapSkillGroup(sk) !== skillCatFilter) return false;
+          if (sq && !sk.name.toLowerCase().includes(sq) && !(sk.category || '').toLowerCase().includes(sq)) return false;
+          return true;
+        })
+        .slice()
+        .sort((a, b) => Number(Boolean(b.verified)) - Number(Boolean(a.verified)) || (b.level || 0) - (a.level || 0));
+
+      const avgSkillPct = p.skills.length
+        ? Math.round(p.skills.reduce((sum, s) => sum + (Number(s.level) || 0), 0) / p.skills.length)
+        : 0;
+
+      const renderSkillCard = (sk) => `
+        <div class="prof-skill-card ${sk.verified ? 'is-verified' : ''}">
+          <div class="prof-skill-top">
+            <div class="prof-skill-title-wrap">
+              <div class="prof-skill-name">${esc(sk.name)}</div>
+              <div class="prof-skill-meta">
+                <span class="prof-skill-tag">${esc(sk.category || mapSkillGroup(sk))}</span>
+                ${sk.verified ? '<span class="pill pill-emerald" style="padding:1px 8px; font-size:0.69rem;">✓ Verified</span>' : ''}
+              </div>
+            </div>
+            <div class="prof-skill-actions">
+              <div class="prof-stepper">
+                <button type="button" class="prof-step-btn" onclick="AMPRIORA_STATE.updateSkillLevel('${esc(sk.name)}', ${Math.max(10, sk.level - 5)})" title="Decrease 5%">−</button>
+                <span class="prof-skill-pct">${sk.level}%</span>
+                <button type="button" class="prof-step-btn" onclick="AMPRIORA_STATE.updateSkillLevel('${esc(sk.name)}', ${Math.min(100, sk.level + 5)})" title="Increase 5%">+</button>
+              </div>
+              ${!sk.verified ? `<button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:0.72rem;" onclick="AMPRIORA_CAREER.verifyProfileSkill('${esc(sk.name)}')">Verify →</button>` : ''}
+              <button type="button" class="prof-skill-remove" onclick="AMPRIORA_STATE.removeSkill('${esc(sk.name)}'); AMPRIORA_UI.toast('Removed ${esc(sk.name)}');" title="Remove skill">✕</button>
+            </div>
+          </div>
+          <div class="progress-track" style="height:6px;">
+            <div class="progress-fill" style="width:${sk.level}%; ${sk.verified ? 'background:var(--grad-lime);' : ''}"></div>
+          </div>
+        </div>
+      `;
+
+      const verifiedList = visibleSkills.filter((s) => s.verified);
+      const unverifiedList = visibleSkills.filter((s) => !s.verified);
+
+      const buildGroupedSections = () => {
+        if (!visibleSkills.length) {
+          return `<p style="color:var(--ink-muted); font-size:0.88rem; padding:8px 0;">No skills match this filter yet. Click <strong>+ Add Skill</strong> or clear filters.</p>`;
+        }
+        const sections = [];
+        if (verifiedList.length) {
+          sections.push(`
+            <div class="prof-skill-group">
+              <div class="prof-skill-group-head">
+                <span class="prof-skill-group-title" style="color:var(--emerald);">✓ Proctored Verified Skills (${verifiedList.length})</span>
+                <span class="pill pill-emerald" style="font-size:0.7rem;">Recruiter Proven</span>
+              </div>
+              <div class="prof-skills-grid">${verifiedList.map(renderSkillCard).join('')}</div>
+            </div>
+          `);
+        }
+        if (unverifiedList.length) {
+          if (skillCatFilter === 'All') {
+            const orderedBuckets = ['Technical', 'Banking', 'Sports', 'Dance & Arts', 'Soft Skills'];
+            const bucketLabels = {
+              Technical: 'Technical, Coding & Tools',
+              Banking: 'Banking, Finance & Compliance',
+              Sports: 'Sports & Conditioning',
+              'Dance & Arts': 'Dance & Performing Arts',
+              'Soft Skills': 'Soft Skills & Leadership'
+            };
+            orderedBuckets.forEach((b) => {
+              const rows = unverifiedList.filter((s) => mapSkillGroup(s) === b);
+              if (!rows.length) return;
+              sections.push(`
+                <div class="prof-skill-group">
+                  <div class="prof-skill-group-head">
+                    <span class="prof-skill-group-title">${bucketLabels[b]} (${rows.length})</span>
+                    <span style="font-size:0.74rem; color:var(--ink-faint);">Click Verify → to earn a badge</span>
+                  </div>
+                  <div class="prof-skills-grid">${rows.map(renderSkillCard).join('')}</div>
+                </div>
+              `);
+            });
+          } else {
+            sections.push(`
+              <div class="prof-skill-group">
+                <div class="prof-skill-group-head">
+                  <span class="prof-skill-group-title">Analyzed &amp; Profile Skills (${unverifiedList.length})</span>
+                  <span style="font-size:0.74rem; color:var(--ink-faint);">Click Verify → to earn a badge</span>
+                </div>
+                <div class="prof-skills-grid">${unverifiedList.map(renderSkillCard).join('')}</div>
+              </div>
+            `);
+          }
+        }
+        return sections.join('');
+      };
 
       const missingRoleSkills = readiness.hasTarget
         ? (company.requiredSkills || [])
@@ -96,26 +195,29 @@ window.AMPRIORA_CAREER = (function () {
         ${
           missingRoleSkills.length
             ? `
-          <div class="card" style="margin-bottom:18px; border-color:color-mix(in srgb, var(--accent) 30%, var(--border));">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <div class="card" style="margin-bottom:18px; padding:18px 20px; border-color:color-mix(in srgb, var(--accent) 28%, var(--border));">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
               <div>
-                <h4 style="font-size:1rem; margin:0;">Missing / Below-Target Skills for ${esc(company.company)}</h4>
-                <p style="font-size:0.82rem; color:var(--ink-muted); margin:2px 0 0;">Bridge your ${esc(company.role)} gaps directly from Profile.</p>
+                <h4 style="font-size:1rem; margin:0;">Priority Gaps for ${esc(company.company)}</h4>
+                <p style="font-size:0.82rem; color:var(--ink-muted); margin:2px 0 0;">Bridge your ${esc(company.role)} targets directly.</p>
               </div>
               <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('dream')">Open Full Matrix →</button>
             </div>
-            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <div class="prof-gaps-grid">
               ${missingRoleSkills
                 .map((req) => {
                   const hasSkill = p.skills.some((s) => s.name.toLowerCase() === req.name.toLowerCase());
                   const gapPts = req.target - req.current;
                   return `
-                  <div style="display:flex; align-items:center; gap:8px; padding:8px 12px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); font-size:0.82rem;">
-                    <span><strong>${esc(req.name)}</strong> <span class="mono" style="color:var(--coral);">${req.current}% / ${req.target}%</span></span>
+                  <div class="prof-gap-item">
+                    <div style="min-width:0;">
+                      <div style="font-weight:700; font-size:0.84rem; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(req.name)}</div>
+                      <div class="mono" style="font-size:0.75rem; color:var(--coral);">${req.current}% / ${req.target}%</div>
+                    </div>
                     ${
                       hasSkill
-                        ? `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:0.74rem;" onclick="AMPRIORA_CAREER.verifyProfileSkill('${esc(req.name)}')">Verify (+${gapPts}% needed)</button>`
-                        : `<button type="button" class="btn btn-primary btn-sm" style="padding:2px 8px; font-size:0.74rem;" onclick="AMPRIORA_STATE.addSkill('${esc(req.name)}', 60, '${esc(company.sector || 'Technical')}'); AMPRIORA_UI.toast('Added ${esc(req.name)} to Profile!');">+ Add</button>`
+                        ? `<button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:0.72rem; flex-shrink:0;" onclick="AMPRIORA_CAREER.verifyProfileSkill('${esc(req.name)}')">Verify (+${gapPts}%)</button>`
+                        : `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:0.72rem; flex-shrink:0;" onclick="AMPRIORA_STATE.addSkill('${esc(req.name)}', 60, '${esc(company.sector || 'Technical')}'); AMPRIORA_UI.toast('Added ${esc(req.name)} to Profile!');">+ Add</button>`
                     }
                   </div>
                 `;
@@ -127,60 +229,41 @@ window.AMPRIORA_CAREER = (function () {
             : ''
         }
         <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
+          <div class="prof-skills-head">
             <div>
-              <h3 style="font-size:1.2rem;">Verified Skills (Tech &amp; Non-Tech)</h3>
-              <p style="font-size:0.85rem; color:var(--ink-muted);">Edit levels, remove skills, or click Verify to prove skills across Coding, Banking, Sports &amp; Arts.</p>
+              <h3 style="font-size:1.22rem;">Skills &amp; Verification</h3>
+              <div class="prof-skills-summary">
+                <span class="pill">${p.skills.length} Total Skills</span>
+                <span class="pill pill-emerald">${verifiedSkillsCount} Verified</span>
+                <span class="pill pill-accent">Avg ${avgSkillPct}%</span>
+              </div>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               <button type="button" class="btn btn-sm ${verifiedOnlyFilter ? 'btn-lime' : 'btn-outline'}"
                 onclick="AMPRIORA_CAREER.toggleVerifiedSkillsOnly()">
-                ${verifiedOnlyFilter ? '✓ Verified Only' : 'Filter: Verified Only'}
+                ${verifiedOnlyFilter ? '✓ Verified Only' : 'Verified Only'}
               </button>
               <button class="btn btn-primary btn-sm" onclick="AMPRIORA_CAREER.openAddSkillModal()">+ Add Skill</button>
             </div>
           </div>
-          <div class="tab-strip" style="margin-bottom:18px;">
-            ${catGroups
-              .map(
-                (cg) => `
-              <button class="tab-btn ${skillCatFilter === cg ? 'active' : ''}"
-                onclick="AMPRIORA_CAREER.setSkillCatFilter('${cg}')">${cg} (${countForGroup(cg)})</button>
-            `
-              )
-              .join('')}
+
+          <div class="prof-skills-toolbar">
+            <div class="tab-strip" style="margin-bottom:0;">
+              ${catGroups
+                .map(
+                  (cg) => `
+                <button class="tab-btn ${skillCatFilter === cg ? 'active' : ''}"
+                  onclick="AMPRIORA_CAREER.setSkillCatFilter('${cg}')">${cg} (${countForGroup(cg)})</button>
+              `
+                )
+                .join('')}
+            </div>
+            <input class="input prof-skill-search" id="profile-skill-search" type="search"
+              placeholder="Search skills…" value="${esc(skillSearchQuery)}"
+              oninput="AMPRIORA_CAREER.setSkillSearch(this.value, this.selectionStart)" />
           </div>
-          <div class="grid-2" style="gap:18px;">
-            ${
-              visibleSkills.length
-                ? visibleSkills
-                    .map(
-                      (sk) => `
-              <div style="padding:14px 16px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border);">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px; flex-wrap:wrap;">
-                  <span style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <strong>${esc(sk.name)}</strong>
-                    <span class="pill" style="padding:2px 8px; font-size:0.68rem;">${esc(sk.category || 'Skill')}</span>
-                    ${sk.verified ? '<span class="pill pill-emerald" style="padding:2px 8px; font-size:0.7rem;">✓ Verified</span>' : ''}
-                  </span>
-                  <div style="display:flex; align-items:center; gap:4px;">
-                    <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;" onclick="AMPRIORA_STATE.updateSkillLevel('${esc(sk.name)}', ${Math.max(10, sk.level - 5)})" title="Decrease 5%">−</button>
-                    <span class="mono" style="font-weight:700; min-width:36px; text-align:center;">${sk.level}%</span>
-                    <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;" onclick="AMPRIORA_STATE.updateSkillLevel('${esc(sk.name)}', ${Math.min(100, sk.level + 5)})" title="Increase 5%">+</button>
-                    ${!sk.verified ? `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:0.72rem;" onclick="AMPRIORA_CAREER.verifyProfileSkill('${esc(sk.name)}')">Verify →</button>` : ''}
-                    <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px; color:var(--coral);" onclick="AMPRIORA_STATE.removeSkill('${esc(sk.name)}'); AMPRIORA_UI.toast('Removed ${esc(sk.name)}');" title="Remove skill">✕</button>
-                  </div>
-                </div>
-                <div class="progress-track">
-                  <div class="progress-fill" style="width:${sk.level}%"></div>
-                </div>
-              </div>
-            `
-                    )
-                    .join('')
-                : `<p style="color:var(--ink-muted); font-size:0.88rem;">No skills match this filter yet. Click <strong>+ Add Skill</strong> or clear Verified Only.</p>`
-            }
-          </div>
+
+          ${buildGroupedSections()}
         </div>
       `;
     } else if (profileTab === 'projects') {
@@ -3147,6 +3230,18 @@ window.AMPRIORA_CAREER = (function () {
     },
     setProfileTab: (t) => { profileTab = t; window.AMPRIORA_UI.render(); },
     setSkillCatFilter: (c) => { skillCatFilter = c; window.AMPRIORA_UI.render(); },
+    setSkillSearch: (val, caret) => {
+      skillSearchQuery = val || '';
+      window.AMPRIORA_UI.render();
+      requestAnimationFrame(() => {
+        const el = document.getElementById('profile-skill-search');
+        if (el) {
+          el.focus();
+          const pos = typeof caret === 'number' ? caret : el.value.length;
+          el.setSelectionRange(pos, pos);
+        }
+      });
+    },
     toggleVerifiedSkillsOnly: () => { verifiedOnlyFilter = !verifiedOnlyFilter; window.AMPRIORA_UI.render(); },
     verifyProfileSkill: (skillName) => {
       const assessId = SKILL_ASSESSMENT_MAP[String(skillName || '').toLowerCase()];
