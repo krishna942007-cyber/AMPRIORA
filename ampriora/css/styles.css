@@ -3087,3 +3087,190 @@ html.amp-handoff-active.amp-handoff-reveal .amp-handoff-veil {
     width: 100%;
   }
 }
+
+/* ---------- Site-Wide Creative Entrance, Stagger & Scroll Animations ---------- */
+@keyframes ampStageIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ampHeaderLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes ampHeaderRight {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes ampCardStagger {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.982);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ampBarSweep {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes ampBackdropFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ampModalPop {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.955);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ampPulseRing {
+  0% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.45); }
+  70% { box-shadow: 0 0 0 9px rgba(5, 150, 105, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0); }
+}
+
+.content-stage.amp-stage-enter {
+  animation: ampStageIn 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.content-stage.amp-stage-enter .view-header > div:first-child {
+  animation: ampHeaderLeft 0.46s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.content-stage.amp-stage-enter .view-header > div:last-child {
+  animation: ampHeaderRight 0.48s cubic-bezier(0.16, 1, 0.3, 1) 0.05s both;
+}
+
+.amp-stage-enter .progress-fill,
+.amp-animate-bars .progress-fill {
+  transform-origin: left center;
+  animation: ampBarSweep 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.amp-stagger {
+  animation: ampCardStagger 0.5s cubic-bezier(0.16, 1, 0.3, 1) var(--amp-delay, 0ms) both;
+}
+
+html.amp-io-ready .amp-scroll-reveal {
+  opacity: 0;
+  transform: translateY(22px) scale(0.985);
+  transition:
+    opacity 0.52s cubic-bezier(0.16, 1, 0.3, 1) var(--amp-delay, 0ms),
+    transform 0.52s cubic-bezier(0.16, 1, 0.3, 1) var(--amp-delay, 0ms);
+}
+
+html.amp-io-ready .amp-scroll-reveal.is-revealed {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.modal-backdrop {
+  animation: ampBackdropFade 0.2s ease both;
+}
+
+.modal-card {
+  animation: ampModalPop 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hero-kicker .pulse-dot,
+.amp-audio-prompt .pulse-dot {
+  animation: ampPulseRing 2.2s ease-out infinite;
+}
+
+.nav-item {
+  transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease, border-color 0.16s ease;
+}
+
+.nav-item:hover {
+  transform: translateX(3px);
+}
+
+.brand-cube {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+}
+
+.brand-mark:hover .brand-cube {
+  transform: rotate(-6deg) scale(1.07);
+}
+
+.bix-section-card,
+.flow-step,
+.faq-item,
+.telemetry-chip {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.bix-section-card:hover,
+.flow-step:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+}
+
+.telemetry-chip:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+}
+
+.pub-stat-box {
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.pub-stat-box:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content-stage.amp-stage-enter,
+  .content-stage.amp-stage-enter .view-header > div:first-child,
+  .content-stage.amp-stage-enter .view-header > div:last-child,
+  .amp-stage-enter .progress-fill,
+  .amp-animate-bars .progress-fill,
+  .amp-stagger,
+  .modal-backdrop,
+  .modal-card,
+  .hero-kicker .pulse-dot,
+  .amp-audio-prompt .pulse-dot {
+    animation: none !important;
+  }
+  html.amp-io-ready .amp-scroll-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}

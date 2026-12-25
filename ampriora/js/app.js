@@ -18,6 +18,8 @@ window.AMPRIORA_UI = (function () {
   let loginEmailDraft = '';
   let animateAuthRise = true;
   let lastPublicRendered = '';
+  let lastAnimatedRouteKey = '';
+  let revealObserver = null;
   let pendingWelcomeTimer = null;
   let pendingAuthAction = null;
   let loginRole = (() => {
@@ -3463,11 +3465,75 @@ ${gapLines}
     `;
   }
 
+  function _applyPageAnimations(isRouteChange) {
+    if (!isRouteChange || typeof document === 'undefined') return;
+    const app = document.getElementById('app');
+    if (!app) return;
+
+    const stage = app.querySelector('.content-stage');
+    if (stage) {
+      stage.classList.add('amp-stage-enter');
+    } else {
+      app.classList.add('amp-animate-bars');
+    }
+
+    if (revealObserver) {
+      revealObserver.disconnect();
+    }
+
+    const targets = Array.from(
+      app.querySelectorAll(
+        '.card, .bix-section-card, .flow-step, .faq-item, .prof-skill-card, .prof-gap-item, .roadmap-task, .portfolio-showcase, .hero-metric'
+      )
+    ).filter((el) => !el.closest('.trajectory-preview') && !el.closest('.auth-card'));
+
+    const vh = window.innerHeight || 900;
+    const canObserve = typeof window.IntersectionObserver === 'function';
+    if (canObserve) {
+      document.documentElement.classList.add('amp-io-ready');
+      if (!revealObserver) {
+        revealObserver = new window.IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                entry.target.classList.add('is-revealed');
+                revealObserver.unobserve(entry.target);
+              }
+            });
+          },
+          { threshold: 0.06, rootMargin: '0px 0px -24px 0px' }
+        );
+      }
+    }
+
+    let aboveIdx = 0;
+    targets.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.top < vh * 0.96 || !canObserve) {
+        el.style.setProperty('--amp-delay', `${Math.min(aboveIdx, 12) * 42}ms`);
+        el.classList.add('amp-stagger');
+        aboveIdx += 1;
+      } else {
+        el.style.setProperty('--amp-delay', '40ms');
+        el.classList.add('amp-scroll-reveal');
+        revealObserver.observe(el);
+      }
+    });
+  }
+
   function render() {
     const app = document.getElementById('app');
     if (!app) return;
     const st = S.get();
     document.documentElement.setAttribute('data-theme', st.theme);
+
+    const routeKey = st.publicPage === 'calibration'
+      ? 'pub:calibration'
+      : st.isAuthenticated
+      ? `auth:${st.authRole || 'student'}:${st.currentView || 'dashboard'}`
+      : `pub:${st.publicPage || 'landing'}`;
+    const isRouteChange = routeKey !== lastAnimatedRouteKey;
+    lastAnimatedRouteKey = routeKey;
 
     const isFocusGuardView = st.isAuthenticated && (st.currentView === 'assessments' || st.currentView === 'personality');
     window.AMPRIORA_AUDIO?.setContextGuard(isFocusGuardView);
@@ -3514,6 +3580,7 @@ ${gapLines}
         labels: ['Profile', simCompany.company, ...simCompany.requiredSkills.slice(0, 4).map((s) => s.name.split(' ')[0]), 'QR Pass']
       });
     }
+    _applyPageAnimations(isRouteChange);
     window.AMPRIORA_3D?.attachTiltCards();
 
     let promptEl = document.getElementById('amp-audio-prompt');

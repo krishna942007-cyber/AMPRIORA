@@ -392,6 +392,11 @@
         }
       };
     }
+
+    root.querySelectorAll('.portfolio-showcase, .pub-stat-box, .card').forEach((el, idx) => {
+      el.style.setProperty('--amp-delay', `${Math.min(idx, 12) * 50}ms`);
+      el.classList.add('amp-stagger');
+    });
   }
 
   async function init() {
