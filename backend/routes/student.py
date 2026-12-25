@@ -9,7 +9,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from database import db_cursor, execute, fetch_all, fetch_one
+from database import db_cursor, execute, fetch_all, fetch_one, resolve_student_calibration_completed
 from roadmap_ai import analyze_resume_and_qa_roadmap
 from security import get_current_user
 
@@ -671,7 +671,10 @@ def bootstrap_state(user: dict = Depends(get_current_user)) -> dict:
     if profile:
         profile["links"] = _parse_json_field(profile.get("links_json"), {})
         profile["calibration"] = _parse_json_field(profile.get("calibration_json"), None)
-        profile["calibration_completed"] = bool(profile.get("calibration_completed"))
+        if user.get("role") == "student":
+            profile["calibration_completed"] = resolve_student_calibration_completed(int(uid), profile)
+        else:
+            profile["calibration_completed"] = bool(profile.get("calibration_completed"))
 
     skills = fetch_all(
         "SELECT id, name, level, category, verified FROM user_skills WHERE user_id = %s ORDER BY level DESC",

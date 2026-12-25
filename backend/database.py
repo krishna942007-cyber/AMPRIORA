@@ -306,6 +306,31 @@ def _ensure_schema_upgrades() -> None:
                 pass
 
 
+def resolve_student_calibration_completed(uid: int, profile: Optional[dict] = None) -> bool:
+    """Return True if student completed calibration or already has prior dashboard activity."""
+    sp = profile if profile is not None else (fetch_one("SELECT * FROM student_profiles WHERE user_id = %s", (uid,)) or {})
+    if not sp:
+        return False
+    if sp.get("calibration_completed"):
+        return True
+    if sp.get("calibration_json"):
+        execute("UPDATE student_profiles SET calibration_completed = 1 WHERE user_id = %s", (uid,))
+        return True
+    has_activity = (
+        int(sp.get("xp") or 150) > 150
+        or int(sp.get("streak_days") or 1) > 1
+        or bool(fetch_one("SELECT 1 FROM dream_tracks WHERE user_id = %s LIMIT 1", (uid,)))
+        or bool(fetch_one("SELECT 1 FROM assessment_records WHERE user_id = %s LIMIT 1", (uid,)))
+        or bool(fetch_one("SELECT 1 FROM sprint_submissions WHERE user_id = %s LIMIT 1", (uid,)))
+        or bool(fetch_one("SELECT 1 FROM speech_sessions WHERE user_id = %s LIMIT 1", (uid,)))
+        or bool(fetch_one("SELECT 1 FROM roadmap_progress WHERE user_id = %s LIMIT 1", (uid,)))
+    )
+    if has_activity:
+        execute("UPDATE student_profiles SET calibration_completed = 1 WHERE user_id = %s", (uid,))
+        return True
+    return False
+
+
 def init_database(drop_existing: bool = False) -> None:
     """Create the MySQL database if missing, apply schema.sql, and seed initial rows."""
     db_name = _validate_db_name(settings.MYSQL_DATABASE)

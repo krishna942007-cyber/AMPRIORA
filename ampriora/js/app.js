@@ -1525,7 +1525,7 @@ window.AMPRIORA_UI = (function () {
         window.AMPRIORA_3D?.triggerAuroraState('error', card);
       };
 
-      const completeLogin = (emailVal, passVal, safeRole, resolvedName = '', skipSync = false) => {
+      const completeLogin = (emailVal, passVal, safeRole, resolvedName = '', skipSync = false, initialCalDone = null) => {
         loginEmailDraft = '';
         const label = safeRole === 'mentor' ? 'Mentor' : 'Student';
         const rawLocal = emailVal.split('@')[0].split(/[._-]/)[0] || label;
@@ -1541,10 +1541,14 @@ window.AMPRIORA_UI = (function () {
           firstName,
           `Entering AMPRIORA ${label} Dashboard…`,
           async () => {
-            const hydrateProm = S.signInWithEmail(emailVal, safeRole, passVal, skipSync, resolvedName, deferUntilHydrated);
+            const hydrateProm = S.signInWithEmail(emailVal, safeRole, passVal, skipSync, resolvedName, deferUntilHydrated, initialCalDone);
             if (deferUntilHydrated && hydrateProm && typeof hydrateProm.then === 'function') {
               await Promise.race([hydrateProm, new Promise((r) => setTimeout(r, 4000))]);
-              if (safeRole === 'student' && !S.get().profile?.calibrationCompleted) {
+              if (safeRole === 'student' && S.get().profile?.calibrationCompleted === false && initialCalDone === false) {
+                window.location.href = 'calibration.html';
+                return;
+              }
+              if (safeRole === 'student' && initialCalDone === null && !S.get().profile?.calibrationCompleted) {
                 window.location.href = 'calibration.html';
                 return;
               }
@@ -1581,7 +1585,8 @@ window.AMPRIORA_UI = (function () {
           S.authenticateWithBackend(emailVal, passVal, safeRole).then((res) => {
             if (res && res.ok === true) {
               const confirmedRole = res.user?.role || safeRole;
-              completeLogin(emailVal, passVal, confirmedRole, res.user?.name || '', true);
+              const calDone = typeof res.user?.calibration_completed === 'boolean' ? res.user.calibration_completed : null;
+              completeLogin(emailVal, passVal, confirmedRole, res.user?.name || '', true, calDone);
               return;
             }
             if (res && res.ok === false) {
@@ -1626,7 +1631,8 @@ window.AMPRIORA_UI = (function () {
         const res = await S.authenticateWithGoogle(credential, safeLoginRole);
         if (res && res.ok === true && res.user) {
           const confirmedRole = res.user.role || safeLoginRole;
-          completeLogin(res.user.email || '', '', confirmedRole, res.user.name || '', true);
+          const calDone = typeof res.user.calibration_completed === 'boolean' ? res.user.calibration_completed : null;
+          completeLogin(res.user.email || '', '', confirmedRole, res.user.name || '', true, calDone);
           return;
         }
         if (res && res.ok === false) {
@@ -2060,7 +2066,8 @@ window.AMPRIORA_UI = (function () {
             target_company_id: formPayload.targetCompanyId || '',
             skills: (formPayload.skillsCsv || '').split(',').map((s) => s.trim()).filter(Boolean),
             project_title: formPayload.projectTitle || '',
-            otp_token: formPayload.otpToken
+            otp_token: formPayload.otpToken,
+            onboarding_mode: 'manual'
           },
           firstName,
           'Preparing your Career Goal &amp; Student Dashboard…',

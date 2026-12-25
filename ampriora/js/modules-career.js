@@ -846,13 +846,18 @@ window.AMPRIORA_CAREER = (function () {
     const submitBtn = document.getElementById('re-submit-btn');
     const runSync = async (rawText, fileName = '') => {
       const replaceExisting = document.getElementById('re-replace').checked;
-      const res = S.extractResumeIntoProfile(rawText, replaceExisting, { preserveAccountIdentity: true });
+      const shouldRunCalibration = !S.get().profile?.calibrationCompleted;
+      const res = S.extractResumeIntoProfile(rawText, replaceExisting, {
+        preserveAccountIdentity: true,
+        resetCalibration: shouldRunCalibration
+      });
       window.AMPRIORA_UI.closeModal();
       const label = fileName ? `${fileName}: ` : '';
       window.AMPRIORA_UI.toast(
         `Analyzed ${label}${res.skillsCount} skill(s), ${res.projectsCount} project(s), ${res.experienceCount} experience & ${res.achievementsCount || 0} achievement(s)!`
       );
       if (
+        shouldRunCalibration &&
         S.get().authRole === 'student' &&
         typeof window !== 'undefined' &&
         window.location &&

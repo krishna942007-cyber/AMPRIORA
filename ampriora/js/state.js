@@ -1298,7 +1298,7 @@ window.AMPRIORA_STATE = (function () {
     notify();
   }
 
-  function signInWithEmail(email, role = 'student', password = 'ampriora2026', skipBackendSync = false, resolvedName = '', deferNotify = false) {
+  function signInWithEmail(email, role = 'student', password = 'ampriora2026', skipBackendSync = false, resolvedName = '', deferNotify = false, initialCalibrationCompleted = null) {
     _persistActiveUserWorkspace();
     const nextRole = role || 'student';
     const clean = (email || '').trim();
@@ -1307,6 +1307,9 @@ window.AMPRIORA_STATE = (function () {
       _resetUserWorkspace({ cleanPersonal: Boolean(skipBackendSync) });
     }
     state.authRole = nextRole;
+    if (initialCalibrationCompleted !== null && state.authRole === 'student') {
+      state.profile.calibrationCompleted = Boolean(initialCalibrationCompleted);
+    }
     const cleanName = (resolvedName || '').trim();
     if (cleanName) {
       if (state.authRole === 'mentor') state.mentorProfile.name = cleanName;
@@ -3084,7 +3087,9 @@ window.AMPRIORA_STATE = (function () {
         state.profile.headline = `${parsed.skills.slice(0, 3).map((s) => s.name).join(' · ')} Candidate`;
       }
       state.profile.bio = `Resume-verified profile (${parsed.experience.length} experience, ${parsed.projects.length} project(s), ${state.profile.achievements.length} achievement(s), ${state.profile.skills.length} extracted skills).`;
-      state.profile.calibrationCompleted = false;
+      if (options?.resetCalibration === true) {
+        state.profile.calibrationCompleted = false;
+      }
     } else {
       parsed.skills.forEach((skillObj) => {
         const existing = state.profile.skills.find((s) => s.name.toLowerCase() === skillObj.name.toLowerCase());
@@ -3105,7 +3110,8 @@ window.AMPRIORA_STATE = (function () {
       });
     }
     const syncPromise = _syncProfileToBackend();
-    if (replaceWithParsed && hasResumeBody && options?.resetCalibration !== false) {
+    if (replaceWithParsed && hasResumeBody && options?.resetCalibration === true) {
+      state.profile.calibrationCompleted = false;
       _apiPost('/student/reset-calibration', {});
     }
     notify();
@@ -3574,6 +3580,9 @@ window.AMPRIORA_STATE = (function () {
       window.location &&
       /^https?:/i.test(window.location.protocol);
     state.isAuthenticated = true;
+    if (mode === 'manual') {
+      state.profile.calibrationCompleted = true;
+    }
     if (mode === 'resume' && isLiveHttp) {
       state.publicPage = 'calibration';
       state.currentView = 'calibration';

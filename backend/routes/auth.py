@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from config import settings
-from database import execute, fetch_all, fetch_one
+from database import execute, fetch_all, fetch_one, resolve_student_calibration_completed
 from email_service import EmailDeliveryError, send_otp_email
 from security import (
     create_session_token,
@@ -52,6 +52,7 @@ class SignupRequest(BaseModel):
     years_exp: str = ""
     verification_note: str = ""
     otp_token: str = ""
+    onboarding_mode: str = "resume"
 
 
 class ResetPasswordRequest(BaseModel):
@@ -439,6 +440,7 @@ def login_with_otp(payload: LoginOtpRequest) -> dict:
     execute("UPDATE users SET email_verified = 1 WHERE id = %s", (user["id"],))
 
     token = create_session_token(int(user["id"]), user["role"])
+    cal_done = resolve_student_calibration_completed(int(user["id"])) if user["role"] == "student" else True
     return {
         "token": token,
         "user": {
@@ -446,6 +448,7 @@ def login_with_otp(payload: LoginOtpRequest) -> dict:
             "name": user["name"],
             "email": user["email"],
             "role": user["role"],
+            "calibration_completed": cal_done,
         },
     }
 
@@ -493,6 +496,7 @@ def login(payload: LoginRequest) -> dict:
         )
 
     token = create_session_token(int(user["id"]), user["role"])
+    cal_done = resolve_student_calibration_completed(int(user["id"])) if user["role"] == "student" else True
     return {
         "token": token,
         "user": {
@@ -500,6 +504,7 @@ def login(payload: LoginRequest) -> dict:
             "name": user["name"],
             "email": user["email"],
             "role": user["role"],
+            "calibration_completed": cal_done,
         },
     }
 
@@ -694,6 +699,7 @@ def google_login(payload: GoogleAuthRequest) -> dict:
         resolved_name = clean_name
 
     token = create_session_token(user_id, clean_role)
+    cal_done = resolve_student_calibration_completed(user_id) if clean_role == "student" else True
     return {
         "token": token,
         "is_new_user": is_new_user,
@@ -702,6 +708,7 @@ def google_login(payload: GoogleAuthRequest) -> dict:
             "name": resolved_name,
             "email": clean_email,
             "role": clean_role,
+            "calibration_completed": cal_done,
         },
     }
 
@@ -753,11 +760,12 @@ def signup(payload: SignupRequest) -> dict:
             }
         )
 
+    initial_cal_done = 1 if (clean_role != "student" or (payload.onboarding_mode or "").strip().lower() == "manual") else 0
     execute(
         """
         INSERT INTO student_profiles
-            (user_id, handle, university, headline, bio, target_company_id, weekly_study_hours, xp, streak_days, links_json)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            (user_id, handle, university, headline, bio, target_company_id, weekly_study_hours, xp, streak_days, calibration_completed, links_json)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             user_id,
@@ -769,6 +777,7 @@ def signup(payload: SignupRequest) -> dict:
             10,
             150,
             1,
+            initial_cal_done,
             json.dumps(links_seed),
         ),
     )
@@ -808,6 +817,7 @@ def signup(payload: SignupRequest) -> dict:
             "email": clean_email,
             "role": clean_role,
             "verification_status": mentor_ver_status if clean_role == "mentor" else "verified",
+            "calibration_completed": bool(initial_cal_done),
         },
     }
 
