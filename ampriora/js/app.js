@@ -25,6 +25,9 @@ window.AMPRIORA_UI = (function () {
   let revealObserver = null;
   let pendingWelcomeTimer = null;
   let pendingAuthAction = null;
+  let siteAssistantOpen = false;
+  let siteAssistantBusy = false;
+  const siteAssistantTurns = [];
   let loginRole = (() => {
     try {
       const r = new URLSearchParams(window.location.search).get('role');
@@ -3051,6 +3054,377 @@ ${gapLines}
     }
   }
 
+  /* ---------------- FLOATING AMPRIORA AI WEBSITE ASSISTANT ---------------- */
+  const SITE_NAV_ACTIONS = {
+    landing: { label: 'Home Page', publicPage: 'landing', icon: 'home' },
+    login: { label: 'Log In Page', publicPage: 'login', icon: 'user' },
+    signup: { label: 'Create Account', publicPage: 'signup', icon: 'sparkles' },
+    calibration: { label: 'Quick Setup', publicPage: 'calibration', icon: 'compass' },
+    dashboard: { label: 'Student Home', view: 'dashboard', icon: 'home' },
+    'dream-track': { label: 'Career Roadmap', view: 'dream-track', icon: 'target' },
+    profile: { label: 'My Profile & Resume', view: 'profile', icon: 'user' },
+    opportunities: { label: 'Opportunities', view: 'opportunities', icon: 'briefcase' },
+    'proof-sprints': { label: 'Mini Projects', view: 'proof-sprints', icon: 'zap' },
+    resume: { label: 'Resume Builder', view: 'resume', icon: 'file' },
+    assessments: { label: 'Skill Tests', view: 'assessments', icon: 'award' },
+    interview: { label: 'Interview & Speaking', view: 'interview', icon: 'mic' },
+    'interview-aptitude': { label: 'Aptitude Test', view: 'interview-aptitude', icon: 'calculator' },
+    'interview-gd': { label: 'Group Discussion', view: 'interview-gd', icon: 'users' },
+    'interview-hr': { label: 'HR Practice', view: 'interview-hr', icon: 'mic' },
+    'interview-tech': { label: 'Technical Q&A', view: 'interview-tech', icon: 'code' },
+    personality: { label: '30s Speaking Pitch', view: 'personality', icon: 'mic' },
+    portfolio: { label: 'QR Portfolio', view: 'portfolio', icon: 'qr' },
+    community: { label: 'Mentors & Community', view: 'community', icon: 'chat' },
+    'mentor-dashboard': { label: 'Mentor Home', view: 'mentor-dashboard', mentorOnly: true, icon: 'home' },
+    'mentor-mentees': { label: 'Student Directory', view: 'mentor-mentees', mentorOnly: true, icon: 'users' },
+    'mentor-reviews': { label: 'Review Queue', view: 'mentor-reviews', mentorOnly: true, icon: 'clipboard' },
+    'mentor-sessions': { label: '1-on-1 Sessions', view: 'mentor-sessions', mentorOnly: true, icon: 'calendar' },
+    'forgot-password': { label: 'Reset Password', special: 'forgot-password', icon: 'shield' },
+    'ai-coach': { label: 'Open Career AI Coach', special: 'ai-coach', icon: 'sparkles' }
+  };
+
+  const SITE_NAV_KEYWORDS = [
+    { re: /\b(sign\s*up|register|create\s+account|new\s+account|otp)\b/i, target: 'signup' },
+    { re: /\b(forgot\s+password|reset\s+password)\b/i, target: 'forgot-password' },
+    { re: /\b(log\s*in|sign\s*in|google\s+login)\b/i, target: 'login' },
+    { re: /\b(upload\s+resume|re-?analyze|my\s+profile|verified\s+skills)\b/i, target: 'profile' },
+    { re: /\b(resume\s+builder|ats\s+resume|cover\s+note|pdf\s+resume)\b/i, target: 'resume' },
+    { re: /\b(roadmap|career\s+goal|dream\s+track|company\s+target)\b/i, target: 'dream-track' },
+    { re: /\b(qr\s*code|qr\s+portfolio|public\s+link|share\s+portfolio)\b/i, target: 'portfolio' },
+    { re: /\b(skill\s+test|certificate|badge|assessment|quiz)\b/i, target: 'assessments' },
+    { re: /\b(mini\s+project|48\s*h|proof\s+sprint)\b/i, target: 'proof-sprints' },
+    { re: /\b(aptitude|quant|logical)\b/i, target: 'interview-aptitude' },
+    { re: /\b(group\s+discussion|\bgd\b)\b/i, target: 'interview-gd' },
+    { re: /\b(30\s*s|pitch|speaking\s+practice|voice)\b/i, target: 'personality' },
+    { re: /\b(hr\s+practice|hr\s+interview|tell\s+me\s+about)\b/i, target: 'interview-hr' },
+    { re: /\b(technical\s+q&a|viva|technical\s+interview|interview)\b/i, target: 'interview' },
+    { re: /\b(mentor|1-on-1|session|community|message)\b/i, target: 'community' },
+    { re: /\b(opportunit|job|internship|hackathon)\b/i, target: 'opportunities' }
+  ];
+
+  function _executeAssistantNav(target) {
+    const cfg = SITE_NAV_ACTIONS[target];
+    if (!cfg) return;
+    const st = S.get();
+
+    if (cfg.special === 'forgot-password') {
+      if (st.isAuthenticated) S.signOut?.();
+      S.setPublicPage('login');
+      setTimeout(() => openForgotPasswordModal(), 80);
+      return;
+    }
+    if (cfg.special === 'ai-coach') {
+      if (!st.isAuthenticated) {
+        S.setPublicPage('login');
+        toast('Log in to open your personalized AI Career Coach.');
+        return;
+      }
+      openAICoachModal();
+      return;
+    }
+    if (cfg.publicPage) {
+      if (cfg.publicPage === 'signup') {
+        goSignup('student');
+      } else {
+        S.setPublicPage(cfg.publicPage);
+      }
+      if (window.innerWidth <= 640) {
+        siteAssistantOpen = false;
+        syncSiteAssistantWidget();
+      }
+      toast(`Opened ${cfg.label}`);
+      return;
+    }
+    if (cfg.view) {
+      if (!st.isAuthenticated) {
+        S.setPublicPage('login');
+        toast(`Please log in first to open ${cfg.label}.`);
+        return;
+      }
+      if (cfg.mentorOnly && st.authRole !== 'mentor') {
+        toast('That section is for Mentor accounts.');
+        return;
+      }
+      navigate(cfg.view);
+      if (window.innerWidth <= 640) {
+        siteAssistantOpen = false;
+        syncSiteAssistantWidget();
+      }
+      toast(`Opened ${cfg.label}`);
+    }
+  }
+
+  function _extractAssistantActions(rawText, prompt, st) {
+    const actions = [];
+    const seen = new Set();
+    const cleanedText = String(rawText || '').replace(/\[\[NAV:([a-z0-9-]+)\|([^\]]+)\]\]/gi, (_, tgt, lbl) => {
+      const key = String(tgt || '').trim().toLowerCase();
+      if (SITE_NAV_ACTIONS[key] && !seen.has(key) && actions.length < 3) {
+        seen.add(key);
+        actions.push({ target: key, label: String(lbl || SITE_NAV_ACTIONS[key].label).trim().slice(0, 34) });
+      }
+      return '';
+    }).trim();
+
+    if (!actions.length) {
+      const blob = `${prompt || ''} ${cleanedText}`;
+      for (const rule of SITE_NAV_KEYWORDS) {
+        if (rule.re.test(blob) && !seen.has(rule.target)) {
+          const cfg = SITE_NAV_ACTIONS[rule.target];
+          if (!st.isAuthenticated && cfg.view) continue;
+          seen.add(rule.target);
+          actions.push({ target: rule.target, label: `Open ${cfg.label}` });
+          if (actions.length >= 3) break;
+        }
+      }
+    }
+
+    if (!actions.length) {
+      const fallbackTargets = !st.isAuthenticated
+        ? ['signup', 'login']
+        : st.authRole === 'mentor'
+        ? ['mentor-reviews', 'mentor-sessions']
+        : ['dashboard', 'dream-track'];
+      fallbackTargets.forEach((t) => {
+        if (SITE_NAV_ACTIONS[t]) actions.push({ target: t, label: `Open ${SITE_NAV_ACTIONS[t].label}` });
+      });
+    }
+
+    return { text: cleanedText, actions };
+  }
+
+  function _buildSiteAssistantContext(st) {
+    if (!st.isAuthenticated) {
+      return `Role: guest | Current Page: ${st.publicPage || 'landing'} | Has Account Options: Student (with Email OTP + Resume + Quick Setup) or Mentor`;
+    }
+    if (st.authRole === 'mentor') {
+      return `Role: mentor | Current View: ${st.currentView || 'mentor-dashboard'} | Name: ${st.mentorProfile?.name || 'Mentor'} | Domain: ${st.mentorProfile?.domain || 'Multi-Domain'}`;
+    }
+    const company = S.getDreamCompany();
+    const readiness = S.computeReadiness(company);
+    return `Role: student | Current View: ${st.currentView || 'dashboard'} | Name: ${st.profile?.name || 'Student'} | Skills: ${(st.profile?.skills || []).length} | Target: ${readiness.hasTarget ? `${company.company} (${readiness.overallPct}% fit)` : 'Not selected yet'}`;
+  }
+
+  function _buildOfflineSiteGuideReply(prompt, st) {
+    const low = (prompt || '').toLowerCase();
+    if (!st.isAuthenticated) {
+      if (/(create|sign\s*up|register|otp|start)/.test(low)) {
+        return `### Create Your Account in 3 Easy Steps\n1. Click **Create Account** below and pick **Student** or **Mentor**.\n2. Enter your email and verify with the **6-digit OTP** sent to your inbox.\n3. Upload your resume (or answer 3 short questions) to enter your dashboard.\n[[NAV:signup|Create Account]] [[NAV:login|Log In]]`;
+      }
+      if (/(google|log\s*in|sign\s*in|password|forgot)/.test(low)) {
+        return `### Easy Ways to Log In\n1. Open **Log In** and select **Student** or **Mentor**.\n2. Sign in with **Email + Password** or **Continue with Google**.\n3. Use **Reset Password** anytime if you forget your password.\n[[NAV:login|Open Log In]] [[NAV:forgot-password|Reset Password]]`;
+      }
+      if (/(mentor|student|difference|which)/.test(low)) {
+        return `### Student vs Mentor — Which Should You Pick?\n• **Student:** Build your verified skills profile, AI career roadmap, skill tests, interview practice, and QR portfolio.\n• **Mentor:** Review student 48h Mini Projects, post opportunities, and host 1-on-1 coaching sessions.\n[[NAV:signup|Create Account]] [[NAV:login|Log In]]`;
+      }
+      return `### Welcome to AMPRIORA — How It Works\n1. **Sign Up** and upload your resume or finish **Quick Setup**.\n2. Pick a **Career Roadmap** to see exact skills you need.\n3. Pass **Skill Tests**, practice **Interviews**, and share your **QR Portfolio**.\n[[NAV:signup|Get Started Free]] [[NAV:login|Log In]]`;
+    }
+
+    if (st.authRole === 'mentor') {
+      return `### Mentor Quick Guide\n1. Open **Review Queue** to score and verify student 48h Mini Projects.\n2. Open **1-on-1 Sessions** to manage upcoming coaching slots.\n3. Open **Student Directory** to inspect student readiness and verified portfolios.\n[[NAV:mentor-reviews|Review Queue]] [[NAV:mentor-sessions|1-on-1 Sessions]] [[NAV:mentor-mentees|Student Directory]]`;
+    }
+
+    if (/(resume|cv|upload)/.test(low)) {
+      return `### Manage or Build Your Resume\n1. Open **My Profile** to upload/re-scan your PDF/DOCX resume and update verified skills.\n2. Open **Resume Builder** to export a tailored ATS resume.\n[[NAV:profile|Open My Profile]] [[NAV:resume|Open Resume Builder]]`;
+    }
+    if (/(qr|portfolio|share|link)/.test(low)) {
+      return `### Share Your Verified QR Portfolio\n1. Open **QR Portfolio** in the sidebar under *Connect & Share*.\n2. Your scannable QR card and public URL sync automatically with your latest verified skills.\n[[NAV:portfolio|Open QR Portfolio]] [[NAV:profile|Update Profile]]`;
+    }
+    if (/(interview|hr|gd|aptitude|pitch|speaking|viva|technical)/.test(low)) {
+      return `### Practice Interviews & 30s Pitch\n1. Open **Interview & Speaking** in the sidebar.\n2. Switch across the top tabs: **Aptitude Test**, **Group Discussion**, **HR Practice**, **Technical Q&A**, and **Speaking & 30s Pitch**.\n[[NAV:interview|Open Interview Hub]] [[NAV:interview-hr|HR Practice]] [[NAV:personality|30s Pitch]]`;
+    }
+    if (/(test|skill|badge|certificate)/.test(low)) {
+      return `### Earn Verified Skill Badges\n1. Open **Skill Tests** under *Build & Prove*.\n2. Score **75%+** on any skill test to verify that skill on your Profile and QR Portfolio.\n[[NAV:assessments|Open Skill Tests]] [[NAV:dream-track|Check Target Skills]]`;
+    }
+    if (/(mentor|session|community|help|doubt)/.test(low)) {
+      return `### Ask a Mentor or Book a 1-on-1\n1. Open **Mentors & Community** in the sidebar.\n2. Browse mentors by domain, send a message, or request a 1-on-1 session.\n[[NAV:community|Open Mentors & Community]]`;
+    }
+    return `### Recommended Order to Use AMPRIORA\n1. **My Profile** — upload your resume & check grouped skills.\n2. **Career Roadmap** — pick your target role.\n3. **Skill Tests & Mini Projects** — prove your skills.\n4. **QR Portfolio** — share your verified card with recruiters.\n[[NAV:dashboard|Open Home Guide]] [[NAV:profile|My Profile]] [[NAV:portfolio|QR Portfolio]]`;
+  }
+
+  function syncSiteAssistantWidget() {
+    if (typeof document === 'undefined' || !document.body) return;
+    const st = S.get();
+
+    let fab = document.getElementById('amp-site-ai-fab');
+    if (!fab) {
+      fab = document.createElement('button');
+      fab.id = 'amp-site-ai-fab';
+      fab.type = 'button';
+      fab.className = 'site-ai-fab';
+      fab.onclick = () => {
+        siteAssistantOpen = !siteAssistantOpen;
+        syncSiteAssistantWidget();
+        if (siteAssistantOpen) {
+          setTimeout(() => document.getElementById('site-ai-input')?.focus(), 40);
+        }
+      };
+      document.body.appendChild(fab);
+    }
+
+    let panel = document.getElementById('amp-site-ai-panel');
+    if (!panel) {
+      panel = document.createElement('aside');
+      panel.id = 'amp-site-ai-panel';
+      panel.className = 'site-ai-panel hidden';
+      panel.setAttribute('aria-label', 'AMPRIORA Website Guide Assistant');
+      panel.innerHTML = `
+        <div class="site-ai-head">
+          <div class="site-ai-head-title">
+            <div class="site-ai-badge-icon">${ico('compass', 17)}</div>
+            <div style="min-width:0;">
+              <div style="font-weight:700; font-size:0.92rem; color:var(--ink); line-height:1.2;">AMPRIORA AI Guide</div>
+              <div id="site-ai-subtitle" style="font-size:0.73rem; color:var(--ink-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Ask anything or jump to any page</div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <button type="button" id="site-ai-clear" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:0.72rem; display:none;">Clear</button>
+            <button type="button" id="site-ai-close" class="btn btn-ghost btn-sm" aria-label="Close AI Guide" style="padding:4px 8px;">✕</button>
+          </div>
+        </div>
+        <div id="site-ai-body" class="site-ai-body"></div>
+        <form id="site-ai-form" class="site-ai-form">
+          <input id="site-ai-input" class="site-ai-input" type="text" placeholder="Ask how to find or do anything..." autocomplete="off" />
+          <button type="submit" id="site-ai-send" class="btn btn-primary btn-sm" style="padding:8px 12px; display:inline-flex; align-items:center; gap:5px;">
+            ${ico('sparkles', 14)}<span>Ask</span>
+          </button>
+        </form>
+      `;
+      document.body.appendChild(panel);
+
+      panel.querySelector('#site-ai-close').onclick = () => {
+        siteAssistantOpen = false;
+        syncSiteAssistantWidget();
+      };
+      panel.querySelector('#site-ai-clear').onclick = () => {
+        siteAssistantTurns.length = 0;
+        syncSiteAssistantWidget();
+      };
+      panel.querySelector('#site-ai-form').onsubmit = (e) => {
+        e.preventDefault();
+        const inputEl = document.getElementById('site-ai-input');
+        const q = (inputEl?.value || '').trim();
+        if (!q || siteAssistantBusy) return;
+        inputEl.value = '';
+        askSiteAssistant(q);
+      };
+    }
+
+    fab.classList.toggle('is-open', siteAssistantOpen);
+    fab.innerHTML = siteAssistantOpen
+      ? `${ico('compass', 16)}<span>Close Guide</span>`
+      : `${ico('sparkles', 16)}<span>AI Guide</span>`;
+    panel.classList.toggle('hidden', !siteAssistantOpen);
+
+    const subEl = document.getElementById('site-ai-subtitle');
+    if (subEl) {
+      if (!st.isAuthenticated) {
+        subEl.textContent = 'Visitor Helper · Setup & Navigation';
+      } else if (st.authRole === 'mentor') {
+        subEl.textContent = 'Mentor Helper · Reviews & Sessions';
+      } else {
+        const curLabel = SITE_NAV_ACTIONS[st.currentView || 'dashboard']?.label || 'Dashboard';
+        subEl.textContent = `Student Helper · On ${curLabel}`;
+      }
+    }
+
+    if (!siteAssistantOpen) return;
+
+    const clearBtn = document.getElementById('site-ai-clear');
+    if (clearBtn) clearBtn.style.display = siteAssistantTurns.length ? 'inline-flex' : 'none';
+
+    const bodyEl = document.getElementById('site-ai-body');
+    if (!bodyEl) return;
+
+    const starterChips = !st.isAuthenticated
+      ? [
+          'How do I create an account & verify OTP?',
+          'Student vs Mentor — which should I choose?',
+          'How do Resume Upload & AI Roadmap work?',
+          'Where do I log in with Google?'
+        ]
+      : st.authRole === 'mentor'
+      ? [
+          'How do I review student 48h Mini Projects?',
+          'Where do I manage 1-on-1 Mentor sessions?'
+        ]
+      : [
+          'Where should I start next?',
+          'How do I upload or update my resume?',
+          'How do I verify skills & share my QR code?',
+          'Where do I practice interviews & 30s pitch?',
+          'How do I connect with a Mentor?'
+        ];
+
+    const welcomeHtml = `
+      <div class="site-ai-welcome">
+        <strong>Hi${st.isAuthenticated && st.profile?.name ? `, ${esc(st.profile.name.split(' ')[0])}` : ''}!</strong> Ask me where anything is or what to do next — I’ll explain simply and give you one-click buttons to jump right there.
+      </div>
+      <div class="site-ai-chips">
+        ${starterChips.map((q) => `<button type="button" class="site-ai-chip" data-site-q="${esc(q)}">${esc(q)}</button>`).join('')}
+      </div>
+    `;
+
+    const turnsHtml = siteAssistantTurns.map((t) => {
+      if (t.role === 'user') {
+        return `<div class="ai-coach-bubble user"><div class="ai-coach-user-text">${esc(t.content)}</div></div>`;
+      }
+      const btns = (t.actions || [])
+        .map((a) => `<button type="button" class="site-ai-nav-btn" data-nav-target="${esc(a.target)}">${ico(SITE_NAV_ACTIONS[a.target]?.icon || 'compass', 13)}<span>${esc(a.label)} →</span></button>`)
+        .join('');
+      return `
+        <div class="ai-coach-bubble assistant">
+          <div class="ai-coach-bubble-head"><span class="ai-coach-bubble-role">AMPRIORA AI Guide</span></div>
+          ${formatAICoachMarkdown(t.content)}
+          ${btns ? `<div class="site-ai-actions">${btns}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+
+    const busyHtml = siteAssistantBusy
+      ? `<div class="ai-coach-bubble assistant"><div class="ai-md-p" style="color:var(--ink-muted);">Finding the easiest path for you…</div></div>`
+      : '';
+
+    bodyEl.innerHTML = (siteAssistantTurns.length ? '' : welcomeHtml) + turnsHtml + busyHtml;
+
+    bodyEl.querySelectorAll('[data-site-q]').forEach((btn) => {
+      btn.onclick = () => askSiteAssistant(btn.getAttribute('data-site-q') || '');
+    });
+    bodyEl.querySelectorAll('[data-nav-target]').forEach((btn) => {
+      btn.onclick = () => _executeAssistantNav(btn.getAttribute('data-nav-target') || '');
+    });
+    bodyEl.scrollTop = bodyEl.scrollHeight;
+  }
+
+  async function askSiteAssistant(promptText) {
+    const prompt = String(promptText || '').trim();
+    if (!prompt || siteAssistantBusy) return;
+    const st = S.get();
+    const historySnapshot = siteAssistantTurns.slice(-6).map((t) => ({ role: t.role, content: t.content }));
+    siteAssistantTurns.push({ role: 'user', content: prompt });
+    siteAssistantBusy = true;
+    syncSiteAssistantWidget();
+
+    let rawReply = '';
+    const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
+    if (!isFileProto && typeof S.askAI === 'function') {
+      const res = await S.askAI('site_guide', prompt, _buildSiteAssistantContext(st), 'auto', historySnapshot);
+      if (res && res.reply) rawReply = res.reply;
+    }
+    if (!rawReply) {
+      rawReply = _buildOfflineSiteGuideReply(prompt, st);
+    }
+
+    const parsed = _extractAssistantActions(rawReply, prompt, st);
+    siteAssistantTurns.push({
+      role: 'assistant',
+      content: parsed.text,
+      actions: parsed.actions
+    });
+    siteAssistantBusy = false;
+    syncSiteAssistantWidget();
+  }
+
   function openForgotPasswordModal() {
     const preRole = loginRole === 'mentor' ? 'mentor' : 'student';
     openModal(`
@@ -3701,6 +4075,7 @@ ${gapLines}
     if (window.AMPRIORA_AUDIO) {
       syncAudioUI(window.AMPRIORA_AUDIO.getState());
     }
+    syncSiteAssistantWidget();
   }
 
   function goSignup(role = 'student') {
@@ -3736,7 +4111,13 @@ ${gapLines}
       e.preventDefault();
       if (S.get().isAuthenticated) openCommandPalette();
     }
-    if (e.key === 'Escape') closeModal();
+    if (e.key === 'Escape') {
+      closeModal();
+      if (siteAssistantOpen) {
+        siteAssistantOpen = false;
+        syncSiteAssistantWidget();
+      }
+    }
   });
 
   function releaseHandoffVeil() {
@@ -3840,6 +4221,15 @@ ${gapLines}
     updateDraftField: (k, v) => { signupDraft[k] = v; },
     openCommandPalette,
     openAICoachModal,
+    toggleSiteAssistant: () => {
+      siteAssistantOpen = !siteAssistantOpen;
+      syncSiteAssistantWidget();
+    },
+    openSiteAssistantWith: (promptText) => {
+      siteAssistantOpen = true;
+      syncSiteAssistantWidget();
+      if (promptText) askSiteAssistant(promptText);
+    },
     openForgotPasswordModal,
     openChangePasswordModal,
     completeCourseBoost,

@@ -41,6 +41,26 @@ FEW_SHOT_EXAMPLES = (
     "  Give a crisp explanation in plain terms, 1 real-world example or trade-off, and 1 likely follow-up interview question."
 )
 
+SITE_GUIDE_MAP = (
+    "AMPRIORA Website Navigation & Feature Map (for guiding any user effortlessly):\n"
+    "1. Guest / Account Flows:\n"
+    "   - Landing Page (target: landing): Overview of AMPRIORA, live career simulation, and Student/Mentor entry.\n"
+    "   - Create Account (target: signup): Choose Student or Mentor, verify Student email with 6-digit OTP, then optionally upload a resume + complete Quick Setup Questions.\n"
+    "   - Log In (target: login): Sign in via Email/Password or Google Sign-In (supports both Student and Mentor), or use Forgot Password.\n"
+    "   - Quick Setup Questions (target: calibration): Short questions on goal, weekly study hours, and blocker to tune the roadmap.\n"
+    "2. Student Workspace (10 clean sidebar items across 3 sections):\n"
+    "   - Start Here: Home Dashboard (target: dashboard) with 4-Step Guide & Readiness score; Career Roadmap (target: dream-track) to choose a target company/role; My Profile (target: profile) to upload/re-analyze resume, view grouped verified skills, projects, and experience.\n"
+    "   - Build & Prove: Opportunities (target: opportunities) for openings & hackathon teams; Mini Projects / 48h Proof Sprints (target: proof-sprints); Resume Builder (target: resume) with 6 templates & JD tailoring; Skill Tests (target: assessments) to earn Verified Skill Badges; Interview & Speaking (target: interview) with tabs for Aptitude (target: interview-aptitude), Group Discussion (target: interview-gd), HR Practice (target: interview-hr), Technical Q&A (target: interview-tech), and Speaking & 30s Pitch (target: personality).\n"
+    "   - Connect & Share: QR Portfolio (target: portfolio) for a live scannable QR card & public link; Mentors & Community (target: community) to book 1-on-1 mentor sessions and message mentors.\n"
+    "3. Mentor Workspace:\n"
+    "   - Mentor Home (target: mentor-dashboard), Student Directory (target: mentor-mentees), Review Queue (target: mentor-reviews), 1-on-1 Sessions (target: mentor-sessions), Messages (target: community).\n"
+    "4. Clickable Shortcut Tags (IMPORTANT in site_guide mode):\n"
+    "   - Whenever your answer directs the user to a page or action, include 1 to 3 exact shortcut tags at the end of your reply using ONLY these allowlisted targets:\n"
+    "     [[NAV:target|Short Button Label]]\n"
+    "   - Allowed targets: landing, login, signup, calibration, dashboard, dream-track, profile, opportunities, proof-sprints, resume, assessments, interview, interview-aptitude, interview-gd, interview-hr, interview-tech, personality, portfolio, community, mentor-dashboard, mentor-mentees, mentor-reviews, mentor-sessions, forgot-password, ai-coach.\n"
+    "   - Example: [[NAV:profile|Open My Profile]] [[NAV:dream-track|Set Career Goal]]"
+)
+
 
 def infer_domain_from_context(prompt: str, context: str) -> str:
     blob = f"{prompt} {context}".lower()
@@ -53,8 +73,19 @@ def infer_domain_from_context(prompt: str, context: str) -> str:
     return "Tech"
 
 
-def build_coach_system_prompt(base_mode_prompt: str, prompt: str, context: str = "") -> str:
+def build_coach_system_prompt(base_mode_prompt: str, prompt: str, context: str = "", mode: str = "") -> str:
     """Assemble grounded system instructions combining role prompt, domain playbook, and guardrails."""
+    clean_mode = (mode or "").strip().lower()
+    if clean_mode == "site_guide":
+        return (
+            f"{base_mode_prompt}\n\n{SITE_GUIDE_MAP}\n\n"
+            "Response Style for Website Guide:\n"
+            "- Speak in warm, plain, jargon-free English so even a first-time visitor understands in seconds.\n"
+            "- Give 2-4 crisp numbered steps showing exactly what to click.\n"
+            "- If the user asks a general career or technical question instead of navigation, still answer it concisely and tie it to the best AMPRIORA section.\n"
+            "- Always end with 1-3 valid [[NAV:target|Label]] tags matching your steps."
+        )
+
     domain = infer_domain_from_context(prompt, context)
     playbook = DOMAIN_PLAYBOOKS.get(domain, DOMAIN_PLAYBOOKS["Tech"])
     is_mentor = "role: mentor" in (context or "").lower()

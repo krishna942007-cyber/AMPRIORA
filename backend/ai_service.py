@@ -48,6 +48,10 @@ SYSTEM_PROMPTS = {
         "You are an AMPRIORA 48-Hour Proof Sprint Reviewer. Critique deliverable scope, rubric coverage, "
         "and concrete improvements before mentor submission."
     ),
+    "site_guide": (
+        "You are AMPRIORA AI Website Guide, a friendly interactive assistant built into every page of AMPRIORA "
+        "to help first-time visitors, students, and mentors navigate and use every feature effortlessly."
+    ),
 }
 
 
@@ -83,7 +87,7 @@ def call_gemini(
         raise RuntimeError("GEMINI_API_KEY is not configured in backend/.env")
 
     base_system = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS["career_coach"])
-    system_text = build_coach_system_prompt(base_system, prompt, context)
+    system_text = build_coach_system_prompt(base_system, prompt, context, mode=mode)
     user_text = _build_user_message(prompt, context)
 
     contents: list[dict] = []
@@ -168,7 +172,7 @@ def call_grok(
         raise RuntimeError("GROK_API_KEY / GROQ_API_KEY is not configured in backend/.env")
 
     base_system = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS["career_coach"])
-    system_text = build_coach_system_prompt(base_system, prompt, context)
+    system_text = build_coach_system_prompt(base_system, prompt, context, mode=mode)
     user_text = _build_user_message(prompt, context)
     endpoint = settings.resolved_grok_endpoint
     flavor = settings.grok_flavor
@@ -410,6 +414,85 @@ def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = 
             f"2. Working Deliverable / Proof Link (40%): Does your link show real code, analysis, financial sheet, or media utilizing {primary_skill}?\n"
             "3. Measurable Outcome & Next Step (30%): Include 1 concrete result or rubric check before submitting for Mentor review."
         )
+    elif mode == "site_guide":
+        is_guest = "role: guest" in (context or "").lower()
+        is_mentor = "role: mentor" in (context or "").lower()
+        guide_rules = [
+            (("signup", "register", "create account", "otp", "new account"),
+             "### How to Create Your AMPRIORA Account\n"
+             "1. Click **Get Started** and pick **Student** or **Mentor**.\n"
+             "2. Enter your email — students verify with a quick **6-digit Email OTP**.\n"
+             "3. Upload your resume (or answer 3 quick setup questions) and your dashboard opens automatically.\n"
+             "[[NAV:signup|Create Account]] [[NAV:login|Already Have an Account? Log In]]"),
+            (("login", "log in", "sign in", "google", "password", "forgot"),
+             "### How to Log In Safely\n"
+             "1. Open the **Log In** page and pick **Student** or **Mentor**.\n"
+             "2. Sign in with **Email + Password** or **Continue with Google**.\n"
+             "3. Forgot your password? Click **Forgot Password** to reset via Email OTP.\n"
+             "[[NAV:login|Open Log In]] [[NAV:forgot-password|Reset Password]]"),
+            (("resume", "cv", "upload", "ats", "pdf"),
+             "### Resume Upload & ATS Resume Builder\n"
+             "1. To **upload or re-scan** your PDF/DOCX resume for verified skills, go to **My Profile**.\n"
+             "2. To **build a tailored ATS resume** with templates and job-description matching, open **Resume Builder**.\n"
+             "[[NAV:profile|Open My Profile]] [[NAV:resume|Open Resume Builder]]"),
+            (("qr", "portfolio", "share", "recruiter", "link"),
+             "### Your Live QR Portfolio\n"
+             "1. Open **QR Portfolio** in the sidebar under *Connect & Share*.\n"
+             "2. Your live QR card and public share link update automatically with your latest verified skills and projects.\n"
+             "[[NAV:portfolio|Open QR Portfolio]] [[NAV:profile|Edit Profile First]]"),
+            (("interview", "hr", "gd", "group discussion", "aptitude", "viva", "technical", "pitch", "speaking"),
+             "### Interview & Speaking Suite (All in One Place)\n"
+             "1. Open **Interview & Speaking** in the sidebar.\n"
+             "2. Switch tabs across **Aptitude Test**, **Group Discussion**, **HR Practice**, **Technical Q&A**, and **Speaking & 30s Pitch**.\n"
+             "[[NAV:interview|Open Interview Hub]] [[NAV:interview-hr|HR Practice]] [[NAV:personality|30s Voice Pitch]]"),
+            (("test", "skill", "badge", "verify", "certificate", "quiz"),
+             "### Earn Verified Skill Badges\n"
+             "1. Open **Skill Tests** under *Build & Prove*.\n"
+             "2. Pick a skill matching your profile or Career Goal and score **75%+** to unlock a Verified badge.\n"
+             "[[NAV:assessments|Open Skill Tests]] [[NAV:dream-track|Check Required Skills]]"),
+            (("project", "sprint", "48h", "mini project"),
+             "### Build Proof with 48h Mini Projects\n"
+             "1. Open **Mini Projects** in the sidebar to pick a guided 48-hour challenge.\n"
+             "2. Submit your link or repo for Mentor review and add it to your QR Portfolio.\n"
+             "[[NAV:proof-sprints|Open Mini Projects]]"),
+            (("mentor", "session", "1-on-1", "community", "help", "doubt", "message"),
+             "### Connect with Mentors & Peers\n"
+             "1. Open **Mentors & Community** in the sidebar.\n"
+             "2. Browse verified mentors, book a **1-on-1 coaching session**, or send a message.\n"
+             "[[NAV:community|Open Mentors & Community]]"),
+            (("job", "internship", "opportunity", "opportunities", "hackathon", "team"),
+             "### Find Openings & Hackathon Teams\n"
+             "1. Open **Opportunities** to see live roles matched to your domain.\n"
+             "2. You can also team up with peers for upcoming hackathons.\n"
+             "[[NAV:opportunities|Open Opportunities]]"),
+        ]
+        matched = next((msg for keys, msg in guide_rules if any(k in low for k in keys)), "")
+        if matched:
+            reply = matched
+        elif is_guest:
+            reply = (
+                "### Welcome to AMPRIORA — Easy Quick Start\n"
+                "1. **New here?** Click **Create Account** (Student or Mentor) and verify your email in seconds.\n"
+                "2. **Upload your resume** or answer 3 short questions to generate your personal Career Roadmap.\n"
+                "3. **Already registered?** Click **Log In** (Email/Password or Google Sign-In).\n"
+                "[[NAV:signup|Create Account]] [[NAV:login|Log In]]"
+            )
+        elif is_mentor:
+            reply = (
+                "### Mentor Quick Navigation\n"
+                "1. **Review Queue** shows student 48h Mini Projects waiting for feedback.\n"
+                "2. **1-on-1 Sessions** lets you manage upcoming coaching slots.\n"
+                "3. **Student Directory** shows student readiness and verified portfolios.\n"
+                "[[NAV:mentor-reviews|Open Review Queue]] [[NAV:mentor-sessions|Manage Sessions]] [[NAV:mentor-mentees|View Students]]"
+            )
+        else:
+            reply = (
+                f"### Your Quick Guide on AMPRIORA ({target_text})\n"
+                "1. **Step 1 — Profile & Resume:** Upload or update your skills in **My Profile**.\n"
+                "2. **Step 2 — Roadmap:** Pick your target role in **Career Roadmap**.\n"
+                "3. **Step 3 — Prove & Share:** Take **Skill Tests**, practice in **Interview & Speaking**, and share your **QR Portfolio**.\n"
+                "[[NAV:dashboard|Open Home Guide]] [[NAV:dream-track|Career Roadmap]] [[NAV:assessments|Skill Tests]]"
+            )
     else:
         reply = (
             f"Actionable Guidance for \"{clean_prompt}\" ({target_text}):\n\n"
