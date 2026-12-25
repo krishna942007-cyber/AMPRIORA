@@ -717,7 +717,8 @@ window.AMPRIORA_UI = (function () {
               <form id="page-login-form" style="display:flex; flex-direction:column; gap:14px;" autocomplete="off" novalidate>
                 <div>
                   <label class="field-label">${roleMeta.emailLabel}</label>
-                  <input class="input" id="login-email" name="ampriora_login_email" type="email" value="${esc(loginEmailDraft)}" placeholder="${roleMeta.emailPlaceholder}" autocomplete="off" required />
+                  <input class="input" id="login-email" name="ampriora_login_email" type="email" value="${esc(loginEmailDraft)}" placeholder="${roleMeta.emailPlaceholder}" autocomplete="off" required
+                    oninput="AMPRIORA_UI.setLoginEmailDraft(this.value)" />
                 </div>
                 <div>
                   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
@@ -811,11 +812,12 @@ window.AMPRIORA_UI = (function () {
           <div class="grid-2" style="gap:12px;">
             <div>
               <label class="field-label">Full Name</label>
-              <input class="input" id="msu-name" value="${esc(signupDraft.name)}" placeholder="e.g. Dr. Kavya Iyer" required />
+              <input class="input" id="msu-name" value="${esc(signupDraft.name)}" placeholder="e.g. Dr. Kavya Iyer" required
+                oninput="AMPRIORA_UI.updateDraftField('name', this.value)" />
             </div>
             <div>
               <label class="field-label">Primary Domain</label>
-              <select class="select" id="msu-domain">
+              <select class="select" id="msu-domain" onchange="AMPRIORA_UI.updateDraftField('mentorDomain', this.value)">
                 ${['Tech', 'Banking', 'Sports', 'Dance & Arts', 'Multi-Domain']
                   .map((d) => `<option value="${d}" ${signupDraft.mentorDomain === d ? 'selected' : ''}>${d}</option>`)
                   .join('')}
@@ -824,20 +826,24 @@ window.AMPRIORA_UI = (function () {
           </div>
           <div>
             <label class="field-label">Current Role &amp; Organization</label>
-            <input class="input" id="msu-title" value="${esc(signupDraft.headline)}" placeholder="e.g. Senior Systems Architect · Ex-Google" required />
+            <input class="input" id="msu-title" value="${esc(signupDraft.headline)}" placeholder="e.g. Senior Systems Architect · Ex-Google" required
+              oninput="AMPRIORA_UI.updateDraftField('headline', this.value)" />
           </div>
           <div>
             <label class="field-label">Mentor Email</label>
-            <input class="input" id="msu-email" type="email" value="${esc(signupDraft.email)}" placeholder="mentor@organization.com" autocomplete="off" required />
+            <input class="input" id="msu-email" type="email" value="${esc(signupDraft.email)}" placeholder="mentor@organization.com" autocomplete="off" required
+              oninput="AMPRIORA_UI.updateDraftField('email', this.value)" />
           </div>
           ${renderEmailOtpBlock('msu', signupDraft.otpVerifiedEmail, signupDraft.email, Boolean(signupDraft.otpToken))}
           <div>
             <label class="field-label">Mentoring Expertise (comma-separated)</label>
-            <input class="input" id="msu-skills" value="${esc(signupDraft.skillsCsv)}" placeholder="e.g. System Design, Credit Risk, Stage Choreography" required />
+            <input class="input" id="msu-skills" value="${esc(signupDraft.skillsCsv)}" placeholder="e.g. System Design, Credit Risk, Stage Choreography" required
+              oninput="AMPRIORA_UI.updateDraftField('skillsCsv', this.value)" />
           </div>
           <div>
             <label class="field-label">Short Bio / Mentoring Focus (Optional)</label>
-            <input class="input" id="msu-bio" value="${esc(signupDraft.mentorBio)}" placeholder="e.g. Guiding candidates across interviews and 48h sprints" />
+            <input class="input" id="msu-bio" value="${esc(signupDraft.mentorBio)}" placeholder="e.g. Guiding candidates across interviews and 48h sprints"
+              oninput="AMPRIORA_UI.updateDraftField('mentorBio', this.value)" />
           </div>
           <div class="grid-2" style="gap:12px;">
             <div>
@@ -874,16 +880,19 @@ window.AMPRIORA_UI = (function () {
           <div class="grid-2" style="gap:14px;">
             <div>
               <label class="field-label">Full Name</label>
-              <input class="input" id="su-name" value="${esc(signupDraft.name)}" placeholder="e.g. Ananya Verma" required />
+              <input class="input" id="su-name" value="${esc(signupDraft.name)}" placeholder="e.g. Ananya Verma" required
+                oninput="AMPRIORA_UI.updateDraftField('name', this.value)" />
             </div>
             <div>
               <label class="field-label">College · Grad Year</label>
-              <input class="input" id="su-uni" value="${esc(signupDraft.university)}" placeholder="e.g. Delhi University · Class of 2027" autocomplete="off" required />
+              <input class="input" id="su-uni" value="${esc(signupDraft.university)}" placeholder="e.g. Delhi University · Class of 2027" autocomplete="off" required
+                oninput="AMPRIORA_UI.updateDraftField('university', this.value)" />
             </div>
           </div>
           <div>
             <label class="field-label">Student Email</label>
-            <input class="input" id="su-email" type="email" value="${esc(signupDraft.email)}" placeholder="ananya@iitb.ac.in" required />
+            <input class="input" id="su-email" type="email" value="${esc(signupDraft.email)}" placeholder="ananya@iitb.ac.in" required
+              oninput="AMPRIORA_UI.updateDraftField('email', this.value)" />
           </div>
           ${renderEmailOtpBlock('su', signupDraft.otpVerifiedEmail, signupDraft.email, Boolean(signupDraft.otpToken))}
           <div>
@@ -1527,15 +1536,15 @@ window.AMPRIORA_UI = (function () {
           typeof window !== 'undefined' &&
           window.location &&
           /^https?:/i.test(window.location.protocol);
-        const deferUntilHydrated = Boolean(skipSync && isLiveHttp && safeRole === 'student');
+        const deferUntilHydrated = Boolean(skipSync && isLiveHttp);
         triggerAuroraSuccess(
           firstName,
           `Entering AMPRIORA ${label} Dashboard…`,
           async () => {
             const hydrateProm = S.signInWithEmail(emailVal, safeRole, passVal, skipSync, resolvedName, deferUntilHydrated);
             if (deferUntilHydrated && hydrateProm && typeof hydrateProm.then === 'function') {
-              await Promise.race([hydrateProm, new Promise((r) => setTimeout(r, 2600))]);
-              if (!S.get().profile?.calibrationCompleted) {
+              await Promise.race([hydrateProm, new Promise((r) => setTimeout(r, 4000))]);
+              if (safeRole === 'student' && !S.get().profile?.calibrationCompleted) {
                 window.location.href = 'calibration.html';
                 return;
               }
@@ -3866,11 +3875,11 @@ ${gapLines}
     targets.forEach((el) => {
       const rect = el.getBoundingClientRect();
       if (rect.top < vh * 0.98 || !canObserve) {
-        el.style.setProperty('--amp-delay', `${Math.min(aboveIdx, 10) * 85}ms`);
+        el.style.setProperty('--amp-delay', `${Math.min(aboveIdx, 6) * 45}ms`);
         el.classList.add('amp-stagger');
         aboveIdx += 1;
       } else {
-        el.style.setProperty('--amp-delay', '40ms');
+        el.style.setProperty('--amp-delay', '30ms');
         el.classList.add('amp-scroll-reveal');
         revealObserver.observe(el);
       }
@@ -3883,12 +3892,38 @@ ${gapLines}
     const st = S.get();
     document.documentElement.setAttribute('data-theme', st.theme);
 
+    if (typeof S.isSessionPending === 'function' && S.isSessionPending()) {
+      if (!app.dataset.sessionLoading) {
+        app.dataset.sessionLoading = '1';
+        app.innerHTML = `
+          <div style="min-height:100vh; display:grid; place-items:center; padding:24px; background:var(--bg-canvas); color:var(--ink);">
+            <div style="display:flex; flex-direction:column; align-items:center; gap:12px; text-align:center;">
+              <div class="brand-cube" style="width:42px; height:42px; font-size:0.95rem;">A↗</div>
+              <div style="font-weight:700; font-size:1rem;">Loading your AMPRIORA dashboard…</div>
+            </div>
+          </div>
+        `;
+      }
+      return;
+    }
+    delete app.dataset.sessionLoading;
+
     const routeKey = st.publicPage === 'calibration'
       ? 'pub:calibration'
       : st.isAuthenticated
       ? `auth:${st.authRole || 'student'}:${st.currentView || 'dashboard'}`
       : `pub:${st.publicPage || 'landing'}`;
     const isRouteChange = routeKey !== lastAnimatedRouteKey;
+
+    if (
+      !isRouteChange &&
+      !st.isAuthenticated &&
+      document.activeElement &&
+      app.contains(document.activeElement) &&
+      /^(INPUT|TEXTAREA|SELECT)$/i.test(document.activeElement.tagName)
+    ) {
+      return;
+    }
     lastAnimatedRouteKey = routeKey;
 
     if (st.publicPage === 'calibration') {
@@ -3992,10 +4027,6 @@ ${gapLines}
     });
   }
 
-  window.addEventListener('ampriora:hydrated', () => {
-    _applyPageAnimations(true, true);
-  });
-
   S.subscribe(render);
   if (document.readyState === 'loading') {
     window.addEventListener('DOMContentLoaded', () => {
@@ -4026,6 +4057,7 @@ ${gapLines}
         S.openCalibrationView();
       }
     },
+    setLoginEmailDraft: (val) => { loginEmailDraft = String(val || ''); },
     setLoginRole: (role) => {
       loginEmailDraft = document.getElementById('login-email')?.value || '';
       loginRole = role === 'mentor' ? 'mentor' : 'student';

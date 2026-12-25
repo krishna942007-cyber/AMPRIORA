@@ -157,12 +157,30 @@ window.AMPRIORA_STATE = (function () {
     };
   }
 
+  function _apiGetWithStatus(endpoint) {
+    if (!API_BASE || typeof fetch !== 'function') return Promise.resolve({ ok: false, status: 0, data: null });
+    const headers = { 'Content-Type': 'application/json' };
+    try {
+      const tok = localStorage.getItem(TOKEN_KEY);
+      if (tok) headers.Authorization = `Bearer ${tok}`;
+    } catch (_) {}
+    return fetch(`${API_BASE}${endpoint}`, { method: 'GET', headers })
+      .then(async (res) => ({
+        ok: res.ok,
+        status: res.status,
+        data: res.ok ? await res.json().catch(() => null) : null
+      }))
+      .catch(() => ({ ok: false, status: 0, data: null }));
+  }
+
   function refreshOpportunities() {
     if (!API_BASE || typeof fetch !== 'function') return Promise.resolve(false);
     return _apiGet('/opportunities').then((res) => {
       if (res && Array.isArray(res.opportunities)) {
         state.postedOpportunities = res.opportunities.map(_mapDbOpportunity);
-        notify();
+        if (state.isAuthenticated && ['dashboard', 'dream-track', 'opportunities', 'mentor-dashboard'].includes(state.currentView)) {
+          notify();
+        }
         return true;
       }
       return false;
@@ -170,45 +188,76 @@ window.AMPRIORA_STATE = (function () {
   }
 
   function hydrateFromBackend() {
-    if (!API_BASE || typeof fetch !== 'function') return Promise.resolve(false);
+    if (!API_BASE || typeof fetch !== 'function') {
+      sessionPending = false;
+      return Promise.resolve(false);
+    }
     let hasTok = false;
     try {
       hasTok = Boolean(localStorage.getItem(TOKEN_KEY));
     } catch (_) {}
 
     if (!hasTok) {
+      sessionPending = false;
+      const pub = window.AMPRIORA_BOOT?.publicPage;
+      if (pub === 'login' || pub === 'signup') return Promise.resolve(false);
       return refreshOpportunities();
     }
 
-    return _apiGet('/state/bootstrap').then((data) => {
-      if (!data || !data.user) return false;
+    return _apiGetWithStatus('/state/bootstrap').then((resp) => {
+      sessionPending = false;
+      if (!resp.ok && (resp.status === 401 || resp.status === 403)) {
+        try {
+          localStorage.removeItem(TOKEN_KEY);
+        } catch (_) {}
+        _resetUserWorkspace({ cleanPersonal: true });
+        state.isAuthenticated = false;
+        state.publicPage = 'login';
+        save();
+        if (window.AMPRIORA_BOOT?.view && typeof window !== 'undefined' && window.location) {
+          window.location.replace('login.html');
+          return false;
+        }
+        notify();
+        return false;
+      }
+      const data = resp.data;
+      if (!data || !data.user) {
+        if (window.AMPRIORA_BOOT?.view) notify();
+        return false;
+      }
+      const authEmail = String(data.user.email || '').trim().toLowerCase();
+      const isDemoStudent = authEmail === 'aarav.sharma@ampriora.edu' || authEmail === 'aarav@iitb.ac.in';
+      const isDemoMentor = authEmail === 'mentor@ampriora.io';
       state.authRole = data.user.role || state.authRole;
       if (state.authRole === 'student') {
+        if (!isDemoStudent) {
+          state.activityLog = [];
+        }
         if (data.user.id) state.profile.userId = Number(data.user.id);
-        if (data.user.name) state.profile.name = data.user.name;
-        if (data.user.email) state.profile.email = data.user.email;
+        state.profile.name = data.user.name || '';
+        state.profile.email = data.user.email || '';
         if (data.profile) {
           const bp = data.profile;
-          if (bp.handle) state.profile.handle = bp.handle;
-          if (bp.university !== undefined && bp.university !== null) state.profile.university = bp.university;
-          if (bp.headline !== undefined && bp.headline !== null) state.profile.headline = bp.headline;
-          if (bp.bio !== undefined && bp.bio !== null) state.profile.bio = bp.bio;
-          if (bp.target_company_id !== undefined) state.profile.targetCompanyId = bp.target_company_id || '';
+          state.profile.handle = bp.handle || state.profile.handle;
+          state.profile.university = bp.university ?? '';
+          state.profile.headline = bp.headline ?? '';
+          state.profile.bio = bp.bio ?? '';
+          state.profile.targetCompanyId = bp.target_company_id || '';
           if (typeof bp.weekly_study_hours === 'number') state.profile.weeklyStudyHours = bp.weekly_study_hours;
           state.profile.calibrationCompleted = Boolean(bp.calibration_completed);
           state.profile.calibration = bp.calibration && typeof bp.calibration === 'object' ? bp.calibration : null;
           if (typeof bp.xp === 'number') state.profile.xp = bp.xp;
           if (typeof bp.streak_days === 'number') state.profile.streakDays = bp.streak_days;
           if (bp.links && typeof bp.links === 'object') {
-            const isDemoAcc = String(data.user?.email || '').trim().toLowerCase() === 'aarav.sharma@ampriora.edu';
-            const cleanDemoLink = (val, bad) => (!isDemoAcc && String(val || '').trim().toLowerCase() === bad ? '' : (val || ''));
+            const cleanDemoLink = (val, bad) => (!isDemoStudent && String(val || '').trim().toLowerCase() === bad ? '' : (val || ''));
             state.profile.github = cleanDemoLink(bp.links.github, 'github.com/aarav-builds');
             state.profile.linkedin = cleanDemoLink(bp.links.linkedin, 'linkedin.com/in/aaravsharma');
             state.profile.portfolioUrl = cleanDemoLink(bp.links.portfolio, 'aaravbuilds.dev');
             state.profile.availability = cleanDemoLink(bp.links.availability, 'open to internships & l3 roles · 2027 batch');
-            state.profile.avatarUrl = bp.links.avatar || state.profile.avatarUrl || '';
-            if (bp.links.location !== undefined) state.profile.location = bp.links.location || '';
-            if (bp.links.gpa !== undefined) state.profile.gpa = bp.links.gpa || '';
+            state.profile.avatarUrl = bp.links.avatar || '';
+            state.profile.location = bp.links.location || '';
+            state.profile.gpa = bp.links.gpa || '';
             if (bp.links.resume_config && typeof bp.links.resume_config === 'object') {
               state.resumeConfig = { ...state.resumeConfig, ...bp.links.resume_config };
             }
@@ -283,21 +332,26 @@ window.AMPRIORA_STATE = (function () {
           state.profile.achievements = achievements;
         }
       } else if (state.authRole === 'mentor') {
-        if (data.user.name) state.mentorProfile.name = data.user.name;
-        if (data.user.email) state.mentorProfile.email = data.user.email;
-        if (data.profile?.headline) state.mentorProfile.title = data.profile.headline;
-        if (data.profile?.university) state.mentorProfile.domain = data.profile.university;
-        if (data.profile?.bio) state.mentorProfile.bio = data.profile.bio;
-        if (data.profile?.links && typeof data.profile.links === 'object') {
-          if (data.profile.links.org) state.mentorProfile.org = data.profile.links.org;
-          if (Array.isArray(data.profile.links.expertise)) state.mentorProfile.expertise = data.profile.links.expertise;
-          if (data.profile.links.availability_slots) state.mentorProfile.availabilitySlots = data.profile.links.availability_slots;
-          if (data.profile.links.meeting_url) state.mentorProfile.meetingUrl = data.profile.links.meeting_url;
-          state.mentorProfile.verificationStatus = data.profile.links.verification_status || 'verified';
-          state.mentorProfile.emailDomainType = data.profile.links.email_domain_type || 'corporate';
-          state.mentorProfile.proofUrl = data.profile.links.proof_url || '';
-          state.mentorProfile.yearsExp = data.profile.links.years_exp || '';
-          state.mentorProfile.verificationNote = data.profile.links.verification_note || '';
+        state.mentorProfile.name = data.user.name || '';
+        state.mentorProfile.email = data.user.email || '';
+        state.mentorProfile.title = data.profile?.headline || (isDemoMentor ? state.mentorProfile.title : 'Verified Mentor');
+        state.mentorProfile.domain = data.profile?.university || 'Multi-Domain';
+        state.mentorProfile.bio = data.profile?.bio || '';
+        const links = (data.profile?.links && typeof data.profile.links === 'object') ? data.profile.links : {};
+        state.mentorProfile.org = links.org || '';
+        state.mentorProfile.expertise = Array.isArray(links.expertise) ? links.expertise : [];
+        state.mentorProfile.availabilitySlots = links.availability_slots || '';
+        state.mentorProfile.meetingUrl = links.meeting_url || '';
+        state.mentorProfile.verificationStatus = links.verification_status || 'verified';
+        state.mentorProfile.emailDomainType = links.email_domain_type || 'corporate';
+        state.mentorProfile.proofUrl = links.proof_url || '';
+        state.mentorProfile.yearsExp = links.years_exp || '';
+        state.mentorProfile.verificationNote = links.verification_note || '';
+        if (!isDemoMentor && state.mentorData) {
+          state.mentorData.mentees = [];
+          state.mentorData.reviewQueue = [];
+          state.mentorData.sessions = [];
+          state.mentorData.assignments = [];
         }
         if (state.currentView === 'dashboard') state.currentView = 'mentor-dashboard';
       } else if (state.authRole === 'admin') {
@@ -717,6 +771,29 @@ window.AMPRIORA_STATE = (function () {
       state.profile.experience = [];
       state.profile.certifications = [];
       state.profile.achievements = [];
+      state.mentorProfile = {
+        ...state.mentorProfile,
+        name: '',
+        email: '',
+        title: '',
+        domain: 'Multi-Domain',
+        org: '',
+        bio: '',
+        expertise: [],
+        availabilitySlots: '',
+        meetingUrl: '',
+        proofUrl: '',
+        yearsExp: '',
+        verificationNote: ''
+      };
+      state.mentorData = {
+        mentees: [],
+        reviewQueue: [],
+        sessions: [],
+        assignments: [],
+        registeredStudents: []
+      };
+      state.studentSessions = [];
     }
   }
 
@@ -1077,10 +1154,21 @@ window.AMPRIORA_STATE = (function () {
     };
   }
 
+  let sessionPending = (() => {
+    try {
+      const boot = window.AMPRIORA_BOOT;
+      return Boolean(API_BASE && boot?.view && localStorage.getItem(TOKEN_KEY));
+    } catch (_) {
+      return false;
+    }
+  })();
   let state = load();
   const listeners = new Set();
   const resumeUndoStack = [];
-  hydrateFromBackend();
+  const bootPublic = window.AMPRIORA_BOOT?.publicPage;
+  if (bootPublic !== 'login' && bootPublic !== 'signup') {
+    hydrateFromBackend();
+  }
 
   function load() {
     let base = createInitialState();
@@ -1130,6 +1218,16 @@ window.AMPRIORA_STATE = (function () {
         base.isAuthenticated = false;
         base.publicPage = boot.publicPage;
       } else if (boot.view) {
+        let hasTok = false;
+        try {
+          hasTok = Boolean(localStorage.getItem(TOKEN_KEY));
+        } catch (_) {}
+        if (API_BASE && !hasTok && !base.isAuthenticated && typeof window !== 'undefined' && window.location) {
+          base.isAuthenticated = false;
+          base.publicPage = 'login';
+          window.location.replace('login.html');
+          return base;
+        }
         base.isAuthenticated = true;
         base.currentView = boot.view;
       }
@@ -4636,6 +4734,7 @@ window.AMPRIORA_STATE = (function () {
 
   return {
     get,
+    isSessionPending: () => sessionPending,
     subscribe,
     setView,
     setPublicPage,
