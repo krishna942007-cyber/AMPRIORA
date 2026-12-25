@@ -753,6 +753,7 @@ window.AMPRIORA_STATE = (function () {
         try {
           localStorage.setItem(TOKEN_KEY, data.token);
         } catch (_) {}
+        if (data.user?.id && state?.profile) state.profile.userId = Number(data.user.id);
         return { ok: true, user: data.user || null, token: data.token };
       }
       const errDetail = Array.isArray(data?.detail)
@@ -783,6 +784,7 @@ window.AMPRIORA_STATE = (function () {
         try {
           localStorage.setItem(TOKEN_KEY, data.token);
         } catch (_) {}
+        if (data.user?.id && state?.profile) state.profile.userId = Number(data.user.id);
         return { ok: true, user: data.user || null, token: data.token };
       }
       return {
@@ -913,6 +915,7 @@ window.AMPRIORA_STATE = (function () {
         try {
           localStorage.setItem(TOKEN_KEY, data.token);
         } catch (_) {}
+        if (data.user?.id && state?.profile) state.profile.userId = Number(data.user.id);
         return { ok: true, user: data.user || null, token: data.token };
       }
       return {
@@ -960,6 +963,7 @@ window.AMPRIORA_STATE = (function () {
         try {
           localStorage.setItem(TOKEN_KEY, data.token);
         } catch (_) {}
+        if (data.user?.id && state?.profile) state.profile.userId = Number(data.user.id);
         return {
           ok: true,
           user: data.user || null,
@@ -1591,7 +1595,8 @@ window.AMPRIORA_STATE = (function () {
     _apiPost('/profile/skills', {
       name: name.trim(),
       level: Number(level) || 65,
-      category: category || 'Technical'
+      category: category || 'Technical',
+      verified: Boolean(markVerified)
     });
     notify();
   }
@@ -1653,11 +1658,13 @@ window.AMPRIORA_STATE = (function () {
       impact: (patch.impact ?? prev.impact).trim(),
       link: (patch.link ?? prev.link ?? '').trim()
     };
+    _syncProfileToBackend();
     notify();
   }
 
   function removeProject(projId) {
     state.profile.projects = state.profile.projects.filter((pr) => pr.id !== projId);
+    _syncProfileToBackend();
     notify();
   }
 
@@ -1675,6 +1682,7 @@ window.AMPRIORA_STATE = (function () {
       bullets: bullets.length ? bullets : [`Contributed to ${role.trim()} deliverables at ${org.trim()}.`]
     });
     state.profile.xp += 60;
+    _syncProfileToBackend();
     notify();
   }
 
@@ -1691,12 +1699,14 @@ window.AMPRIORA_STATE = (function () {
       period: (period ?? prev.period).trim(),
       bullets: bullets.length ? bullets : prev.bullets
     };
+    _syncProfileToBackend();
     notify();
   }
 
   function removeExperience(idx) {
     if (!Array.isArray(state.profile.experience)) return;
     state.profile.experience.splice(idx, 1);
+    _syncProfileToBackend();
     notify();
   }
 
@@ -1705,6 +1715,7 @@ window.AMPRIORA_STATE = (function () {
     if (!Array.isArray(state.profile.achievements)) state.profile.achievements = [];
     state.profile.achievements.unshift(text.trim());
     state.profile.xp += 35;
+    _syncProfileToBackend();
     notify();
   }
 
@@ -1712,12 +1723,14 @@ window.AMPRIORA_STATE = (function () {
     if (!Array.isArray(state.profile.achievements) || state.profile.achievements[idx] === undefined) return;
     if (!text?.trim()) return;
     state.profile.achievements[idx] = text.trim();
+    _syncProfileToBackend();
     notify();
   }
 
   function removeAchievement(idx) {
     if (!Array.isArray(state.profile.achievements)) return;
     state.profile.achievements.splice(idx, 1);
+    _syncProfileToBackend();
     notify();
   }
 
@@ -1730,6 +1743,7 @@ window.AMPRIORA_STATE = (function () {
       period: (period || '2023 – 2027').trim(),
       detail: (detail || '').trim()
     });
+    _syncProfileToBackend();
     notify();
   }
 
@@ -1742,12 +1756,14 @@ window.AMPRIORA_STATE = (function () {
       period: (period ?? prev.period).trim(),
       detail: (detail ?? prev.detail ?? '').trim()
     };
+    _syncProfileToBackend();
     notify();
   }
 
   function removeEducation(idx) {
     if (!Array.isArray(state.profile.education)) return;
     state.profile.education.splice(idx, 1);
+    _syncProfileToBackend();
     notify();
   }
 
@@ -1760,6 +1776,7 @@ window.AMPRIORA_STATE = (function () {
       year: (year || String(new Date().getFullYear())).trim()
     });
     state.profile.xp += 30;
+    _syncProfileToBackend();
     notify();
   }
 
@@ -1771,12 +1788,14 @@ window.AMPRIORA_STATE = (function () {
       issuer: (issuer ?? prev.issuer).trim(),
       year: (year ?? prev.year).trim()
     };
+    _syncProfileToBackend();
     notify();
   }
 
   function removeCertification(idx) {
     if (!Array.isArray(state.profile.certifications)) return;
     state.profile.certifications.splice(idx, 1);
+    _syncProfileToBackend();
     notify();
   }
 
@@ -2972,6 +2991,7 @@ window.AMPRIORA_STATE = (function () {
       violations,
       date: new Date().toISOString().slice(0, 10)
     };
+    let verifiedSkillName = '';
     if (passed && assess) {
       const skillMap = {
         python: 'Python',
@@ -2999,6 +3019,7 @@ window.AMPRIORA_STATE = (function () {
         'dance-classical': 'Dance & Stage Choreography'
       };
       const targetSkill = skillMap[assessmentId] || assess.name;
+      verifiedSkillName = targetSkill;
       const sk = state.profile.skills.find((s) => s.name.toLowerCase() === targetSkill.toLowerCase());
       if (sk) {
         sk.verified = true;
@@ -3023,10 +3044,14 @@ window.AMPRIORA_STATE = (function () {
     }
     _apiPost('/assessments/record', {
       assessment_id: assessmentId,
+      sector: assess?.domain || 'Tech',
       score_pct: scorePct,
       passed: Boolean(passed),
-      violations: violations || 0
+      violations: violations || 0,
+      skill_name: verifiedSkillName || null,
+      badge_title: passed && assess ? assess.badgeTitle : null
     });
+    if (passed) _syncProfileToBackend();
     notify();
   }
 
@@ -3287,8 +3312,10 @@ window.AMPRIORA_STATE = (function () {
   }
 
   function applyOnboarding({ mode, form, resumeText, resumeFileName, skipBackendSignup = false }) {
+    const preservedUserId = skipBackendSignup ? (form?.userId || state.profile?.userId || null) : null;
     _persistActiveUserWorkspace();
     _resetUserWorkspace({ cleanPersonal: true });
+    if (preservedUserId) state.profile.userId = Number(preservedUserId);
     if (mode === 'mentor' && form) {
       state.authRole = 'mentor';
       state.mentorProfile.name = (form.name || state.mentorProfile.name || 'Mentor').trim();
@@ -3455,6 +3482,7 @@ window.AMPRIORA_STATE = (function () {
             try {
               localStorage.setItem(TOKEN_KEY, res.token);
             } catch (_) {}
+            if (res.user?.id) state.profile.userId = Number(res.user.id);
             return _syncProfileToBackend();
           }
           return null;
@@ -3601,6 +3629,7 @@ window.AMPRIORA_STATE = (function () {
       time: 'Just now',
       type: 'profile'
     });
+    _syncProfileToBackend();
     notify();
     return true;
   }
