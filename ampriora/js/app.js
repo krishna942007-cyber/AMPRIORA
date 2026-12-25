@@ -12,7 +12,6 @@ window.AMPRIORA_UI = (function () {
   let openFaqIdx = 0;
   let heroMotionPaused = false;
   let landingIntroDone = false;
-  let audioPanelLoc = null; // 'bottom' | 'topbar' | null
   let dashTab = 'gaps'; // 'gaps' | 'courses' | 'streak'
   let mobileNavOpen = false;
   let showLoginPassword = false;
@@ -348,112 +347,6 @@ window.AMPRIORA_UI = (function () {
     });
   }
 
-  function getAudioLabel(aud) {
-    if (aud.pausedByGuard && aud.enabled) return 'Focus Muted';
-    if (aud.playing) return 'Sound On';
-    if (aud.enabled && aud.waitingGesture) return 'Tap Anywhere ♫';
-    return 'Sound Off';
-  }
-
-  function renderAudioControl(loc = 'topbar', compact = false) {
-    const aud = window.AMPRIORA_AUDIO?.getState() || {
-      enabled: false,
-      playing: false,
-      waitingGesture: false,
-      pausedByGuard: false,
-      volume: 0.35,
-      sourceMode: 'synth',
-      trackName: 'Built-in Studio Pad',
-      hasCustomTrack: false
-    };
-    const volPct = Math.round((aud.volume || 0) * 100);
-    const isOpen = audioPanelLoc === loc;
-
-    return `
-      <div class="amp-audio-wrap" data-audio-loc="${loc}">
-        <button type="button" class="btn btn-outline btn-sm amp-audio-btn ${aud.playing ? 'pill-accent' : ''}"
-          onclick="AMPRIORA_UI.toggleAudio()" title="Toggle ambient studio audio">
-          <span class="amp-eq ${aud.playing ? 'is-playing' : ''}" aria-hidden="true">
-            <span></span><span></span><span></span>
-          </span>
-          <span class="amp-audio-label">${compact ? (aud.playing ? '♫ On' : '♫') : getAudioLabel(aud)}</span>
-        </button>
-        ${
-          compact
-            ? ''
-            : `<button type="button" class="btn btn-outline btn-sm" style="padding:7px 9px;"
-                onclick="AMPRIORA_UI.toggleAudioPanel('${loc}', event)" title="Audio settings &amp; MP3 upload">▾</button>`
-        }
-        ${
-          isOpen
-            ? `
-          <div class="amp-audio-popover ${loc === 'bottom' ? 'up' : ''}" onclick="event.stopPropagation()">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <strong style="font-size:0.86rem;">Studio Audio</strong>
-              <span class="pill ${aud.playing ? 'pill-emerald' : ''}" style="font-size:0.68rem;">
-                ${aud.pausedByGuard ? 'Focus Guard' : aud.playing ? 'Playing' : 'Paused'}
-              </span>
-            </div>
-
-            <div style="font-size:0.78rem; color:var(--ink-muted); padding:8px 10px; border-radius:10px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:8px;">
-              <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">♫ ${esc(aud.trackName)}</span>
-              <span class="mono" style="font-size:0.7rem; opacity:0.75;">${aud.sourceMode === 'custom' ? 'MP3' : 'SYNTH'}</span>
-            </div>
-
-            <div>
-              <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--ink-muted); margin-bottom:4px;">
-                <span>Volume</span>
-                <span class="mono amp-vol-pct">${volPct}%</span>
-              </div>
-              <input class="amp-audio-slider" type="range" min="0" max="100" value="${volPct}"
-                oninput="AMPRIORA_UI.setAudioVolume(this.value)" />
-            </div>
-
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <label class="btn btn-outline btn-sm" style="flex:1; cursor:pointer; margin:0; font-size:0.76rem;">
-                Load .MP3
-                <input type="file" accept="audio/*" style="display:none;" onchange="AMPRIORA_UI.uploadAudioTrack(this.files[0])" />
-              </label>
-              ${
-                aud.sourceMode === 'custom'
-                  ? `<button type="button" class="btn btn-ghost btn-sm" style="font-size:0.75rem;" onclick="AMPRIORA_UI.useBuiltInAudio()">Use Pad</button>`
-                  : ''
-              }
-            </div>
-
-            ${
-              aud.pausedByGuard
-                ? `<div style="font-size:0.73rem; color:var(--amber);">Auto-paused during Skill Tests &amp; Speaking Practice.</div>`
-                : ''
-            }
-          </div>
-        `
-            : ''
-        }
-      </div>
-    `;
-  }
-
-  function syncAudioUI(aud) {
-    document.querySelectorAll('.amp-eq').forEach((el) => {
-      el.classList.toggle('is-playing', Boolean(aud.playing));
-    });
-    document.querySelectorAll('.amp-audio-wrap').forEach((wrap) => {
-      const btn = wrap.querySelector('.amp-audio-btn');
-      const lbl = wrap.querySelector('.amp-audio-label');
-      const isCompact = wrap.dataset.audioLoc === 'nav' || wrap.dataset.audioLoc === 'auth';
-      if (btn) btn.classList.toggle('pill-accent', Boolean(aud.playing));
-      if (lbl) lbl.textContent = isCompact ? (aud.playing ? '♫ On' : '♫') : getAudioLabel(aud);
-      const volEl = wrap.querySelector('.amp-vol-pct');
-      if (volEl) volEl.textContent = Math.round((aud.volume || 0) * 100) + '%';
-    });
-    const promptEl = document.getElementById('amp-audio-prompt');
-    if (promptEl) {
-      const showPrompt = Boolean(aud.enabled && aud.waitingGesture && !aud.playing && !aud.pausedByGuard);
-      promptEl.classList.toggle('hidden', !showPrompt);
-    }
-  }
-
   function getLandingPreviewTracks() {
     const live = S.getAllTracks();
     if (live.length) return live;
@@ -480,7 +373,6 @@ window.AMPRIORA_UI = (function () {
         <video id="hero-bg-video" class="hero-bg-video" autoplay muted loop playsinline aria-hidden="true" style="display:none;"></video>
         <div class="hero-bg-scrim"></div>
         <div class="hero-motion-controls">
-          ${renderAudioControl('bottom')}
           <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;" title="Upload your own MP4/WebM background video">
             Load .MP4
             <input type="file" accept="video/mp4,video/webm" style="display:none;" onchange="AMPRIORA_UI.uploadHeroVideo(this.files[0])" />
@@ -503,7 +395,6 @@ window.AMPRIORA_UI = (function () {
             <a href="#" onclick="AMPRIORA_UI.goSignup(); return false;">Create Account</a>
           </nav>
           <div style="display:flex; gap:10px; align-items:center;">
-            ${renderAudioControl('nav', true)}
             <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.toggleTheme()" title="Switch Theme">
               ${S.get().theme === 'dark' ? `${ico('sun', 15)} Light` : `${ico('moon', 15)} Dark`}
             </button>
@@ -736,7 +627,6 @@ window.AMPRIORA_UI = (function () {
         <span class="aurora-role-pill">${badgeText}</span>
 
         <div class="aurora-top-actions">
-          ${renderAudioControl('auth', true)}
           <button type="button" class="aurora-ghost-btn" onclick="AMPRIORA_STATE.toggleTheme()">
             ${S.get().theme === 'dark' ? '☀ Light' : '☾ Dark'}
           </button>
@@ -3892,7 +3782,6 @@ ${gapLines}
             </div>
             <div class="topbar-right">
               ${topbarChips}
-              ${renderAudioControl('topbar')}
               <button class="btn btn-outline btn-sm" onclick="AMPRIORA_UI.openAICoachModal()" title="Ask AMPRIORA AI Coach">
                 ${ico('sparkles', 15)} AI Coach
               </button>
@@ -4014,12 +3903,6 @@ ${gapLines}
     const isRouteChange = routeKey !== lastAnimatedRouteKey;
     lastAnimatedRouteKey = routeKey;
 
-    const isFocusGuardView = st.isAuthenticated && (st.currentView === 'assessments' || st.currentView === 'personality');
-    window.AMPRIORA_AUDIO?.setContextGuard(isFocusGuardView);
-    if (!isFocusGuardView) {
-      window.AMPRIORA_AUDIO?.ensurePlaying();
-    }
-
     if (st.publicPage === 'calibration') {
       if (lastPublicRendered !== 'calibration') animateAuthRise = true;
       lastPublicRendered = 'calibration';
@@ -4061,20 +3944,6 @@ ${gapLines}
     }
     _applyPageAnimations(isRouteChange);
     window.AMPRIORA_3D?.attachTiltCards();
-
-    let promptEl = document.getElementById('amp-audio-prompt');
-    if (!promptEl) {
-      promptEl = document.createElement('button');
-      promptEl.id = 'amp-audio-prompt';
-      promptEl.type = 'button';
-      promptEl.className = 'amp-audio-prompt hidden';
-      promptEl.innerHTML = '<span class="pulse-dot"></span><span>Click anywhere to start AMPRIORA music ♫</span>';
-      promptEl.onclick = () => window.AMPRIORA_AUDIO?.ensurePlaying();
-      document.body.appendChild(promptEl);
-    }
-    if (window.AMPRIORA_AUDIO) {
-      syncAudioUI(window.AMPRIORA_AUDIO.getState());
-    }
     syncSiteAssistantWidget();
   }
 
@@ -4121,7 +3990,6 @@ ${gapLines}
   });
 
   function releaseHandoffVeil() {
-    window.AMPRIORA_AUDIO?.ensurePlaying();
     const root = document.documentElement;
     if (!root.classList.contains('amp-handoff-active')) return;
     requestAnimationFrame(() => {
@@ -4131,7 +3999,6 @@ ${gapLines}
         setTimeout(() => {
           root.classList.remove('amp-handoff-active', 'amp-handoff-reveal');
           document.getElementById('amp-handoff-veil')?.remove();
-          window.AMPRIORA_AUDIO?.ensurePlaying();
         }, 560);
       });
     });
@@ -4140,15 +4007,6 @@ ${gapLines}
   window.addEventListener('ampriora:hydrated', () => {
     _applyPageAnimations(true, true);
   });
-
-  document.addEventListener('click', (e) => {
-    if (audioPanelLoc && !e.target.closest?.('.amp-audio-wrap')) {
-      audioPanelLoc = null;
-      render();
-    }
-  });
-
-  window.AMPRIORA_AUDIO?.subscribe(syncAudioUI);
 
   S.subscribe(render);
   if (document.readyState === 'loading') {
@@ -4247,35 +4105,6 @@ ${gapLines}
       if (!file) return;
       window.AMPRIORA_3D?.setCustomHeroVideo(file);
       toast(`Playing custom background video: ${file.name}`);
-    },
-    toggleAudio: () => {
-      const on = window.AMPRIORA_AUDIO?.toggle();
-      const aud = window.AMPRIORA_AUDIO?.getState();
-      if (on && aud?.pausedByGuard) {
-        toast('Audio enabled — auto-paused during Skill Tests & Speaking Practice.');
-      } else {
-        toast(on ? 'Studio ambient audio enabled' : 'Studio audio muted');
-      }
-      if (audioPanelLoc) render();
-    },
-    toggleAudioPanel: (loc, e) => {
-      if (e) e.stopPropagation();
-      audioPanelLoc = audioPanelLoc === loc ? null : loc;
-      render();
-    },
-    setAudioVolume: (val) => {
-      window.AMPRIORA_AUDIO?.setVolume(Number(val) / 100);
-    },
-    uploadAudioTrack: (file) => {
-      if (!file) return;
-      window.AMPRIORA_AUDIO?.uploadTrack(file);
-      toast(`Playing track: ${file.name}`);
-      render();
-    },
-    useBuiltInAudio: () => {
-      window.AMPRIORA_AUDIO?.useBuiltInSynth();
-      toast('Switched to Built-in Studio Ambient Pad');
-      render();
     },
     openBookMentorSessionModal: () => {
       const mentors = S.get().mentorsDirectory || [];

@@ -2525,105 +2525,12 @@ html.amp-handoff-active.amp-handoff-reveal .amp-handoff-veil {
   }
 }
 
-/* ---------- Studio Ambient Audio Controls & Equalizer ---------- */
-.amp-audio-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.amp-audio-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.amp-eq {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 12px;
-  width: 14px;
-}
-.amp-eq span {
-  display: block;
-  width: 3px;
-  height: 4px;
-  border-radius: 2px;
-  background: currentColor;
-  transition: height 0.2s ease;
-}
-.amp-eq.is-playing span:nth-child(1) {
-  animation: ampEqBar 0.75s ease-in-out infinite alternate;
-}
-.amp-eq.is-playing span:nth-child(2) {
-  animation: ampEqBar 0.55s ease-in-out 0.18s infinite alternate;
-}
-.amp-eq.is-playing span:nth-child(3) {
-  animation: ampEqBar 0.68s ease-in-out 0.34s infinite alternate;
-}
-@keyframes ampEqBar {
-  from { height: 3px; }
-  to { height: 12px; }
-}
-
-.amp-audio-popover {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 10px);
-  width: 268px;
-  padding: 16px;
-  border-radius: 16px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg);
-  z-index: 80;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.amp-audio-popover.up {
-  top: auto;
-  bottom: calc(100% + 10px);
-}
-
-.amp-audio-slider {
-  width: 100%;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
 @media (max-width: 860px) {
   .hero-motion-controls {
     flex-wrap: wrap;
     justify-content: flex-end;
     max-width: calc(100vw - 28px);
   }
-}
-
-.amp-audio-prompt {
-  position: fixed;
-  left: 50%;
-  bottom: 22px;
-  transform: translateX(-50%);
-  z-index: 60;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 18px;
-  border-radius: 999px;
-  background: var(--bg-elevated);
-  color: var(--ink);
-  border: 1.5px solid var(--accent);
-  box-shadow: var(--shadow-lg);
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-  animation: ampFadeUp 0.35s ease both;
-}
-.amp-audio-prompt.hidden {
-  display: none !important;
 }
 
 /* ---------- AI Coach Modal & Rich Markdown Formatting ---------- */
@@ -3232,8 +3139,7 @@ html.amp-io-ready .amp-scroll-reveal.is-revealed {
   animation: ampModalPop 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.hero-kicker .pulse-dot,
-.amp-audio-prompt .pulse-dot {
+.hero-kicker .pulse-dot {
   animation: ampPulseRing 2.2s ease-out infinite;
 }
 
@@ -3290,8 +3196,7 @@ html.amp-io-ready .amp-scroll-reveal.is-revealed {
   .amp-nav-enter,
   .modal-backdrop,
   .modal-card,
-  .hero-kicker .pulse-dot,
-  .amp-audio-prompt .pulse-dot {
+  .hero-kicker .pulse-dot {
     animation: none !important;
   }
   html.amp-io-ready .amp-scroll-reveal {
