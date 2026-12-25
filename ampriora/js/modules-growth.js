@@ -26,6 +26,7 @@ window.AMPRIORA_GROWTH = (function () {
   function esc(str) {
     return window.AMPRIORA_UI.esc(str);
   }
+  const ico = (name, size = 15) => (window.AMPRIORA_ICONS ? window.AMPRIORA_ICONS.svg(name, size) : '');
 
   /* ---------------- MODULE 7: PROCTORED SKILL ASSESSMENTS ---------------- */
   const ASSESS_LEVELS = ['Basic', 'Medium', 'Intermediate', 'Hard', 'Advanced'];
@@ -722,21 +723,21 @@ window.AMPRIORA_GROWTH = (function () {
     return `
       <div class="view-header">
         <div>
-          <span class="pill pill-accent">Live Shareable Recruiter Profile &amp; QR</span>
+          <span class="pill pill-accent">${ico('qr', 13)} Live Shareable Recruiter Profile</span>
           <h1 style="margin-top:8px;">Digital Portfolio &amp; QR Code</h1>
           <p>Anyone scanning this QR code on a phone or resume opens your live verified AMPRIORA portfolio page.</p>
         </div>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
           <button class="btn btn-lime btn-sm" onclick="AMPRIORA_GROWTH.togglePortfolioFlip()">
-            ${portfolioFlipped ? '↻ Flip to Front (QR Pass)' : '↻ Flip 3D Card (Credentials)'}
+            ${ico('refresh', 14)} ${portfolioFlipped ? 'Front (QR Pass)' : 'Flip 3D Card'}
           </button>
-          <a class="btn btn-outline btn-sm" href="${esc(shareUrl)}" target="_blank" rel="noopener noreferrer">Open Live Page ↗</a>
-          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.previewRecruiterScan()">Preview Scan</button>
+          <a class="btn btn-outline btn-sm" href="${esc(shareUrl)}" target="_blank" rel="noopener noreferrer">${ico('compass', 14)} Open Live Page ↗</a>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.previewRecruiterScan()">${ico('user', 14)} Preview Scan</button>
           <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.togglePortfolioTheme()">
-            ${isMidnight ? 'Midnight Card' : 'Light Studio Card'}
+            ${ico(isMidnight ? 'moon' : 'sun', 14)} ${isMidnight ? 'Midnight' : 'Light Studio'}
           </button>
-          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.copyPortfolioUrl('${esc(shareUrl)}')">Copy Link</button>
-          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.downloadQR('${esc(p.handle)}')">Download QR</button>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.copyPortfolioUrl('${esc(shareUrl)}')">${ico('clipboard', 14)} Copy Link</button>
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.downloadQR('${esc(p.handle)}')">${ico('qr', 14)} Download QR</button>
         </div>
       </div>
 
@@ -1075,12 +1076,14 @@ window.AMPRIORA_GROWTH = (function () {
     return `
       <div class="view-header">
         <div>
-          <span class="pill pill-lime">Communication &amp; Confidence</span>
-          <h1 style="margin-top:8px;">Speaking Practice &amp; Feedback</h1>
-          <p>Guided practice for spoken English, public speaking, STAR interviews, and workplace etiquette.</p>
+          <span class="pill pill-lime">${ico('mic', 13)} Communication &amp; Confidence</span>
+          <h1 style="margin-top:8px;">Speaking Practice &amp; 30s Pitch</h1>
+          <p>Practice spoken English, STAR interviews, and your 30-second pitch synced to your Portfolio QR.</p>
         </div>
-        ${latest ? `<span class="telemetry-chip">◐ Confidence: ${latest.score}/100</span>` : ''}
+        ${latest ? `<span class="telemetry-chip">${ico('mic', 14)} Confidence: ${latest.score}/100</span>` : ''}
       </div>
+
+      ${window.AMPRIORA_INTERVIEW?.renderSubNav ? window.AMPRIORA_INTERVIEW.renderSubNav('personality') : ''}
 
       <div class="tab-strip">
         ${D.personalityModules

@@ -52,6 +52,7 @@ window.AMPRIORA_INTERVIEW = (function () {
   function esc(str) {
     return window.AMPRIORA_UI.esc(str);
   }
+  const ico = (name, size = 15) => (window.AMPRIORA_ICONS ? window.AMPRIORA_ICONS.svg(name, size) : '');
 
   function _formatClock(secs) {
     const s = Math.max(0, Number(secs) || 0);
@@ -67,19 +68,20 @@ window.AMPRIORA_INTERVIEW = (function () {
 
   function renderSubNav(current) {
     const pages = [
-      ['interview', 'Interview Home', 'interview.html'],
-      ['interview-aptitude', 'Aptitude Test', 'interview-aptitude.html'],
-      ['interview-gd', 'Group Discussion', 'interview-gd.html'],
-      ['interview-hr', 'HR Interview Practice', 'interview-hr.html'],
-      ['interview-tech', 'Technical & Role Q&A', 'interview-tech.html']
+      ['interview', 'Overview', 'compass'],
+      ['interview-aptitude', 'Aptitude Test', 'calculator'],
+      ['interview-gd', 'Group Discussion', 'users'],
+      ['interview-hr', 'HR Practice', 'chat'],
+      ['interview-tech', 'Technical Q&A', 'code'],
+      ['personality', 'Speaking & Pitch', 'mic']
     ];
     return `
       <div class="tab-strip">
         ${pages
           .map(
-            ([viewId, label]) => `
+            ([viewId, label, iconName]) => `
           <button class="tab-btn ${current === viewId ? 'active' : ''}"
-            onclick="AMPRIORA_STATE.setView('${viewId}')">${label}</button>
+            onclick="AMPRIORA_STATE.setView('${viewId}')">${ico(iconName, 14)} ${label}</button>
         `
           )
           .join('')}
@@ -168,7 +170,21 @@ window.AMPRIORA_INTERVIEW = (function () {
           </div>
           <div style="margin-top:auto; padding-top:12px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
             <span style="font-size:0.8rem; color:var(--ink-faint);">Keyword + Depth AI Scoring</span>
-            <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('interview-tech')">Start Technical Q&amp;A →</button>
+            <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('interview-tech')">${ico('code', 14)} Start Technical Q&amp;A →</button>
+          </div>
+        </div>
+
+        <div class="card card-interactive tilt-3d" style="display:flex; flex-direction:column; gap:14px; grid-column: 1 / -1;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <span class="pill pill-accent">Round 05 · Voice &amp; Portfolio</span>
+            <span class="pill">${(st.speechScores || []).length ? `Latest Pitch: ${st.speechScores[0].score}/100` : 'Syncs to QR Portfolio'}</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+            <div>
+              <h2 style="font-size:1.3rem; margin-bottom:4px;">Speaking Practice &amp; 30s Voice Pitch</h2>
+              <p style="font-size:0.88rem; color:var(--ink-muted); margin:0;">Record or type your 30-second intro pitch, eliminate filler words, and attach it directly to your live QR Portfolio.</p>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('personality')">${ico('mic', 14)} Open Speaking Practice →</button>
           </div>
         </div>
       </div>
@@ -1096,6 +1112,7 @@ window.AMPRIORA_INTERVIEW = (function () {
   }
 
   return {
+    renderSubNav,
     renderHub,
     renderHRRound,
     renderGDRound,

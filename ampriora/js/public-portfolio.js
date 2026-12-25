@@ -6,6 +6,10 @@
   const themeBtn = document.getElementById('pub-theme-btn');
   const copyBtn = document.getElementById('pub-copy-btn');
 
+  function ico(name, size = 15) {
+    return window.AMPRIORA_ICONS ? window.AMPRIORA_ICONS.svg(name, size) : '';
+  }
+
   function esc(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -144,9 +148,9 @@
             }
             <div>
               <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-                <span class="pill pill-emerald">✓ Verified AMPRIORA Member</span>
-                ${targetLabel ? `<span class="pill pill-accent">Target: ${esc(targetLabel)}</span>` : ''}
-                ${links.availability ? `<span class="pill">${esc(links.availability)}</span>` : ''}
+                <span class="pill pill-emerald">${ico('check', 13)} Verified AMPRIORA Member</span>
+                ${targetLabel ? `<span class="pill pill-accent">${ico('target', 13)} Target: ${esc(targetLabel)}</span>` : ''}
+                ${links.availability ? `<span class="pill">${ico('calendar', 13)} ${esc(links.availability)}</span>` : ''}
               </div>
               <h1 style="font-size:clamp(1.65rem, 3.2vw, 2.2rem); margin:0 0 4px;">${esc(data.name)}</h1>
               ${data.headline ? `<div style="font-size:1rem; font-weight:600; color:var(--ink-muted); margin-bottom:4px;">${esc(data.headline)}</div>` : ''}

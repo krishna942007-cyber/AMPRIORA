@@ -34,6 +34,7 @@ window.AMPRIORA_CAREER = (function () {
   function esc(str) {
     return window.AMPRIORA_UI.esc(str);
   }
+  const ico = (name, size = 15) => (window.AMPRIORA_ICONS ? window.AMPRIORA_ICONS.svg(name, size) : '');
 
   /* ---------------- MODULE 3: STUDENT PROFILE (Complete Interactive View) ---------------- */
   function _safeProfileUrl(raw) {
@@ -439,15 +440,15 @@ window.AMPRIORA_CAREER = (function () {
     return `
       <div class="view-header">
         <div>
-          <span class="pill pill-accent">Student Profile</span>
+          <span class="pill pill-accent">${ico('user', 13)} Student Profile</span>
           <h1 style="margin-top:8px;">My Profile</h1>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_CAREER.openEditProfileModal()">Edit Profile &amp; Links</button>
-          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_CAREER.openReextractResumeModal()">Upload / Update Resume</button>
-          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_CAREER.copyProfileSummary()">Copy Summary</button>
-          <button class="btn btn-ghost btn-sm" style="color:var(--coral);" onclick="AMPRIORA_CAREER.openClearProfileModal()">Clear Profile</button>
-          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('portfolio')">Digital Portfolio &amp; QR →</button>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_CAREER.openEditProfileModal()">${ico('user', 14)} Edit Profile</button>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_CAREER.openReextractResumeModal()">${ico('file', 14)} Upload Resume</button>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_CAREER.copyProfileSummary()">${ico('clipboard', 14)} Copy Summary</button>
+          <button class="btn btn-ghost btn-sm" style="color:var(--coral);" onclick="AMPRIORA_CAREER.openClearProfileModal()">Clear</button>
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('portfolio')">${ico('qr', 14)} Portfolio &amp; QR →</button>
         </div>
       </div>
 
@@ -524,9 +525,9 @@ window.AMPRIORA_CAREER = (function () {
       </div>
 
       <div class="tab-strip">
-        <button class="tab-btn ${profileTab === 'skills' ? 'active' : ''}" onclick="AMPRIORA_CAREER.setProfileTab('skills')">Skills (${p.skills.length})</button>
-        <button class="tab-btn ${profileTab === 'projects' ? 'active' : ''}" onclick="AMPRIORA_CAREER.setProfileTab('projects')">Projects &amp; Experience</button>
-        <button class="tab-btn ${profileTab === 'credentials' ? 'active' : ''}" onclick="AMPRIORA_CAREER.setProfileTab('credentials')">Education, Achievements (${(p.achievements || []).length}) &amp; Badges</button>
+        <button class="tab-btn ${profileTab === 'skills' ? 'active' : ''}" onclick="AMPRIORA_CAREER.setProfileTab('skills')">${ico('award', 14)} Skills (${p.skills.length})</button>
+        <button class="tab-btn ${profileTab === 'projects' ? 'active' : ''}" onclick="AMPRIORA_CAREER.setProfileTab('projects')">${ico('zap', 14)} Projects &amp; Experience</button>
+        <button class="tab-btn ${profileTab === 'credentials' ? 'active' : ''}" onclick="AMPRIORA_CAREER.setProfileTab('credentials')">${ico('shield', 14)} Education &amp; Badges</button>
       </div>
 
       ${tabContent}

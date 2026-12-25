@@ -5,6 +5,7 @@
 window.AMPRIORA_UI = (function () {
   const S = window.AMPRIORA_STATE;
   const D = window.AMPRIORA_DATA;
+  const ico = (name, size = 16) => (window.AMPRIORA_ICONS ? window.AMPRIORA_ICONS.svg(name, size) : '');
 
   let landingSimCompanyId = 'google-swe';
   let landingPillarIdx = 0;
@@ -240,38 +241,33 @@ window.AMPRIORA_UI = (function () {
 
   const NAV_SECTIONS = [
     {
-      label: 'Core',
+      label: 'Start Here',
       items: [
-        { id: 'dashboard', label: 'Dashboard', icon: '◈' },
-        { id: 'dream-track', label: 'Career Goal & Roadmap', icon: '◎', badgeKey: 'readiness' },
-        { id: 'profile', label: 'My Profile', icon: '◉' }
+        { id: 'dashboard', label: 'Dashboard', icon: 'home' },
+        { id: 'dream-track', label: 'Career Goal', icon: 'target', badgeKey: 'readiness' },
+        { id: 'profile', label: 'My Profile', icon: 'user' }
       ]
     },
     {
       label: 'Build & Prove',
       items: [
-        { id: 'opportunities', label: 'Opportunities & Teams', icon: '✦', badgeKey: 'opps' },
-        { id: 'proof-sprints', label: '48h Mini Projects', icon: '⚡' },
-        { id: 'resume', label: 'AI Resume Builder', icon: '▤' },
-        { id: 'assessments', label: 'Skill Tests & Certificates', icon: '◆', badgeKey: 'badges' }
+        { id: 'assessments', label: 'Skill Tests', icon: 'award', badgeKey: 'badges' },
+        { id: 'proof-sprints', label: 'Mini Projects', icon: 'zap' },
+        {
+          id: 'interview',
+          label: 'Interview & Speaking',
+          icon: 'mic',
+          matchViews: ['interview', 'interview-hr', 'interview-gd', 'interview-tech', 'interview-aptitude', 'personality']
+        },
+        { id: 'resume', label: 'Resume Builder', icon: 'file' }
       ]
     },
     {
-      label: 'Interview Practice',
+      label: 'Connect & Share',
       items: [
-        { id: 'interview', label: 'Interview Home', icon: '◇' },
-        { id: 'interview-hr', label: 'HR Interview Practice', icon: '○' },
-        { id: 'interview-gd', label: 'Group Discussion', icon: '◌' },
-        { id: 'interview-tech', label: 'Technical & Role Q&A', icon: '◈' },
-        { id: 'interview-aptitude', label: 'Aptitude Test', icon: '◈' }
-      ]
-    },
-    {
-      label: 'Grow',
-      items: [
-        { id: 'portfolio', label: 'Digital Portfolio & QR', icon: '◩' },
-        { id: 'community', label: 'Community & Chat', icon: '◈', badgeKey: 'chats' },
-        { id: 'personality', label: 'Speaking Practice', icon: '◐' }
+        { id: 'opportunities', label: 'Jobs & Teams', icon: 'briefcase', badgeKey: 'opps' },
+        { id: 'portfolio', label: 'Portfolio & QR', icon: 'qr' },
+        { id: 'community', label: 'Community & Chat', icon: 'chat', badgeKey: 'chats' }
       ]
     }
   ];
@@ -280,17 +276,17 @@ window.AMPRIORA_UI = (function () {
     {
       label: 'Mentor Workspace',
       items: [
-        { id: 'mentor-dashboard', label: 'Mentor Home', icon: '◈' },
-        { id: 'mentor-mentees', label: 'My Students', icon: '◉', badgeKey: 'mentees' },
-        { id: 'mentor-reviews', label: 'Submissions to Review', icon: '✦', badgeKey: 'pendingReviews' },
-        { id: 'mentor-sessions', label: '1-on-1 Sessions', icon: '◎' }
+        { id: 'mentor-dashboard', label: 'Mentor Home', icon: 'home' },
+        { id: 'mentor-mentees', label: 'My Students', icon: 'users', badgeKey: 'mentees' },
+        { id: 'mentor-reviews', label: 'Submissions to Review', icon: 'clipboard', badgeKey: 'pendingReviews' },
+        { id: 'mentor-sessions', label: '1-on-1 Sessions', icon: 'calendar' }
       ]
     },
     {
       label: 'Collaborate',
       items: [
-        { id: 'opportunities', label: 'Live Opportunities', icon: '◇', badgeKey: 'opps' },
-        { id: 'community', label: 'Student Messages', icon: '◌', badgeKey: 'chats' }
+        { id: 'opportunities', label: 'Live Opportunities', icon: 'briefcase', badgeKey: 'opps' },
+        { id: 'community', label: 'Student Messages', icon: 'chat', badgeKey: 'chats' }
       ]
     }
   ];
@@ -299,10 +295,10 @@ window.AMPRIORA_UI = (function () {
     {
       label: 'Administration',
       items: [
-        { id: 'admin-dashboard', label: 'Admin Overview & Reports', icon: '◈' },
-        { id: 'admin-users', label: 'Users & Mentors', icon: '◉', badgeKey: 'usersCount' },
-        { id: 'admin-content', label: 'Jobs & Content', icon: '✦', badgeKey: 'opps' },
-        { id: 'admin-announcements', label: 'Announcements', icon: '◎' }
+        { id: 'admin-dashboard', label: 'Admin Overview', icon: 'shield' },
+        { id: 'admin-users', label: 'Users & Mentors', icon: 'users', badgeKey: 'usersCount' },
+        { id: 'admin-content', label: 'Jobs & Content', icon: 'briefcase', badgeKey: 'opps' },
+        { id: 'admin-announcements', label: 'Announcements', icon: 'bell' }
       ]
     }
   ];
@@ -505,11 +501,11 @@ window.AMPRIORA_UI = (function () {
           </nav>
           <div style="display:flex; gap:10px; align-items:center;">
             ${renderAudioControl('nav', true)}
-            <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.toggleTheme()">
-              ${S.get().theme === 'dark' ? '☀ Light' : '☾ Dark'}
+            <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.toggleTheme()" title="Switch Theme">
+              ${S.get().theme === 'dark' ? `${ico('sun', 15)} Light` : `${ico('moon', 15)} Dark`}
             </button>
-            <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setPublicPage('login')">Log In</button>
-            <button class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.goSignup()">Create Account</button>
+            <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setPublicPage('login')">${ico('user', 15)} Log In</button>
+            <button class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.goSignup()">${ico('sparkles', 15)} Create Account</button>
           </div>
         </header>
 
@@ -536,16 +532,16 @@ window.AMPRIORA_UI = (function () {
             </div>
             <div class="hero-metrics">
               <div class="hero-metric">
-                <strong>Career Goal</strong>
-                <span>Company-specific roadmaps</span>
+                <strong>${ico('target', 16)} Career Goal</strong>
+                <span>Step-by-step company roadmaps</span>
               </div>
               <div class="hero-metric">
-                <strong>Skill Tests</strong>
+                <strong>${ico('award', 16)} Skill Tests</strong>
                 <span>Verified skill badges</span>
               </div>
               <div class="hero-metric">
-                <strong>Digital Portfolio</strong>
-                <span>Instant recruiter QR code</span>
+                <strong>${ico('qr', 16)} Portfolio &amp; QR</strong>
+                <span>Instant recruiter scan link</span>
               </div>
             </div>
           </div>
@@ -2189,63 +2185,127 @@ window.AMPRIORA_UI = (function () {
       ...D.recommendedCourses.filter((c) => (c.sector || 'Tech') !== sec && !reqSkillNames.has((c.matchesSkill || '').toLowerCase()))
     ].slice(0, 4);
 
+    const journeySteps = [
+      {
+        num: '1',
+        title: 'Profile & Resume',
+        sub: `${st.profile.skills.length} skills added`,
+        done: st.profile.skills.length >= 3 && (st.profile.projects || []).length >= 1,
+        view: 'profile',
+        cta: 'Complete Profile'
+      },
+      {
+        num: '2',
+        title: 'Set Career Goal',
+        sub: readiness.hasTarget ? company.company : 'Pick a target role',
+        done: readiness.hasTarget,
+        view: 'dream-track',
+        cta: 'Choose Career Goal'
+      },
+      {
+        num: '3',
+        title: 'Verify a Skill',
+        sub: `${verifiedCount} badge${verifiedCount === 1 ? '' : 's'} earned`,
+        done: verifiedCount >= 1,
+        view: 'assessments',
+        cta: 'Take 1 Skill Test'
+      },
+      {
+        num: '4',
+        title: 'Share QR Portfolio',
+        sub: 'Recruiter-ready link',
+        done: verifiedCount >= 1 && (st.profile.projects || []).length >= 1 && (st.speechScores || []).length >= 1,
+        view: 'portfolio',
+        cta: 'Open Portfolio & QR'
+      }
+    ];
+    const nextStep = journeySteps.find((s) => !s.done) || journeySteps[3];
+
     return `
       <div class="view-header">
         <div>
-          <span class="pill pill-lime">Personalized Overview · ${readiness.hasTarget ? `${esc(sec)} Field` : 'Career Trajectory'}</span>
+          <span class="pill pill-lime">${ico('compass', 13)} ${readiness.hasTarget ? `${esc(sec)} Field` : 'Student Overview'}</span>
           <h1 style="margin-top:8px;">Welcome back, ${esc(st.profile.name.split(' ')[0])}</h1>
           <p>${
             readiness.hasTarget
-              ? `Focused on <strong>${esc(company.company)}</strong> · ${esc(company.role)}`
-              : 'No Dream Company or Target Goal selected yet — choose a live job or set a personal goal.'
+              ? `Target: <strong>${esc(company.company)}</strong> · ${esc(company.role)}`
+              : 'Follow the 4 quick steps below to set your goal, verify your skills, and share your QR portfolio.'
           }</p>
         </div>
-        <div style="display:flex; gap:12px; flex-wrap:wrap;">
-          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('dream-track')">${readiness.hasTarget ? 'Change Career Goal' : 'Set Career Goal'}</button>
-          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('assessments')">Earn Skill Badge</button>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('dream-track')">${ico('target', 15)} ${readiness.hasTarget ? 'Change Goal' : 'Set Career Goal'}</button>
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('assessments')">${ico('award', 15)} Take Skill Test</button>
         </div>
       </div>
 
-      <div class="grid-3" style="margin-bottom:26px;">
+      <div class="card dash-journey-card">
+        <div class="dash-journey-head">
+          <div>
+            <span class="pill pill-accent" style="margin-bottom:4px;">${ico('compass', 12)} Your 4-Step Guide</span>
+            <h3 style="font-size:1.06rem; margin:2px 0 0;">${journeySteps.every((s) => s.done) ? 'All core steps complete — explore jobs & mock interviews!' : `Recommended Next Step: ${nextStep.title}`}</h3>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('${nextStep.view}')">
+            ${ico('zap', 14)} ${nextStep.cta} →
+          </button>
+        </div>
+        <div class="dash-journey-steps">
+          ${journeySteps
+            .map((step) => {
+              const isCurrent = !step.done && step === nextStep;
+              return `
+              <button type="button" class="dash-journey-step ${step.done ? 'is-done' : isCurrent ? 'is-current' : ''}" onclick="AMPRIORA_STATE.setView('${step.view}')">
+                <span class="dash-journey-badge">${step.done ? ico('check', 14) : step.num}</span>
+                <span style="min-width:0;">
+                  <span style="display:block; font-weight:700; font-size:0.84rem; color:var(--ink);">${step.title}</span>
+                  <span style="display:block; font-size:0.74rem; color:var(--ink-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(step.sub)}</span>
+                </span>
+              </button>
+            `;
+            })
+            .join('')}
+        </div>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:24px;">
         <div class="card">
-          <div style="font-size:0.76rem; color:var(--ink-muted); font-weight:700;">DREAM ROLE READINESS</div>
+          <div style="display:flex; align-items:center; gap:6px; font-size:0.76rem; color:var(--ink-muted); font-weight:700;">${ico('target', 14)} ROLE READINESS</div>
           <div class="stat-value gradient-text" style="margin:8px 0 4px;">${readiness.hasTarget ? `${readiness.overallPct}%` : '—'}</div>
-          <div style="font-size:0.84rem; color:var(--ink-muted);">${readiness.hasTarget ? `${esc(company.company)} benchmark` : 'Not calculated until you set a target'}</div>
+          <div style="font-size:0.84rem; color:var(--ink-muted);">${readiness.hasTarget ? `${esc(company.company)} match score` : 'Set a Career Goal to unlock'}</div>
         </div>
         <div class="card">
-          <div style="font-size:0.76rem; color:var(--ink-muted); font-weight:700;">VERIFIED BADGES</div>
+          <div style="display:flex; align-items:center; gap:6px; font-size:0.76rem; color:var(--ink-muted); font-weight:700;">${ico('award', 14)} VERIFIED BADGES</div>
           <div class="stat-value" style="margin:8px 0 4px;">${verifiedCount} <span style="font-size:1.05rem; font-weight:500; color:var(--ink-muted);">/ ${st.profile.skills.length}</span></div>
-          <div style="font-size:0.84rem; color:var(--emerald);">Proctored skill credentials</div>
+          <div style="font-size:0.84rem; color:var(--emerald);">Skill tests passed</div>
         </div>
         <div class="card">
-          <div style="font-size:0.76rem; color:var(--ink-muted); font-weight:700;">ROADMAP PROGRESS</div>
+          <div style="display:flex; align-items:center; gap:6px; font-size:0.76rem; color:var(--ink-muted); font-weight:700;">${ico('check', 14)} GOAL CHECKLIST</div>
           <div class="stat-value" style="margin:8px 0 4px;">${readiness.doneCount} <span style="font-size:1.05rem; font-weight:500; color:var(--ink-muted);">/ ${readiness.totalCount}</span></div>
-          <div style="font-size:0.84rem; color:var(--ink-muted);">${readiness.hasTarget ? `${st.profile.streakDays}-day streak · ${st.profile.xp} XP` : 'Choose a target role to unlock milestones'}</div>
+          <div style="font-size:0.84rem; color:var(--ink-muted);">${readiness.hasTarget ? `${st.profile.streakDays}-day streak · ${st.profile.xp} XP` : 'Pick a goal to unlock tasks'}</div>
         </div>
       </div>
 
       ${
         st.profile.calibration && st.profile.calibration.diagnosis_summary
-          ? `<div class="card" style="margin-bottom:26px; border-left:4px solid var(--accent);">
+          ? `<div class="card" style="margin-bottom:24px; border-left:4px solid var(--accent);">
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
                 <div style="max-width:720px;">
-                  <span class="pill pill-accent">Resume + Q&amp;A Diagnosis · ${Number(st.profile.calibration.weekly_hours || st.profile.weeklyStudyHours || 10)}h/week</span>
+                  <span class="pill pill-accent">${ico('sparkles', 12)} Resume + Setup Summary · ${Number(st.profile.calibration.weekly_hours || st.profile.weeklyStudyHours || 10)}h/week</span>
                   <p style="margin:8px 0 8px; font-size:0.9rem; line-height:1.55;">${esc(st.profile.calibration.diagnosis_summary)}</p>
                   <div style="display:flex; gap:8px; flex-wrap:wrap; font-size:0.78rem;">
                     ${(st.profile.calibration.strengths || []).slice(0, 2).map((s) => `<span class="pill pill-lime">Strong: ${esc(s)}</span>`).join('')}
                     ${(st.profile.calibration.priority_gaps || []).slice(0, 2).map((g) => `<span class="pill" style="background:rgba(244,63,94,0.12); color:var(--coral);">Focus: ${esc(g)}</span>`).join('')}
                   </div>
                 </div>
-                <button class="btn btn-outline btn-sm" onclick="AMPRIORA_UI.goCalibration()">Retake Questions</button>
+                <button class="btn btn-outline btn-sm" onclick="AMPRIORA_UI.goCalibration()">Update Answers</button>
               </div>
             </div>`
           : !st.profile.calibrationCompleted
-          ? `<div class="card" style="margin-bottom:26px; border:1px dashed var(--accent); display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;">
+          ? `<div class="card" style="margin-bottom:24px; border:1px dashed var(--accent); display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;">
               <div>
-                <span class="pill pill-lime">Roadmap Calibration Pending</span>
-                <p style="margin:6px 0 0; font-size:0.88rem;">Answer 5 quick questions paired with your resume to get an accurate personalized roadmap.</p>
+                <span class="pill pill-lime">${ico('compass', 12)} Quick Setup Recommended</span>
+                <p style="margin:6px 0 0; font-size:0.88rem;">Answer 5 quick questions so AMPRIORA can personalize your roadmap.</p>
               </div>
-              <button class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.goCalibration()">Answer Calibration Questions →</button>
+              <button class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.goCalibration()">Answer Setup Questions →</button>
             </div>`
           : ''
       }
@@ -2391,69 +2451,82 @@ window.AMPRIORA_UI = (function () {
         const mySessions = st.studentSessions || [];
         const mentorsDir = st.mentorsDirectory || [];
         if (!assignedTasks.length && !mySessions.length && !mentorsDir.length) return '';
+        if (!assignedTasks.length && !mySessions.length && mentorsDir.length) {
+          return `
+            <div class="card" style="padding:16px 20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span class="pill pill-lime">${ico('calendar', 13)} 1-on-1 Coaching</span>
+                <span style="font-size:0.88rem; color:var(--ink-muted);">${mentorsDir.length} verified mentor(s) available (${esc(mentorsDir[0].name)} · ${esc(mentorsDir[0].availability_slots)})</span>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.openBookMentorSessionModal()">+ Book 1-on-1 Session</button>
+            </div>
+          `;
+        }
         return `
           <div class="grid-2" style="gap:20px; margin-bottom:10px;">
-            <div class="card" style="display:flex; flex-direction:column; gap:12px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                <div>
-                  <span class="pill pill-accent">From Your Mentor</span>
-                  <h3 style="font-size:1.15rem; margin-top:6px;">Mentor Assigned Tasks (${assignedTasks.length})</h3>
-                </div>
-                <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.setView('proof-sprints')">Mini Projects →</button>
-              </div>
-              ${
-                assignedTasks.length === 0
-                  ? `<div style="padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.84rem; color:var(--ink-muted);">
-                      No tasks assigned by a mentor yet. Tasks, mini projects, or tests assigned to you appear right here.
-                    </div>`
-                  : assignedTasks.slice(0, 4).map((a) => `
-                    <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            ${
+              assignedTasks.length
+                ? `<div class="card" style="display:flex; flex-direction:column; gap:12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                       <div>
-                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                          <span class="pill ${a.status === 'Completed' ? 'pill-emerald' : 'pill-amber'}" style="font-size:0.68rem;">${esc(a.status)}</span>
-                          <span class="pill" style="font-size:0.68rem;">${esc(a.sector)}</span>
-                          <strong style="font-size:0.9rem;">${esc(a.title)}</strong>
+                        <span class="pill pill-accent">${ico('clipboard', 12)} From Your Mentor</span>
+                        <h3 style="font-size:1.15rem; margin-top:6px;">Mentor Tasks (${assignedTasks.length})</h3>
+                      </div>
+                      <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.setView('proof-sprints')">Mini Projects →</button>
+                    </div>
+                    ${assignedTasks.slice(0, 4).map((a) => `
+                      <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                        <div>
+                          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                            <span class="pill ${a.status === 'Completed' ? 'pill-emerald' : 'pill-amber'}" style="font-size:0.68rem;">${esc(a.status)}</span>
+                            <span class="pill" style="font-size:0.68rem;">${esc(a.sector)}</span>
+                            <strong style="font-size:0.9rem;">${esc(a.title)}</strong>
+                          </div>
+                          <div style="font-size:0.78rem; color:var(--ink-muted); margin-top:3px;">Due: ${esc(a.dueDate)}${a.notes ? ` · ${esc(a.notes)}` : ''}</div>
                         </div>
-                        <div style="font-size:0.78rem; color:var(--ink-muted); margin-top:3px;">Due: ${esc(a.dueDate)}${a.notes ? ` · ${esc(a.notes)}` : ''}</div>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.toggleMentorAssignment('${esc(a.id)}'); AMPRIORA_UI.toast('Task status updated!');">
+                          ${a.status === 'Completed' ? 'Reopen' : 'Mark Done ✓'}
+                        </button>
                       </div>
-                      <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.toggleMentorAssignment('${esc(a.id)}'); AMPRIORA_UI.toast('Task status updated!');">
-                        ${a.status === 'Completed' ? 'Reopen' : 'Mark Done ✓'}
-                      </button>
-                    </div>
-                  `).join('')
-              }
-            </div>
+                    `).join('')}
+                  </div>`
+                : ''
+            }
 
-            <div class="card" style="display:flex; flex-direction:column; gap:12px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                <div>
-                  <span class="pill pill-lime">1-on-1 Coaching</span>
-                  <h3 style="font-size:1.15rem; margin-top:6px;">Mentor Office Hours &amp; Sessions</h3>
-                </div>
-                ${
-                  mentorsDir.length
-                    ? `<button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.openBookMentorSessionModal()">+ Book 1-on-1</button>`
-                    : ''
-                }
-              </div>
-              ${
-                mySessions.length
-                  ? mySessions.slice(0, 3).map((ms) => `
-                    <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
-                      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                        <span class="pill ${ms.status === 'Completed' ? 'pill-emerald' : ms.status === 'Confirmed' ? 'pill-accent' : 'pill-amber'}" style="font-size:0.68rem;">${esc(ms.status)}</span>
-                        <span class="mono" style="font-size:0.74rem; color:var(--ink-faint);">${esc(ms.time)}</span>
+            ${
+              mySessions.length || mentorsDir.length
+                ? `<div class="card" style="display:flex; flex-direction:column; gap:12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                      <div>
+                        <span class="pill pill-lime">${ico('calendar', 12)} 1-on-1 Coaching</span>
+                        <h3 style="font-size:1.15rem; margin-top:6px;">Mentor Sessions</h3>
                       </div>
-                      <div style="font-weight:700; font-size:0.88rem; margin-top:4px;">${esc(ms.topic)}</div>
-                      <div style="font-size:0.78rem; color:var(--ink-muted);">Mentor: ${esc(ms.mentorName)} · ${esc(ms.mode || 'Video')}</div>
-                      ${ms.notes ? `<div style="font-size:0.78rem; color:var(--emerald); margin-top:4px;"><strong>Mentor Note:</strong> ${esc(ms.notes)}</div>` : ''}
+                      ${
+                        mentorsDir.length
+                          ? `<button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.openBookMentorSessionModal()">+ Book 1-on-1</button>`
+                          : ''
+                      }
                     </div>
-                  `).join('')
-                  : `<div style="padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.84rem; color:var(--ink-muted);">
-                      ${mentorsDir.length ? `${mentorsDir.length} verified mentor(s) available (${esc(mentorsDir[0].name)} · ${esc(mentorsDir[0].availability_slots)}). Book a 1-on-1 mock interview or roadmap check!` : 'Connect with a Mentor in Community & Chat or book a review once mentors publish office hours.'}
-                    </div>`
-              }
-            </div>
+                    ${
+                      mySessions.length
+                        ? mySessions.slice(0, 3).map((ms) => `
+                          <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                              <span class="pill ${ms.status === 'Completed' ? 'pill-emerald' : ms.status === 'Confirmed' ? 'pill-accent' : 'pill-amber'}" style="font-size:0.68rem;">${esc(ms.status)}</span>
+                              <span class="mono" style="font-size:0.74rem; color:var(--ink-faint);">${esc(ms.time)}</span>
+                            </div>
+                            <div style="font-weight:700; font-size:0.88rem; margin-top:4px;">${esc(ms.topic)}</div>
+                            <div style="font-size:0.78rem; color:var(--ink-muted);">Mentor: ${esc(ms.mentorName)} · ${esc(ms.mode || 'Video')}</div>
+                            ${ms.notes ? `<div style="font-size:0.78rem; color:var(--emerald); margin-top:4px;"><strong>Mentor Note:</strong> ${esc(ms.notes)}</div>` : ''}
+                          </div>
+                        `).join('')
+                        : `<div style="padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.84rem; color:var(--ink-muted);">
+                            ${mentorsDir.length} mentor(s) available — book a 1-on-1 mock interview or roadmap check.
+                          </div>`
+                    }
+                  </div>`
+                : ''
+            }
           </div>
         `;
       })()}
@@ -3380,7 +3453,7 @@ ${gapLines}
           <span class="telemetry-chip mono">${(st.adminData?.users || []).length} Users</span>
         `
           : `
-          <span class="telemetry-chip">🔥 ${st.profile.streakDays}d</span>
+          <span class="telemetry-chip">${ico('flame', 14)} ${st.profile.streakDays}d</span>
           <span class="telemetry-chip mono">${st.profile.xp} XP</span>
         `;
 
@@ -3404,10 +3477,11 @@ ${gapLines}
               ${sec.items
                 .map((item) => {
                   const b = item.badgeKey ? badgeValues[item.badgeKey] : '';
+                  const isActive = st.currentView === item.id || (Array.isArray(item.matchViews) && item.matchViews.includes(st.currentView));
                   return `
-                  <button class="nav-item ${st.currentView === item.id ? 'active' : ''}"
+                  <button class="nav-item ${isActive ? 'active' : ''}"
                     onclick="AMPRIORA_UI.navigate('${item.id}')">
-                    <span class="nav-left"><span>${item.icon}</span><span>${item.label}</span></span>
+                    <span class="nav-left">${ico(item.icon, 16)}<span>${item.label}</span></span>
                     ${b !== '' && b !== 0 ? `<span class="nav-badge">${b}</span>` : ''}
                   </button>
                 `;
@@ -3419,13 +3493,13 @@ ${gapLines}
 
           <div style="border-top:1px solid var(--border); padding-top:12px; display:flex; flex-direction:column; gap:6px;">
             <a class="nav-item" href="policies.html?from=dashboard" style="text-decoration:none;">
-              <span class="nav-left"><span>§</span><span>Trust &amp; Policies</span></span>
+              <span class="nav-left">${ico('shield', 15)}<span>Trust &amp; Policies</span></span>
             </a>
             <button class="nav-item" onclick="AMPRIORA_STATE.setPublicPage('login')">
-              <span class="nav-left"><span>⇄</span><span>Switch Role</span></span>
+              <span class="nav-left">${ico('refresh', 15)}<span>Switch Role</span></span>
             </button>
             <button class="nav-item" onclick="AMPRIORA_STATE.signOut()">
-              <span class="nav-left"><span>↩</span><span>Sign Out</span></span>
+              <span class="nav-left">${ico('logout', 15)}<span>Sign Out</span></span>
             </button>
           </div>
         </aside>
@@ -3436,8 +3510,8 @@ ${gapLines}
               <button class="mobile-menu-btn" onclick="AMPRIORA_UI.toggleMobileNav(true)">☰</button>
               <button class="cmd-trigger" onclick="AMPRIORA_UI.openCommandPalette()" aria-label="Search AMPRIORA">
                 <span class="cmd-trigger-left">
-                  <span style="font-size:1rem;">🔍</span>
-                  <span>${role === 'mentor' ? 'Search students, submissions, sessions…' : role === 'admin' ? 'Search users, moderation, notices…' : 'Search modules, Aptitude topics, HR round, Career Goal…'}</span>
+                  ${ico('search', 16)}
+                  <span>${role === 'mentor' ? 'Search students, submissions, sessions…' : role === 'admin' ? 'Search users, moderation, notices…' : 'Search Career Goal, Skill Tests, Resume, Interviews…'}</span>
                 </span>
                 <kbd>Ctrl K</kbd>
               </button>
@@ -3446,12 +3520,12 @@ ${gapLines}
               ${topbarChips}
               ${renderAudioControl('topbar')}
               <button class="btn btn-outline btn-sm" onclick="AMPRIORA_UI.openAICoachModal()" title="Ask AMPRIORA AI Coach">
-                ✨ AI Coach
+                ${ico('sparkles', 15)} AI Coach
               </button>
-              <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.toggleTheme()" title="Switch between Light and Dark mode" aria-label="Toggle Light or Dark mode">
-                ${st.theme === 'dark' ? '☀ Light Mode' : '☾ Dark Mode'}
+              <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.toggleTheme()" title="${st.theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}" aria-label="Toggle Light or Dark mode" style="padding:7px 10px;">
+                ${ico(st.theme === 'dark' ? 'sun' : 'moon', 15)}
               </button>
-              ${role === 'student' ? `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('portfolio')">QR Card</button>` : ''}
+              ${role === 'student' ? `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('portfolio')" title="Open Digital Portfolio & QR">${ico('qr', 15)} QR</button>` : ''}
               <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.setView('${role === 'student' ? 'profile' : defaultView}')" style="padding:4px 8px;">
                 <span class="avatar" style="width:32px; height:32px; border-radius:9px; background:var(--grad-primary); font-size:0.75rem;">${initials(activeUser.name)}</span>
                 <span style="font-weight:600; font-size:0.86rem;">${esc(activeUser.name.split(' ')[0])}</span>
