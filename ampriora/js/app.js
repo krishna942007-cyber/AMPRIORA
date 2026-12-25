@@ -313,6 +313,13 @@ window.AMPRIORA_UI = (function () {
       .replace(/"/g, '&quot;');
   }
 
+  function getTimeGreeting(date = new Date()) {
+    const hr = date.getHours();
+    if (hr >= 5 && hr < 12) return 'Good morning';
+    if (hr >= 12 && hr < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
   function initials(name) {
     return (name || 'A')
       .split(' ')
@@ -2118,7 +2125,7 @@ window.AMPRIORA_UI = (function () {
       <div class="view-header">
         <div>
           <span class="pill pill-lime">${ico('compass', 13)} ${readiness.hasTarget ? `${esc(sec)} Field` : 'Student Overview'}</span>
-          <h1 style="margin-top:8px;">Welcome back, ${esc(st.profile.name.split(' ')[0])}</h1>
+          <h1 style="margin-top:8px;">${getTimeGreeting()}, ${esc(st.profile.name.split(' ')[0])}</h1>
           <p>${
             readiness.hasTarget
               ? `Target: <strong>${esc(company.company)}</strong> · ${esc(company.role)}`
@@ -4002,6 +4009,7 @@ ${gapLines}
 
   return {
     esc,
+    getTimeGreeting,
     initials,
     toast,
     openModal,

@@ -83,7 +83,7 @@ window.AMPRIORA_ROLES = (function () {
               ${isVerifiedMentor ? '✓ Admin Verified Mentor' : verStatus === 'rejected' ? '⚠ Verification Declined' : '⏳ Pending Admin Verification'}
             </span>
           </div>
-          <h1 style="margin-top:8px;">Welcome, ${esc(mp.name)}</h1>
+          <h1 style="margin-top:8px;">${window.AMPRIORA_UI?.getTimeGreeting ? window.AMPRIORA_UI.getTimeGreeting() : 'Welcome'}, ${esc(mp.name)}</h1>
           <p>${esc(mp.title)}${mp.org ? ` · ${esc(mp.org)}` : ''}</p>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
