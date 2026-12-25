@@ -2664,6 +2664,19 @@ ${gapLines}
 • Day 7 (Final Polish): Practice a 30s Speaking Practice pitch and re-check Career Goal readiness toward 100%.`;
   }
 
+  function _renderAIWelcomeCard({ iconName = 'sparkles', headline, desc, subHint = '' }) {
+    return `
+      <div class="ai-welcome-hero">
+        <div class="ai-welcome-orb">${ico(iconName, 20)}</div>
+        <div class="ai-welcome-copy">
+          <div class="ai-welcome-title">${esc(headline)}</div>
+          <div class="ai-welcome-desc">${esc(desc)}</div>
+          ${subHint ? `<div class="ai-welcome-hint">${esc(subHint)}</div>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
   function openAICoachModal(defaultMode = 'career_coach', prefillPrompt = '', extraContext = '') {
     const st = S.get();
     const role = st.authRole || 'student';
@@ -2671,13 +2684,16 @@ ${gapLines}
     const readiness = S.computeReadiness(company);
     const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
     const cal = st.profile?.calibration || null;
-    const defaultPrompt =
-      prefillPrompt ||
-      (role === 'mentor'
-        ? 'Give me a crisp rubric checklist to review student 48h Proof Sprints constructively.'
+    const defaultPrompt = prefillPrompt || '';
+    const activeName = role === 'mentor' ? st.mentorProfile?.name : st.profile?.name;
+    const firstName = st.isAuthenticated && activeName ? String(activeName).trim().split(/\s+/)[0] : '';
+    const welcomeTitle = firstName ? `Hi ${firstName}! How can I assist you today?` : 'Hi! How can I assist you today?';
+    const welcomeDesc =
+      role === 'mentor'
+        ? 'Your AI Mentor Coach is ready — ask for project review rubrics, session feedback ideas, or student guidance.'
         : readiness.hasTarget
-        ? `Analyze my gaps for ${company.company} (${company.role}, ${readiness.overallPct}% fit) and give me a focused 7-day plan.`
-        : 'Review my current skills and recommend the highest-impact next project or skill test.');
+        ? `Your AI Career Coach is ready — ask about your ${company.company} roadmap, coding or domain concepts, resume bullets, or paste a draft answer for instant feedback.`
+        : 'Your AI Career Coach is ready — ask about career roadmaps, skill gaps, interview prep, resume bullets, or anything else.';
 
     let autoContext = extraContext;
     if (!autoContext) {
@@ -2698,17 +2714,6 @@ ${gapLines}
     }
 
     const coachTurns = [];
-    const quickChips =
-      role === 'mentor'
-        ? [
-            'How should I structure 1-on-1 feedback for a student weak in system design?',
-            'Write a crisp review checklist for 48h Proof Sprints.'
-          ]
-        : [
-            'Give me a 7-day study plan based on my profile & gaps',
-            'Help me prepare a 60s Tell Me About Yourself pitch',
-            'What top 2 interview questions should I expect for my target role?'
-          ];
 
     openModal(`
       <div class="modal-card ai-coach-modal">
@@ -2723,21 +2728,21 @@ ${gapLines}
           </div>
         </div>
 
-        <div id="ai-coach-thread" class="ai-coach-thread hidden"></div>
-
-        <div id="ai-coach-starters" style="display:flex; gap:6px; flex-wrap:wrap;">
-          ${quickChips
-            .map(
-              (q) =>
-                `<button type="button" class="btn btn-outline btn-sm ai-coach-chip" data-q="${esc(q)}" style="font-size:0.74rem; padding:4px 9px;">${esc(q)}</button>`
-            )
-            .join('')}
+        <div id="ai-coach-welcome">
+          ${_renderAIWelcomeCard({
+            iconName: 'sparkles',
+            headline: welcomeTitle,
+            desc: welcomeDesc,
+            subHint: 'Type any question below to start.'
+          })}
         </div>
+
+        <div id="ai-coach-thread" class="ai-coach-thread hidden"></div>
 
         <form id="ai-coach-form" style="display:flex; flex-direction:column; gap:10px;">
           <div>
-            <label class="field-label">Ask Anything or Paste a Draft Answer / Follow-Up</label>
-            <textarea class="textarea" id="ai-coach-prompt" rows="3" required>${esc(defaultPrompt)}</textarea>
+            <label class="field-label">Your Question or Draft Answer</label>
+            <textarea class="textarea" id="ai-coach-prompt" rows="3" placeholder="Ask anything or paste an interview answer to get feedback..." required>${esc(defaultPrompt)}</textarea>
           </div>
 
           <input type="hidden" id="ai-coach-context" value="${esc(autoContext)}" />
@@ -2750,7 +2755,7 @@ ${gapLines}
                   : 'Connecting to AMPRIORA AI…'
               }
             </span>
-            <button type="submit" id="ai-coach-submit" class="btn btn-primary btn-sm">Ask AI Coach →</button>
+            <button type="submit" id="ai-coach-submit" class="btn btn-primary btn-sm">${ico('sparkles', 14)} Ask AI Coach →</button>
           </div>
         </form>
 
@@ -2782,7 +2787,7 @@ ${gapLines}
     }
 
     const threadEl = document.getElementById('ai-coach-thread');
-    const startersEl = document.getElementById('ai-coach-starters');
+    const welcomeEl = document.getElementById('ai-coach-welcome');
     const clearBtn = document.getElementById('ai-coach-clear-btn');
     const fbBar = document.getElementById('ai-coach-feedback-bar');
     const pillEl = document.getElementById('ai-coach-model-pill');
@@ -2791,19 +2796,21 @@ ${gapLines}
     const rateDownBtn = document.getElementById('ai-rate-down');
     let lastExchange = null;
 
+    if (promptEl) setTimeout(() => promptEl.focus(), 40);
+
     const renderThread = () => {
       if (!threadEl) return;
       if (!coachTurns.length) {
         threadEl.classList.add('hidden');
         threadEl.innerHTML = '';
-        if (startersEl) startersEl.style.display = 'flex';
+        if (welcomeEl) welcomeEl.classList.remove('hidden');
         if (clearBtn) clearBtn.style.display = 'none';
         if (fbBar) fbBar.classList.add('hidden');
         if (promptEl) promptEl.rows = 3;
         return;
       }
       threadEl.classList.remove('hidden');
-      if (startersEl) startersEl.style.display = 'none';
+      if (welcomeEl) welcomeEl.classList.add('hidden');
       if (clearBtn) clearBtn.style.display = 'inline-flex';
       if (promptEl) promptEl.rows = 2;
       threadEl.innerHTML = coachTurns
@@ -2846,23 +2853,13 @@ ${gapLines}
       threadEl.scrollTop = threadEl.scrollHeight;
     };
 
-    document.querySelectorAll('.ai-coach-chip').forEach((chip) => {
-      chip.onclick = () => {
-        const q = chip.getAttribute('data-q') || '';
-        if (promptEl && q) {
-          promptEl.value = q;
-          promptEl.focus();
-        }
-      };
-    });
-
     if (clearBtn) {
       clearBtn.onclick = () => {
         coachTurns.length = 0;
         lastExchange = null;
         renderThread();
         if (promptEl) {
-          promptEl.value = defaultPrompt;
+          promptEl.value = prefillPrompt || '';
           promptEl.focus();
         }
       };
@@ -3226,34 +3223,21 @@ ${gapLines}
     const bodyEl = document.getElementById('site-ai-body');
     if (!bodyEl) return;
 
-    const starterChips = !st.isAuthenticated
-      ? [
-          'How do I create an account & verify OTP?',
-          'Student vs Mentor — which should I choose?',
-          'How do Resume Upload & AI Roadmap work?',
-          'Where do I log in with Google?'
-        ]
+    const activeUserName = st.authRole === 'mentor' ? st.mentorProfile?.name : st.profile?.name;
+    const guideFirstName = st.isAuthenticated && activeUserName ? String(activeUserName).trim().split(/\s+/)[0] : '';
+    const guideHeadline = guideFirstName ? `Hi ${guideFirstName}! How can I assist you?` : 'Hi! How can I assist you?';
+    const guideDesc = !st.isAuthenticated
+      ? 'I can help you create your account, log in, upload your resume, or explore how AMPRIORA works — and give you instant buttons to jump right there.'
       : st.authRole === 'mentor'
-      ? [
-          'How do I review student 48h Mini Projects?',
-          'Where do I manage 1-on-1 Mentor sessions?'
-        ]
-      : [
-          'Where should I start next?',
-          'How do I upload or update my resume?',
-          'How do I verify skills & share my QR code?',
-          'Where do I practice interviews & 30s pitch?',
-          'How do I connect with a Mentor?'
-        ];
+      ? 'Ask me where to review student 48h Mini Projects, manage 1-on-1 sessions, or post opportunities.'
+      : 'Ask me where anything is — your resume, career roadmap, skill tests, interview practice, 30s pitch, or QR portfolio — and jump right there in one click.';
 
-    const welcomeHtml = `
-      <div class="site-ai-welcome">
-        <strong>Hi${st.isAuthenticated && st.profile?.name ? `, ${esc(st.profile.name.split(' ')[0])}` : ''}!</strong> Ask me where anything is or what to do next — I’ll explain simply and give you one-click buttons to jump right there.
-      </div>
-      <div class="site-ai-chips">
-        ${starterChips.map((q) => `<button type="button" class="site-ai-chip" data-site-q="${esc(q)}">${esc(q)}</button>`).join('')}
-      </div>
-    `;
+    const welcomeHtml = _renderAIWelcomeCard({
+      iconName: 'compass',
+      headline: guideHeadline,
+      desc: guideDesc,
+      subHint: 'Type any question below — I am ready to help.'
+    });
 
     const turnsHtml = siteAssistantTurns.map((t) => {
       if (t.role === 'user') {
@@ -3277,9 +3261,6 @@ ${gapLines}
 
     bodyEl.innerHTML = (siteAssistantTurns.length ? '' : welcomeHtml) + turnsHtml + busyHtml;
 
-    bodyEl.querySelectorAll('[data-site-q]').forEach((btn) => {
-      btn.onclick = () => askSiteAssistant(btn.getAttribute('data-site-q') || '');
-    });
     bodyEl.querySelectorAll('[data-nav-target]').forEach((btn) => {
       btn.onclick = () => _executeAssistantNav(btn.getAttribute('data-nav-target') || '');
     });
