@@ -6,6 +6,7 @@
  */
 window.AMPRIORA_3D = (function () {
   const activeRAFs = new Map();
+  const safeDpr = () => Math.min(window.devicePixelRatio || 1, 1.5);
 
   function stopCanvas(canvasId) {
     if (activeRAFs.has(canvasId)) {
@@ -14,13 +15,33 @@ window.AMPRIORA_3D = (function () {
     }
   }
 
+  function startThrottledLoop(canvasId, canvas, drawFn, { fps = 32, onStop = null } = {}) {
+    stopCanvas(canvasId);
+    const minDelta = 1000 / Math.max(12, fps);
+    let lastTs = 0;
+
+    function tick(ts) {
+      if (!document.body.contains(canvas)) {
+        stopCanvas(canvasId);
+        if (onStop) onStop();
+        return;
+      }
+      if (!document.hidden && (!lastTs || ts - lastTs >= minDelta)) {
+        lastTs = ts;
+        drawFn();
+      }
+      activeRAFs.set(canvasId, requestAnimationFrame(tick));
+    }
+    activeRAFs.set(canvasId, requestAnimationFrame(tick));
+  }
+
   function initConstellation(canvasId, opts = {}) {
     const canvas = document.getElementById(canvasId);
     if (!canvas || !canvas.getContext) return;
     stopCanvas(canvasId);
 
     const ctx = canvas.getContext('2d');
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = safeDpr();
 
     function resize() {
       const rect = canvas.getBoundingClientRect();
@@ -99,10 +120,6 @@ window.AMPRIORA_3D = (function () {
     }
 
     function frame() {
-      if (!document.getElementById(canvasId)) {
-        stopCanvas(canvasId);
-        return;
-      }
       const w = canvas.width;
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
@@ -172,11 +189,9 @@ window.AMPRIORA_3D = (function () {
         }
         ctx.globalAlpha = 1;
       }
-
-      activeRAFs.set(canvasId, requestAnimationFrame(frame));
     }
 
-    activeRAFs.set(canvasId, requestAnimationFrame(frame));
+    startThrottledLoop(canvasId, canvas, frame, { fps: 34 });
   }
 
   /**
@@ -189,7 +204,7 @@ window.AMPRIORA_3D = (function () {
     stopCanvas(canvasId);
 
     const ctx = canvas.getContext('2d');
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = safeDpr();
 
     function resize() {
       const rect = canvas.getBoundingClientRect();
@@ -243,10 +258,6 @@ window.AMPRIORA_3D = (function () {
     }
 
     function frame() {
-      if (!document.getElementById(canvasId)) {
-        stopCanvas(canvasId);
-        return;
-      }
       const w = canvas.width;
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
@@ -302,11 +313,9 @@ window.AMPRIORA_3D = (function () {
         ctx.fillStyle = isLight ? '#0f172a' : '#f1f5f9';
         ctx.fillText(`${p.v.name} ${p.v.level}%`, p.sx + 7 * dpr, p.sy + 3 * dpr);
       });
-
-      activeRAFs.set(canvasId, requestAnimationFrame(frame));
     }
 
-    activeRAFs.set(canvasId, requestAnimationFrame(frame));
+    startThrottledLoop(canvasId, canvas, frame, { fps: 34 });
   }
 
   function attachTiltCards() {
@@ -362,7 +371,7 @@ window.AMPRIORA_3D = (function () {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = safeDpr();
     function resize() {
       const rect = canvas.getBoundingClientRect();
       canvas.width = Math.max(640, Math.floor((rect.width || 1280) * dpr));
@@ -496,16 +505,7 @@ window.AMPRIORA_3D = (function () {
     }
 
     drawBgFrame();
-
-    function loop() {
-      if (!document.getElementById(canvasId)) {
-        stopCanvas(canvasId);
-        return;
-      }
-      drawBgFrame();
-      activeRAFs.set(canvasId, requestAnimationFrame(loop));
-    }
-    activeRAFs.set(canvasId, requestAnimationFrame(loop));
+    startThrottledLoop(canvasId, canvas, drawBgFrame, { fps: 30 });
   }
 
   function setCustomHeroVideo(file) {
@@ -545,7 +545,7 @@ window.AMPRIORA_3D = (function () {
     const skipBtn = document.getElementById('amp-loader-skip');
 
     const ctx = canvas.getContext('2d');
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = safeDpr();
     let closed = false;
 
     function resize() {
@@ -784,7 +784,7 @@ window.AMPRIORA_3D = (function () {
     stopCanvas(canvasId);
 
     const ctx = canvas.getContext('2d');
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = safeDpr();
 
     let w = 1280;
     let h = 720;
@@ -998,15 +998,7 @@ window.AMPRIORA_3D = (function () {
 
     let t = 0;
     function draw() {
-      if (!document.getElementById(canvasId)) {
-        auroraInstances.delete(canvasId);
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('resize', resize);
-        stopCanvas(canvasId);
-        return;
-      }
-
-      t += 0.016;
+      t += 0.024;
       if (modeTimer > 0) {
         modeTimer -= 1;
         if (modeTimer === 0 && visualMode === 'error') {
@@ -1208,11 +1200,16 @@ window.AMPRIORA_3D = (function () {
         ctx.fill();
       }
       ctx.restore();
-
-      activeRAFs.set(canvasId, requestAnimationFrame(draw));
     }
 
-    activeRAFs.set(canvasId, requestAnimationFrame(draw));
+    startThrottledLoop(canvasId, canvas, draw, {
+      fps: 30,
+      onStop: () => {
+        auroraInstances.delete(canvasId);
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('resize', resize);
+      }
+    });
   }
 
   window.addEventListener('DOMContentLoaded', initPreloader3D);
