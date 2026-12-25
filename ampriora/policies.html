@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261225c" />
+  <link rel="stylesheet" href="css/styles.css?v=20261225d" />
 </head>
 <body>
   <div class="landing-wrap" style="min-height:100vh; padding-bottom:64px;">
@@ -290,7 +290,7 @@
         listEl.innerHTML = items
           .map(
             (p, idx) => `
-          <article class="card amp-stagger" id="${p.id}" style="--amp-delay:${Math.min(idx, 10) * 45}ms; padding:24px; scroll-margin-top:88px;">
+          <article class="card amp-stagger" id="${p.id}" style="--amp-delay:${Math.min(idx, 10) * 85}ms; padding:24px; scroll-margin-top:88px;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
               <span class="mono pill pill-accent">POLICY ${p.num}</span>
               <span class="pill pill-emerald">${p.badge}</span>

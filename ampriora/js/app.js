@@ -19,6 +19,8 @@ window.AMPRIORA_UI = (function () {
   let animateAuthRise = true;
   let lastPublicRendered = '';
   let lastAnimatedRouteKey = '';
+  let shellAnimated = false;
+  let forceNextAnimation = false;
   let revealObserver = null;
   let pendingWelcomeTimer = null;
   let pendingAuthAction = null;
@@ -3465,27 +3467,56 @@ ${gapLines}
     `;
   }
 
-  function _applyPageAnimations(isRouteChange) {
-    if (!isRouteChange || typeof document === 'undefined') return;
+  function _applyPageAnimations(isRouteChange, restart = false) {
+    if ((!isRouteChange && !forceNextAnimation) || typeof document === 'undefined') return;
+    forceNextAnimation = false;
     const app = document.getElementById('app');
     if (!app) return;
 
     const stage = app.querySelector('.content-stage');
+    if (restart) {
+      if (stage) stage.classList.remove('amp-stage-enter');
+      app.classList.remove('amp-animate-bars');
+      app.querySelectorAll('.amp-stagger, .amp-scroll-reveal, .is-revealed, .amp-nav-enter').forEach((el) => {
+        el.classList.remove('amp-stagger', 'amp-scroll-reveal', 'is-revealed', 'amp-nav-enter');
+        el.style.removeProperty('--amp-delay');
+      });
+      void app.offsetWidth;
+    }
+
     if (stage) {
       stage.classList.add('amp-stage-enter');
     } else {
       app.classList.add('amp-animate-bars');
     }
 
+    if (!shellAnimated && app.querySelector('.rail')) {
+      shellAnimated = true;
+      app.querySelectorAll('.rail-readiness-box, .rail .nav-item').forEach((el, idx) => {
+        el.style.setProperty('--amp-delay', `${Math.min(idx, 14) * 32}ms`);
+        el.classList.add('amp-nav-enter');
+      });
+      app.querySelectorAll('.topbar-right > *').forEach((el, idx) => {
+        el.style.setProperty('--amp-delay', `${Math.min(idx, 8) * 55}ms`);
+        el.classList.add('amp-stagger');
+      });
+    }
+
     if (revealObserver) {
       revealObserver.disconnect();
     }
 
-    const targets = Array.from(
-      app.querySelectorAll(
-        '.card, .bix-section-card, .flow-step, .faq-item, .prof-skill-card, .prof-gap-item, .roadmap-task, .portfolio-showcase, .hero-metric'
-      )
-    ).filter((el) => !el.closest('.trajectory-preview') && !el.closest('.auth-card'));
+    const rawTargets = app.querySelectorAll(
+      '.tab-strip, .bento-asymmetric > *, .bento-grid > *, .grid-2 > *, .grid-3 > *, .card, .bix-topbar, .bix-section-card, .bix-sidebar, .bix-topic-link, .flow-step, .faq-item, .prof-skill-card, .prof-gap-item, .roadmap-task, .portfolio-showcase, .resume-paper, .chat-box, .quiz-opt, .hero-metric, .landing-section > *, .auth-showcase > *'
+    );
+    const seen = new Set();
+    const targets = [];
+    rawTargets.forEach((el) => {
+      if (seen.has(el)) return;
+      if (el.closest('.trajectory-preview') || el.closest('.auth-card')) return;
+      seen.add(el);
+      targets.push(el);
+    });
 
     const vh = window.innerHeight || 900;
     const canObserve = typeof window.IntersectionObserver === 'function';
@@ -3501,7 +3532,7 @@ ${gapLines}
               }
             });
           },
-          { threshold: 0.06, rootMargin: '0px 0px -24px 0px' }
+          { threshold: 0.04, rootMargin: '0px 0px -16px 0px' }
         );
       }
     }
@@ -3509,8 +3540,8 @@ ${gapLines}
     let aboveIdx = 0;
     targets.forEach((el) => {
       const rect = el.getBoundingClientRect();
-      if (rect.top < vh * 0.96 || !canObserve) {
-        el.style.setProperty('--amp-delay', `${Math.min(aboveIdx, 12) * 42}ms`);
+      if (rect.top < vh * 0.98 || !canObserve) {
+        el.style.setProperty('--amp-delay', `${Math.min(aboveIdx, 10) * 85}ms`);
         el.classList.add('amp-stagger');
         aboveIdx += 1;
       } else {
@@ -3641,6 +3672,7 @@ ${gapLines}
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         root.classList.add('amp-handoff-reveal');
+        _applyPageAnimations(true, true);
         setTimeout(() => {
           root.classList.remove('amp-handoff-active', 'amp-handoff-reveal');
           document.getElementById('amp-handoff-veil')?.remove();
@@ -3649,6 +3681,10 @@ ${gapLines}
       });
     });
   }
+
+  window.addEventListener('ampriora:hydrated', () => {
+    _applyPageAnimations(true, true);
+  });
 
   document.addEventListener('click', (e) => {
     if (audioPanelLoc && !e.target.closest?.('.amp-audio-wrap')) {

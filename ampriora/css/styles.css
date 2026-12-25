@@ -3092,7 +3092,7 @@ html.amp-handoff-active.amp-handoff-reveal .amp-handoff-veil {
 @keyframes ampStageIn {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.992);
+    transform: translateY(28px) scale(0.982);
   }
   to {
     opacity: 1;
@@ -3103,33 +3103,50 @@ html.amp-handoff-active.amp-handoff-reveal .amp-handoff-veil {
 @keyframes ampHeaderLeft {
   from {
     opacity: 0;
-    transform: translateX(-16px);
+    transform: translateX(-28px);
+    filter: blur(3px);
   }
   to {
     opacity: 1;
     transform: translateX(0);
+    filter: blur(0);
   }
 }
 
 @keyframes ampHeaderRight {
   from {
     opacity: 0;
-    transform: translateX(16px);
+    transform: translateX(28px);
+    filter: blur(3px);
   }
   to {
     opacity: 1;
     transform: translateX(0);
+    filter: blur(0);
   }
 }
 
 @keyframes ampCardStagger {
   from {
     opacity: 0;
-    transform: translateY(20px) scale(0.982);
+    transform: translateY(34px) scale(0.955);
+    filter: blur(4px);
   }
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes ampNavSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
   }
 }
 
@@ -3150,7 +3167,7 @@ html.amp-handoff-active.amp-handoff-reveal .amp-handoff-veil {
 @keyframes ampModalPop {
   from {
     opacity: 0;
-    transform: translateY(18px) scale(0.955);
+    transform: translateY(26px) scale(0.94);
   }
   to {
     opacity: 1;
@@ -3165,46 +3182,54 @@ html.amp-handoff-active.amp-handoff-reveal .amp-handoff-veil {
 }
 
 .content-stage.amp-stage-enter {
-  animation: ampStageIn 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ampStageIn 0.62s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .content-stage.amp-stage-enter .view-header > div:first-child {
-  animation: ampHeaderLeft 0.46s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ampHeaderLeft 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.04s both;
 }
 
 .content-stage.amp-stage-enter .view-header > div:last-child {
-  animation: ampHeaderRight 0.48s cubic-bezier(0.16, 1, 0.3, 1) 0.05s both;
+  animation: ampHeaderRight 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
 }
 
 .amp-stage-enter .progress-fill,
 .amp-animate-bars .progress-fill {
   transform-origin: left center;
-  animation: ampBarSweep 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+  animation: ampBarSweep 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both;
 }
 
 .amp-stagger {
-  animation: ampCardStagger 0.5s cubic-bezier(0.16, 1, 0.3, 1) var(--amp-delay, 0ms) both;
+  animation: ampCardStagger 0.72s cubic-bezier(0.16, 1, 0.3, 1) var(--amp-delay, 0ms) both;
+  will-change: transform, opacity;
+}
+
+.amp-nav-enter {
+  animation: ampNavSlideIn 0.52s cubic-bezier(0.16, 1, 0.3, 1) var(--amp-delay, 0ms) both;
 }
 
 html.amp-io-ready .amp-scroll-reveal {
   opacity: 0;
-  transform: translateY(22px) scale(0.985);
+  transform: translateY(38px) scale(0.955);
+  filter: blur(4px);
   transition:
-    opacity 0.52s cubic-bezier(0.16, 1, 0.3, 1) var(--amp-delay, 0ms),
-    transform 0.52s cubic-bezier(0.16, 1, 0.3, 1) var(--amp-delay, 0ms);
+    opacity 0.75s cubic-bezier(0.16, 1, 0.3, 1) var(--amp-delay, 0ms),
+    transform 0.75s cubic-bezier(0.16, 1, 0.3, 1) var(--amp-delay, 0ms),
+    filter 0.75s cubic-bezier(0.16, 1, 0.3, 1) var(--amp-delay, 0ms);
 }
 
 html.amp-io-ready .amp-scroll-reveal.is-revealed {
   opacity: 1;
   transform: translateY(0) scale(1);
+  filter: blur(0);
 }
 
 .modal-backdrop {
-  animation: ampBackdropFade 0.2s ease both;
+  animation: ampBackdropFade 0.24s ease both;
 }
 
 .modal-card {
-  animation: ampModalPop 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ampModalPop 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .hero-kicker .pulse-dot,
@@ -3262,6 +3287,7 @@ html.amp-io-ready .amp-scroll-reveal.is-revealed {
   .amp-stage-enter .progress-fill,
   .amp-animate-bars .progress-fill,
   .amp-stagger,
+  .amp-nav-enter,
   .modal-backdrop,
   .modal-card,
   .hero-kicker .pulse-dot,

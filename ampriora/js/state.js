@@ -542,6 +542,11 @@ window.AMPRIORA_STATE = (function () {
         }));
       }
       notify();
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        try {
+          window.dispatchEvent(new CustomEvent('ampriora:hydrated'));
+        } catch (_) {}
+      }
       try {
         const pageFile = (window.location?.pathname?.split('/').pop() || 'index.html').toLowerCase();
         if (
