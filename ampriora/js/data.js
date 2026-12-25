@@ -1773,83 +1773,9 @@ window.AMPRIORA_DATA = {
     }
   ],
 
-  communityPosts: [
-    {
-      id: 'post-1',
-      author: 'Meera Nair',
-      role: 'NIT Trichy · Frontend & Design Systems',
-      avatarColor: '#E11D48',
-      time: '2h ago',
-      tag: 'Project Launch',
-      content: 'Just shipped an open-source accessible Command Palette (`Ctrl+K`) component in pure vanilla JS with zero dependencies! Also earned my AMPRIORA React Verified badge today. Looking for a strong backend teammate for the NVIDIA × GitHub Agentic AI Hackathon — DM if you build Python/Java APIs!',
-      likes: 42,
-      liked: false,
-      comments: [
-        { author: 'Rohan Kulkarni', text: 'Clean work Meera! Sent you a collab ping for the AI pipeline.' }
-      ]
-    },
-    {
-      id: 'post-2',
-      author: 'Rohan Kulkarni',
-      role: 'BITS Pilani · AI Systems',
-      avatarColor: '#4F46E5',
-      time: '5h ago',
-      tag: 'Dream Track Milestone',
-      content: 'Checked off Phase 2 of my NVIDIA Deep Learning Systems roadmap on AMPRIORA — quantized a ViT model with ONNX Runtime and cut inference latency from 48ms down to 14ms on edge GPUs. Happy to share my benchmarking script with anyone prepping for ML infra roles.',
-      likes: 67,
-      liked: true,
-      comments: [
-        { author: 'Aarav Sharma', text: '14ms is super impressive! Would love to see how you profiled the data loader.' }
-      ]
-    },
-    {
-      id: 'post-3',
-      author: 'Zoya Khan',
-      role: 'DTU Delhi · Competitive Programmer',
-      avatarColor: '#059669',
-      time: '1d ago',
-      tag: 'Interview Reflection',
-      content: 'Biggest takeaway from my Stripe mock interview drill: explaining *why* you chose an idempotency key schema out loud matters just as much as writing clean code. The Personality & STAR simulator here caught 9 filler words in my 60-second intro — down to 1 today!',
-      likes: 89,
-      liked: false,
-      comments: []
-    }
-  ],
+  communityPosts: [],
 
-  chatThreads: [
-    {
-      id: 'chat-meera',
-      name: 'Meera Nair',
-      subtitle: 'Frontend Lead · NIT Trichy',
-      avatarColor: '#E11D48',
-      unread: 1,
-      messages: [
-        { from: 'them', text: 'Hey Aarav! Saw PulseMesh on your Smart Portfolio — super clean architecture.', time: '16:40' },
-        { from: 'them', text: 'Are you looking for a team for the Agentic AI & Cloud Hackathon? We need a backend engineer who knows Redis + APIs.', time: '16:42' }
-      ]
-    },
-    {
-      id: 'chat-rohan',
-      name: 'Rohan Kulkarni',
-      subtitle: 'AI & FastAPI · BITS Pilani',
-      avatarColor: '#4F46E5',
-      unread: 0,
-      messages: [
-        { from: 'me', text: 'Congrats on the ONNX quantization benchmark!', time: '14:10' },
-        { from: 'them', text: 'Thanks man! Let me know if you want to pair up on a distributed inference side project next month.', time: '14:15' }
-      ]
-    },
-    {
-      id: 'chat-mentor',
-      name: 'AMPRIORA Career Coach AI',
-      subtitle: 'Always-on Trajectory Copilot',
-      avatarColor: '#121316',
-      unread: 0,
-      messages: [
-        { from: 'them', text: 'Welcome back, Aarav! Your Google SWE L3 Readiness is currently climbing. Taking the Python Verified Assessment or completing your Distributed Rate Limiter milestone will unlock +12% readiness.', time: '09:00' }
-      ]
-    }
-  ],
+  chatThreads: [],
 
   personalityModules: [
     {

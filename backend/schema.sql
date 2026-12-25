@@ -191,6 +191,7 @@ CREATE TABLE IF NOT EXISTS community_posts (
 CREATE TABLE IF NOT EXISTS direct_messages (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     sender_user_id BIGINT UNSIGNED NOT NULL,
+    recipient_user_id BIGINT UNSIGNED NULL,
     recipient_name VARCHAR(160) NOT NULL,
     recipient_role VARCHAR(120) DEFAULT '',
     message_text TEXT NOT NULL,

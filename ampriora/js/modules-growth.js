@@ -884,12 +884,33 @@ window.AMPRIORA_GROWTH = (function () {
 
   /* ---------------- MODULE 9: COMMUNITY & MESSENGER ---------------- */
   function openStartChatModal() {
-    const mentors = [
-      { name: S.get().mentorProfile?.name || 'Dr. Kavya Iyer', subtitle: 'Verified Mentor · AMPRIORA', color: '#059669' },
-      { name: 'Arjun Deshmukh', subtitle: 'Verified Mentor · Backend Systems', color: '#4F46E5' }
-    ];
-    const peers = (D.teammates || []).map((t) => ({ name: t.name, subtitle: t.college, color: t.avatarColor || '#0F766E' }));
-    const contacts = [...mentors, ...peers];
+    const st = S.get();
+    const isMentor = st.authRole === 'mentor';
+    const myEmail = String(isMentor ? st.mentorProfile?.email : st.profile?.email || '').trim().toLowerCase();
+    const myName = String(isMentor ? st.mentorProfile?.name : st.profile?.name || '').trim().toLowerCase();
+    const seen = new Set();
+    const contacts = [];
+    const addContact = (name, subtitle, color, userId = null) => {
+      const clean = String(name || '').trim();
+      const key = clean.toLowerCase();
+      if (!clean || key === myName || seen.has(key)) return;
+      seen.add(key);
+      contacts.push({ name: clean, subtitle, color, userId });
+    };
+
+    (st.mentorsDirectory || []).forEach((m) => {
+      if (String(m.email || '').toLowerCase() === myEmail) return;
+      addContact(m.name, `Verified Mentor · ${m.domain || 'AMPRIORA'}`, '#059669', m.id || null);
+    });
+    (st.registeredStudents || []).forEach((s) => {
+      if (String(s.email || '').toLowerCase() === myEmail) return;
+      addContact(s.name, s.university ? `Student · ${s.university}` : 'Student · AMPRIORA', '#4F46E5', s.id || null);
+    });
+    if (isMentor) {
+      (st.mentorData?.mentees || []).forEach((m) => {
+        addContact(m.name, m.targetCompany ? `Student · ${m.targetCompany}` : 'Student · AMPRIORA', '#4F46E5', null);
+      });
+    }
 
     window.AMPRIORA_UI.openModal(`
       <div class="modal-card">
@@ -897,27 +918,58 @@ window.AMPRIORA_GROWTH = (function () {
           <h2>Start Direct Chat</h2>
           <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
         </div>
-        <p style="font-size:0.84rem; color:var(--ink-muted); margin-bottom:12px;">Message a Verified Mentor or peer teammate directly.</p>
-        <div style="display:flex; flex-direction:column; gap:8px; max-height:260px; overflow-y:auto; margin-bottom:14px;">
-          ${contacts
-            .map(
-              (c) => `
-            <button type="button" class="card card-interactive" style="padding:10px 12px; display:flex; justify-content:space-between; align-items:center; text-align:left; cursor:pointer;"
-              onclick="AMPRIORA_STATE.startDirectChat('${esc(c.name)}', '${esc(c.subtitle)}', '${esc(c.color)}'); AMPRIORA_UI.closeModal(); AMPRIORA_UI.toast('Opened chat with ${esc(c.name)}!');">
-              <span><strong>${esc(c.name)}</strong><br/><span style="font-size:0.76rem; color:var(--ink-muted);">${esc(c.subtitle)}</span></span>
-              <span class="pill pill-accent">Message →</span>
-            </button>
-          `
-            )
-            .join('')}
+        <p style="font-size:0.84rem; color:var(--ink-muted); margin-bottom:12px;">
+          ${isMentor ? 'Select a registered student below or type a name to start messaging.' : 'Select a registered Mentor or student below to start messaging.'}
+        </p>
+        <div style="display:flex; flex-direction:column; gap:8px; max-height:240px; overflow-y:auto; margin-bottom:14px;">
+          ${
+            contacts.length
+              ? contacts
+                  .map(
+                    (c, idx) => `
+                  <button type="button" class="card card-interactive dm-pick-btn" data-idx="${idx}" style="padding:10px 12px; display:flex; justify-content:space-between; align-items:center; text-align:left; cursor:pointer;">
+                    <span><strong>${esc(c.name)}</strong><br/><span style="font-size:0.76rem; color:var(--ink-muted);">${esc(c.subtitle)}</span></span>
+                    <span class="pill pill-accent">Message →</span>
+                  </button>
+                `
+                  )
+                  .join('')
+              : `<div style="padding:14px; border-radius:12px; border:1px dashed var(--border-strong); font-size:0.84rem; color:var(--ink-muted); text-align:center;">No other accounts loaded yet — enter a recipient name below to start chatting.</div>`
+          }
         </div>
+        <form id="custom-dm-form" style="display:flex; gap:8px; padding-top:10px; border-top:1px solid var(--border);">
+          <input class="input" id="custom-dm-name" placeholder="Or enter Mentor / Student name..." required />
+          <button type="submit" class="btn btn-primary btn-sm">Open Chat</button>
+        </form>
       </div>
     `);
+
+    document.querySelectorAll('.dm-pick-btn').forEach((btn) => {
+      btn.onclick = () => {
+        const c = contacts[Number(btn.getAttribute('data-idx'))];
+        if (!c) return;
+        S.startDirectChat(c.name, c.subtitle, c.color, c.userId);
+        window.AMPRIORA_UI.closeModal();
+        window.AMPRIORA_UI.toast(`Opened chat with ${c.name}!`);
+      };
+    });
+    const customForm = document.getElementById('custom-dm-form');
+    if (customForm) {
+      customForm.onsubmit = (e) => {
+        e.preventDefault();
+        const name = (document.getElementById('custom-dm-name')?.value || '').trim();
+        if (!name) return;
+        S.startDirectChat(name, isMentor ? 'Student · AMPRIORA' : 'Mentor · AMPRIORA', '#4F46E5', null);
+        window.AMPRIORA_UI.closeModal();
+        window.AMPRIORA_UI.toast(`Opened chat with ${name}!`);
+      };
+    }
   }
 
   function renderCommunity() {
     const st = S.get();
-    const activeChat = st.chats.find((c) => c.id === st.activeChatId) || st.chats[0];
+    const chats = Array.isArray(st.chats) ? st.chats : [];
+    const activeChat = chats.find((c) => c.id === st.activeChatId) || chats[0] || null;
     const q = communitySearchQuery.trim().toLowerCase();
     const visiblePosts = st.posts.filter((post) => {
       const tagOk = communityTagFilter === 'All' || post.tag === communityTagFilter;
@@ -932,9 +984,9 @@ window.AMPRIORA_GROWTH = (function () {
     return `
       <div class="view-header">
         <div>
-          <span class="pill pill-accent">Peer Network</span>
+          <span class="pill pill-accent">${ico('chat', 13)} Peer &amp; Mentor Network</span>
           <h1 style="margin-top:8px;">Community &amp; Messenger</h1>
-          <p>Filter wins by category, share updates, and start direct messages with peers or mentors.</p>
+          <p>Share updates with students and mentors, and exchange direct messages in real time.</p>
         </div>
       </div>
 
@@ -966,7 +1018,7 @@ window.AMPRIORA_GROWTH = (function () {
                   <option>Non-Tech Win</option>
                 </select>
               </div>
-              <textarea class="textarea" rows="2" id="post-content" placeholder="Share a project, sprint score, banking/sports/dance win, or reflection..."></textarea>
+              <textarea class="textarea" rows="2" id="post-content" placeholder="Share a project, sprint score, milestone, or question with students and mentors..."></textarea>
               <div style="display:flex; justify-content:flex-end;">
                 <button type="submit" class="btn btn-primary btn-sm">Post</button>
               </div>
@@ -976,8 +1028,10 @@ window.AMPRIORA_GROWTH = (function () {
           ${
             visiblePosts.length === 0
               ? `<div class="card" style="text-align:center; padding:34px 20px;">
-                  <p style="color:var(--ink-muted); margin-bottom:10px;">No community posts match your filter yet.</p>
-                  <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.setCommunityTagFilter('All'); AMPRIORA_GROWTH.setCommunitySearch('');">Show All Posts</button>
+                  <p style="color:var(--ink-muted); margin-bottom:${st.posts.length ? '10px' : '0'};">
+                    ${st.posts.length ? 'No community posts match your filter yet.' : 'No community posts yet — share the first update above!'}
+                  </p>
+                  ${st.posts.length ? `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.setCommunityTagFilter('All'); AMPRIORA_GROWTH.setCommunitySearch('');">Show All Posts</button>` : ''}
                 </div>`
               : visiblePosts
                   .map(
@@ -985,7 +1039,7 @@ window.AMPRIORA_GROWTH = (function () {
             <div class="card" style="padding:24px;">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
                 <div style="display:flex; gap:12px; align-items:center;">
-                  <div class="avatar" style="background:${post.avatarColor}; width:40px; height:40px; border-radius:12px; font-size:0.85rem;">
+                  <div class="avatar" style="background:${post.avatarColor || '#4F46E5'}; width:40px; height:40px; border-radius:12px; font-size:0.85rem;">
                     ${window.AMPRIORA_UI.initials(post.author)}
                   </div>
                   <div>
@@ -1007,7 +1061,7 @@ window.AMPRIORA_GROWTH = (function () {
               ${
                 post.comments.length
                   ? `<div style="margin-top:10px; display:flex; flex-direction:column; gap:6px;">
-                      ${post.comments.map((c) => `<div style="font-size:0.83rem; color:var(--ink-muted);"><strong>${esc(c.author)}:</strong> ${esc(c.text)}</div>`).join('')}
+                      ${post.comments.map((c) => `<div style="font-size:0.83rem; color:var(--ink-muted);"><strong>${esc(c.author || c.by || 'Member')}:</strong> ${esc(c.text)}</div>`).join('')}
                      </div>`
                   : ''
               }
@@ -1020,48 +1074,71 @@ window.AMPRIORA_GROWTH = (function () {
 
         <div class="card chat-box">
           <div style="padding:12px 16px; border-bottom:1px solid var(--border); display:flex; gap:8px; overflow-x:auto; align-items:center; justify-content:space-between;">
-            <div style="display:flex; gap:8px; overflow-x:auto;">
-              ${st.chats
-                .map(
-                  (c) => `
-                <button class="btn btn-sm ${c.id === activeChat.id ? 'btn-primary' : 'btn-outline'}"
-                  onclick="AMPRIORA_GROWTH.selectChat('${c.id}')">
-                  ${esc(c.name.split(' ')[0])} ${c.unread ? `(${c.unread})` : ''}
-                </button>
-              `
-                )
-                .join('')}
+            <div style="display:flex; gap:8px; overflow-x:auto; align-items:center;">
+              ${
+                chats.length
+                  ? chats
+                      .map(
+                        (c) => `
+                    <button class="btn btn-sm ${activeChat && c.id === activeChat.id ? 'btn-primary' : 'btn-outline'}"
+                      onclick="AMPRIORA_GROWTH.selectChat('${c.id}')">
+                      ${esc(c.name.split(' ')[0])} ${c.unread ? `(${c.unread})` : ''}
+                    </button>
+                  `
+                      )
+                      .join('')
+                  : `<span style="font-size:0.82rem; font-weight:600; color:var(--ink-muted);">Direct Messages</span>`
+              }
             </div>
             <button type="button" class="btn btn-lime btn-sm" onclick="AMPRIORA_GROWTH.openStartChatModal()" style="flex-shrink:0;">+ New DM</button>
           </div>
 
-          <div style="padding:12px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px;">
-            <div class="avatar" style="width:36px; height:36px; border-radius:10px; background:${activeChat.avatarColor}; font-size:0.8rem;">
-              ${window.AMPRIORA_UI.initials(activeChat.name)}
-            </div>
-            <div>
-              <div style="font-weight:700; font-size:0.94rem;">${esc(activeChat.name)}</div>
-              <div style="font-size:0.78rem; color:var(--ink-muted);">${esc(activeChat.subtitle)}</div>
-            </div>
-          </div>
+          ${
+            activeChat
+              ? `
+                <div style="padding:12px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px;">
+                  <div class="avatar" style="width:36px; height:36px; border-radius:10px; background:${activeChat.avatarColor || '#4F46E5'}; font-size:0.8rem;">
+                    ${window.AMPRIORA_UI.initials(activeChat.name)}
+                  </div>
+                  <div>
+                    <div style="font-weight:700; font-size:0.94rem;">${esc(activeChat.name)}</div>
+                    <div style="font-size:0.78rem; color:var(--ink-muted);">${esc(activeChat.subtitle)}</div>
+                  </div>
+                </div>
 
-          <div class="chat-messages" id="chat-scroll-box">
-            ${activeChat.messages
-              .map(
-                (m) => `
-              <div class="bubble ${m.from === 'me' ? 'bubble-me' : 'bubble-them'}">
-                <div>${esc(m.text)}</div>
-                <div class="mono" style="font-size:0.65rem; opacity:0.7; margin-top:3px; text-align:right;">${esc(m.time)}</div>
-              </div>
-            `
-              )
-              .join('')}
-          </div>
+                <div class="chat-messages" id="chat-scroll-box">
+                  ${
+                    activeChat.messages.length
+                      ? activeChat.messages
+                          .map(
+                            (m) => `
+                          <div class="bubble ${m.from === 'me' ? 'bubble-me' : 'bubble-them'}">
+                            <div>${esc(m.text)}</div>
+                            <div class="mono" style="font-size:0.65rem; opacity:0.7; margin-top:3px; text-align:right;">${esc(m.time)}</div>
+                          </div>
+                        `
+                          )
+                          .join('')
+                      : `<div style="margin:auto; text-align:center; padding:24px 12px; color:var(--ink-muted); font-size:0.84rem;">No messages with ${esc(activeChat.name)} yet. Send your first message below!</div>`
+                  }
+                </div>
 
-          <form id="chat-send-form" style="padding:14px; border-top:1px solid var(--border); display:flex; gap:8px;">
-            <input class="input" id="chat-msg-input" placeholder="Message ${esc(activeChat.name.split(' ')[0])}..." autocomplete="off" />
-            <button type="submit" class="btn btn-primary btn-sm">Send</button>
-          </form>
+                <form id="chat-send-form" style="padding:14px; border-top:1px solid var(--border); display:flex; gap:8px;">
+                  <input class="input" id="chat-msg-input" placeholder="Message ${esc(activeChat.name.split(' ')[0])}..." autocomplete="off" />
+                  <button type="submit" class="btn btn-primary btn-sm">Send</button>
+                </form>
+              `
+              : `
+                <div class="chat-messages" id="chat-scroll-box" style="justify-content:center; align-items:center; text-align:center; padding:28px 18px;">
+                  <div style="color:var(--ink-muted); font-size:0.86rem; max-width:260px;">
+                    No messages yet. Only real messages shared between students and mentors appear here.
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" style="margin-top:12px;" onclick="AMPRIORA_GROWTH.openStartChatModal()">
+                    ${ico('chat', 14)} Start New Chat →
+                  </button>
+                </div>
+              `
+          }
         </div>
       </div>
     `;

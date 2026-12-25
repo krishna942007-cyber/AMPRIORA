@@ -54,6 +54,7 @@ class MentorProofInput(BaseModel):
 
 
 class DirectMessageInput(BaseModel):
+    recipient_user_id: Optional[int] = None
     recipient_name: str = Field(..., min_length=1, max_length=160)
     recipient_role: str = ""
     message_text: str = Field(..., min_length=1, max_length=2000)
@@ -317,13 +318,28 @@ def comment_on_post(
     return {"ok": True, "id": cid}
 
 
+def fetch_user_direct_messages(user: dict) -> list[dict]:
+    """Return all direct messages sent by or addressed to the given user."""
+    uid = int(user["id"])
+    uname = str(user.get("name") or "").strip().lower()
+    return fetch_all(
+        """
+        SELECT dm.*, u.name AS sender_name, u.role AS sender_role
+        FROM direct_messages dm
+        JOIN users u ON u.id = dm.sender_user_id
+        WHERE dm.sender_user_id = %s
+           OR dm.recipient_user_id = %s
+           OR (%s <> '' AND LOWER(dm.recipient_name) = %s)
+        ORDER BY dm.created_at ASC
+        LIMIT 120
+        """,
+        (uid, uid, uname, uname),
+    )
+
+
 @router.get("/community/messages")
 def list_direct_messages(user: dict = Depends(get_current_user)) -> dict:
-    rows = fetch_all(
-        "SELECT * FROM direct_messages WHERE sender_user_id = %s ORDER BY created_at DESC LIMIT 100",
-        (user["id"],),
-    )
-    return {"messages": rows}
+    return {"messages": fetch_user_direct_messages(user)}
 
 
 @router.post("/community/messages", status_code=status.HTTP_201_CREATED)
@@ -331,19 +347,27 @@ def send_direct_message(
     payload: DirectMessageInput,
     user: dict = Depends(get_current_user),
 ) -> dict:
+    rec_name = payload.recipient_name.strip()
+    rec_uid = payload.recipient_user_id
+    if not rec_uid and rec_name:
+        matched = fetch_one("SELECT id FROM users WHERE LOWER(name) = %s LIMIT 1", (rec_name.lower(),))
+        if matched:
+            rec_uid = int(matched["id"])
+
     msg_id = execute(
         """
-        INSERT INTO direct_messages (sender_user_id, recipient_name, recipient_role, message_text)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO direct_messages (sender_user_id, recipient_user_id, recipient_name, recipient_role, message_text)
+        VALUES (%s, %s, %s, %s, %s)
         """,
         (
             user["id"],
-            payload.recipient_name.strip(),
+            rec_uid,
+            rec_name,
             payload.recipient_role.strip(),
             payload.message_text.strip(),
         ),
     )
-    return {"ok": True, "id": msg_id}
+    return {"ok": True, "id": msg_id, "recipient_user_id": rec_uid}
 
 
 @router.get("/mentor/queue")

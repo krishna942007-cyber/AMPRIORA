@@ -732,10 +732,9 @@ def bootstrap_state(user: dict = Depends(get_current_user)) -> dict:
 
     direct_messages = []
     try:
-        direct_messages = fetch_all(
-            "SELECT * FROM direct_messages WHERE sender_user_id = %s ORDER BY created_at ASC LIMIT 100",
-            (uid,),
-        )
+        from routes.platform import fetch_user_direct_messages
+
+        direct_messages = fetch_user_direct_messages(user)
     except Exception:
         pass
 

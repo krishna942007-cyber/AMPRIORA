@@ -493,44 +493,68 @@ window.AMPRIORA_STATE = (function () {
           status: a.status || 'Assigned'
         }));
       }
-      if (Array.isArray(data.community_posts) && data.community_posts.length) {
+      if (Array.isArray(data.community_posts)) {
         state.posts = data.community_posts.map((pt) => ({
           id: pt.id,
           author: pt.author_name || 'AMPRIORA Member',
           role: 'Community Member',
+          avatarColor: '#4F46E5',
           time: String(pt.created_at || '').slice(0, 10) || 'Recent',
           tag: pt.tag || 'General',
           content: pt.content || '',
           likes: Number(pt.likes_count) || 0,
           liked: false,
-          comments: Array.isArray(pt.comments) ? pt.comments : []
+          comments: Array.isArray(pt.comments)
+            ? pt.comments.map((cm) => ({
+                author: cm.author || cm.by || 'Member',
+                text: cm.text || ''
+              }))
+            : []
         }));
       }
-      if (Array.isArray(data.direct_messages) && data.direct_messages.length) {
+      if (Array.isArray(data.direct_messages)) {
+        const myId = Number(data.user?.id || state.profile?.userId || 0);
+        const rebuilt = [];
         data.direct_messages.forEach((dm) => {
-          const rec = (dm.recipient_name || '').trim();
-          if (!rec) return;
-          let th = (state.chats || []).find((c) => c.name.toLowerCase() === rec.toLowerCase());
+          const isOutgoing = myId && Number(dm.sender_user_id) === myId;
+          const peerName = isOutgoing
+            ? String(dm.recipient_name || '').trim()
+            : String(dm.sender_name || dm.recipient_name || '').trim();
+          const peerRole = isOutgoing
+            ? dm.recipient_role || 'AMPRIORA Peer / Mentor'
+            : dm.sender_role === 'mentor'
+            ? 'Verified Mentor · AMPRIORA'
+            : 'Student · AMPRIORA';
+          const peerUserId = isOutgoing
+            ? dm.recipient_user_id || null
+            : dm.sender_user_id || null;
+          if (!peerName) return;
+          let th = rebuilt.find((c) => c.name.toLowerCase() === peerName.toLowerCase());
           if (!th) {
             th = {
-              id: `dm-${rec.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-              name: rec,
-              subtitle: dm.recipient_role || 'AMPRIORA Peer / Mentor',
-              avatarColor: '#4F46E5',
+              id: `dm-${peerName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+              userId: peerUserId,
+              name: peerName,
+              subtitle: peerRole,
+              avatarColor: dm.sender_role === 'mentor' ? '#059669' : '#4F46E5',
               unread: 0,
               messages: []
             };
-            state.chats.unshift(th);
+            rebuilt.push(th);
           }
           const txt = dm.message_text || '';
-          if (txt && !th.messages.some((m) => m.from === 'me' && m.text === txt)) {
+          if (txt) {
             th.messages.push({
-              from: 'me',
+              from: isOutgoing ? 'me' : 'them',
               text: txt,
               time: String(dm.created_at || '').slice(11, 16) || 'Synced'
             });
           }
         });
+        state.chats = rebuilt;
+        if (!rebuilt.some((c) => c.id === state.activeChatId)) {
+          state.activeChatId = rebuilt[0]?.id || '';
+        }
       }
       if (Array.isArray(data.announcements) && data.announcements.length && state.adminData) {
         state.adminData.announcements = data.announcements.map((a) => ({
@@ -663,6 +687,9 @@ window.AMPRIORA_STATE = (function () {
     state.resumeConfig = fresh.resumeConfig;
     state.resumeVersions = [];
     state.activityLog = cleanPersonal ? [] : fresh.activityLog;
+    state.posts = [];
+    state.chats = [];
+    state.activeChatId = '';
     if (cleanPersonal) {
       state.profile.userId = null;
       state.profile.name = '';
@@ -1016,9 +1043,9 @@ window.AMPRIORA_STATE = (function () {
       postedOpportunities: [],
       savedOpportunities: [],
       appliedOpportunities: [],
-      posts: clone(data.communityPosts),
-      chats: clone(data.chatThreads),
-      activeChatId: 'chat-meera',
+      posts: [],
+      chats: [],
+      activeChatId: '',
       resumeConfig: {
         template: 'swiss',
         font: 'jakarta',
@@ -1074,7 +1101,16 @@ window.AMPRIORA_STATE = (function () {
           sprintStepProgress: { ...base.sprintStepProgress, ...(parsed.sprintStepProgress || {}) },
           customProofSprints: Array.isArray(parsed.customProofSprints) ? parsed.customProofSprints : base.customProofSprints,
           customTracks: Array.isArray(parsed.customTracks) ? parsed.customTracks : base.customTracks,
-          resumeVersions: Array.isArray(parsed.resumeVersions) ? parsed.resumeVersions : base.resumeVersions
+          resumeVersions: Array.isArray(parsed.resumeVersions) ? parsed.resumeVersions : base.resumeVersions,
+          posts: Array.isArray(parsed.posts)
+            ? parsed.posts.filter((p) => !['post-1', 'post-2', 'post-3'].includes(String(p?.id || '')))
+            : [],
+          chats: Array.isArray(parsed.chats)
+            ? parsed.chats.filter((c) => !['chat-meera', 'chat-rohan', 'chat-mentor'].includes(String(c?.id || '')))
+            : [],
+          activeChatId: ['chat-meera', 'chat-rohan', 'chat-mentor'].includes(String(parsed.activeChatId || ''))
+            ? ''
+            : parsed.activeChatId || ''
         };
       }
     } catch (e) {
@@ -3179,11 +3215,14 @@ window.AMPRIORA_STATE = (function () {
 
   function addPost(content, tag) {
     if (!content.trim()) return;
+    const isMentor = state.authRole === 'mentor';
+    const author = isMentor ? (state.mentorProfile?.name || state.profile.name || 'Mentor') : (state.profile.name || 'Student');
+    const roleLabel = isMentor ? (state.mentorProfile?.title || 'Verified Mentor') : (state.profile.headline || 'AMPRIORA Student');
     state.posts.unshift({
       id: 'post-' + Date.now(),
-      author: state.profile.name,
-      role: state.profile.headline,
-      avatarColor: '#4F46E5',
+      author,
+      role: roleLabel,
+      avatarColor: isMentor ? '#059669' : '#4F46E5',
       time: 'Just now',
       tag: tag || 'Milestone',
       content: content.trim(),
@@ -3191,7 +3230,7 @@ window.AMPRIORA_STATE = (function () {
       liked: true,
       comments: []
     });
-    state.profile.xp += 35;
+    if (!isMentor) state.profile.xp += 35;
     _apiPost('/community/posts', { tag: tag || 'Milestone', content: content.trim() });
     notify();
   }
@@ -3218,11 +3257,12 @@ window.AMPRIORA_STATE = (function () {
     notify();
   }
 
-  function startDirectChat(name, subtitle = 'AMPRIORA Peer / Mentor', avatarColor = '#4F46E5') {
+  function startDirectChat(name, subtitle = 'AMPRIORA Peer / Mentor', avatarColor = '#4F46E5', userId = null) {
     const cleanName = (name || '').trim();
     if (!cleanName) return null;
     const existing = state.chats.find((c) => c.name.toLowerCase() === cleanName.toLowerCase());
     if (existing) {
+      if (userId && !existing.userId) existing.userId = userId;
       existing.unread = 0;
       state.activeChatId = existing.id;
       notify();
@@ -3231,17 +3271,12 @@ window.AMPRIORA_STATE = (function () {
     const id = 'chat-' + Date.now();
     const thread = {
       id,
+      userId,
       name: cleanName,
       subtitle,
       avatarColor,
       unread: 0,
-      messages: [
-        {
-          from: 'them',
-          text: `Hey ${state.profile.name.split(' ')[0]}! Happy to connect on projects, 48h sprints, or interview prep.`,
-          time: 'Just now'
-        }
-      ]
+      messages: []
     };
     state.chats.unshift(thread);
     state.activeChatId = id;
@@ -3257,23 +3292,12 @@ window.AMPRIORA_STATE = (function () {
     thread.messages.push({ from: 'me', text: text.trim(), time: hhmm });
     thread.unread = 0;
     _apiPost('/community/messages', {
+      recipient_user_id: thread.userId || null,
       recipient_name: thread.name || 'Mentor / Peer',
       recipient_role: thread.subtitle || '',
       message_text: text.trim()
     });
     notify();
-
-    setTimeout(() => {
-      const rd = computeReadiness();
-      const replyText =
-        thread.id === 'chat-mentor'
-          ? rd.hasTarget
-            ? `Great focus! Based on your ${getDreamCompany().company} track, prioritizing ${rd.gaps[0]?.name || 'your top skill gap'} next will give you the fastest readiness jump.`
-            : 'Pick a live Mentor/Company job or set a Personal Target Goal in Dream Track so we can calculate your exact skill gap roadmap.'
-          : `Got it! Just checked your AMPRIORA profile — your ${state.profile.projects[0]?.title || 'projects'} look solid. Let's sync up on roles today.`;
-      thread.messages.push({ from: 'them', text: replyText, time: new Date().toTimeString().slice(0, 5) });
-      notify();
-    }, 650);
   }
 
   function addSpeechScore(entry) {
