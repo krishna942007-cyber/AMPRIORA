@@ -705,6 +705,22 @@ window.AMPRIORA_GROWTH = (function () {
     `);
   }
 
+  function _hasMeaningfulText(txt) {
+    return /[a-z0-9]{2,}/i.test(String(txt || '').replace(/[^a-z0-9\s]/gi, ' ').trim()) && String(txt || '').trim().length >= 8;
+  }
+
+  function _resolveVoicePitchText(st) {
+    const p = st?.profile || {};
+    const recorded = st?.speechScores?.[0]?.transcript;
+    if (_hasMeaningfulText(recorded)) return String(recorded).trim();
+    if (_hasMeaningfulText(p.bio)) return String(p.bio).trim();
+    const firstName = String(p.name || 'Candidate').trim();
+    const roleLine = _hasMeaningfulText(p.headline) ? p.headline.trim() : 'student builder';
+    const topSkills = (p.skills || []).slice(0, 3).map((s) => s.name).filter(Boolean).join(', ');
+    const topProj = p.projects?.[0]?.title ? ` Most recently, I worked on ${p.projects[0].title}.` : '';
+    return `Hi, I am ${firstName}, a ${roleLine}${topSkills ? ` skilled in ${topSkills}` : ''}.${topProj}`;
+  }
+
   function renderSmartPortfolio() {
     const st = S.get();
     const p = st.profile;
@@ -712,7 +728,9 @@ window.AMPRIORA_GROWTH = (function () {
     const readiness = S.computeReadiness(company);
     const shareUrl = getPublicPortfolioUrl(p);
     const isMidnight = st.portfolioTheme === 'midnight';
-    const latestPitch = st.speechScores?.[0];
+    const latestPitch = (st.speechScores || []).find((sp) => _hasMeaningfulText(sp?.transcript)) || null;
+    const pitchText = _resolveVoicePitchText(st);
+    const bioClean = _hasMeaningfulText(p.bio) ? p.bio.trim() : '';
     const mentorReviewed = (st.mentorData?.reviewQueue || []).filter((r) => r.status === 'Reviewed');
     const verifiedSprints = Object.entries(st.sprintSubmissions || {})
       .filter(([, sub]) => sub.status === 'Verified')
@@ -760,8 +778,8 @@ window.AMPRIORA_GROWTH = (function () {
                   <h2 style="font-size:2.2rem; margin:0;">${esc(p.name)}</h2>
                 </div>
                 <div style="font-size:1.02rem; font-weight:600; opacity:0.88; margin:4px 0 8px;">${esc(p.headline)}</div>
-                <div style="font-size:0.88rem; opacity:0.72; margin-bottom:14px;">${esc(metaParts.join(' · '))}</div>
-                <p style="font-size:0.94rem; max-width:58ch; opacity:0.88;">${esc(p.bio)}</p>
+                <div style="font-size:0.88rem; opacity:0.72; margin-bottom:${bioClean ? '14px' : '4px'};">${esc(metaParts.join(' · '))}</div>
+                ${bioClean ? `<p style="font-size:0.94rem; max-width:58ch; opacity:0.88;">${esc(bioClean)}</p>` : ''}
               </div>
 
               <div class="qr-frame">
@@ -774,16 +792,20 @@ window.AMPRIORA_GROWTH = (function () {
             <div class="card" style="padding:16px 18px; margin-bottom:20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
               <div style="flex:1; min-width:240px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
-                  <strong style="font-size:0.94rem;">🎙 30-Second Voice Pitch Proof</strong>
-                  ${latestPitch ? `<span class="pill pill-emerald">${latestPitch.score}/100 · ${latestPitch.wpm} WPM · ${latestPitch.fillers} fillers</span>` : ''}
+                  <strong style="font-size:0.94rem;">${ico('mic', 15)} 30-Second Voice Pitch Proof</strong>
+                  ${
+                    latestPitch
+                      ? `<span class="pill pill-emerald">${latestPitch.score}/100 · ${latestPitch.wpm} WPM · ${latestPitch.fillers} fillers</span>`
+                      : `<span class="pill">Auto Preview · Not Recorded Yet</span>`
+                  }
                 </div>
-                <div style="font-size:0.84rem; opacity:0.82;">
-                  “${esc(latestPitch?.transcript || p.bio)}”
+                <div style="font-size:0.84rem; opacity:0.86; line-height:1.5;">
+                  “${esc(pitchText)}”
                 </div>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.playVoicePitch()">▶ Play 30s Pitch</button>
-                <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('personality')">Update Pitch</button>
+                <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('personality')">${latestPitch ? 'Update Pitch' : 'Record 30s Pitch'}</button>
               </div>
             </div>
 
@@ -1434,15 +1456,22 @@ window.AMPRIORA_GROWTH = (function () {
       });
     },
     playVoicePitch: () => {
-      const pitch = S.get().speechScores?.[0]?.transcript || S.get().profile.bio;
+      const pitch = _resolveVoicePitchText(S.get());
       if (window.speechSynthesis && typeof window.SpeechSynthesisUtterance !== 'undefined') {
-        window.speechSynthesis.cancel();
-        const utt = new window.SpeechSynthesisUtterance(pitch);
-        utt.rate = 1.02;
-        window.speechSynthesis.speak(utt);
+        const wasSpeaking = window.speechSynthesis.speaking;
+        if (wasSpeaking) window.speechSynthesis.cancel();
+        const startSpeak = () => {
+          const utt = new window.SpeechSynthesisUtterance(pitch);
+          utt.lang = 'en-US';
+          utt.rate = 1.0;
+          try { window.speechSynthesis.resume(); } catch (_) {}
+          window.speechSynthesis.speak(utt);
+        };
+        if (wasSpeaking) setTimeout(startSpeak, 60);
+        else startSpeak();
         window.AMPRIORA_UI.toast('Playing 30-second Voice Pitch Preview…');
       } else {
-        window.AMPRIORA_UI.toast('Voice Pitch transcript ready on Digital Portfolio & QR!');
+        window.AMPRIORA_UI.toast('Browser voice synthesis unavailable here — record your pitch in Speaking & Pitch.');
       }
     },
     hydrateQR,
