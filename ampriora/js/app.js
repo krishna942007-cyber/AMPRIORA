@@ -659,6 +659,41 @@ window.AMPRIORA_UI = (function () {
     `;
   }
 
+  function renderDashboardLoaderMarkup(title = 'Loading your dashboard...', subtitle = 'Syncing your verified skills, career goal, and workspace...') {
+    return `
+      <div class="amp-dashboard-loader" role="status" aria-live="polite">
+        <div class="amp-loader-card">
+          <div class="amp-loader-emblem">
+            <span class="amp-loader-ring" aria-hidden="true"></span>
+            <span class="brand-cube" style="width:44px; height:44px; font-size:0.95rem;">A↗</span>
+          </div>
+          <h2 class="amp-loader-title">${esc(title)}</h2>
+          <p class="amp-loader-sub">${esc(subtitle)}</p>
+          <div class="amp-loader-track" aria-hidden="true">
+            <div class="amp-loader-fill"></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAuroraWelcomeReveal(badgeText, defaultTitle, defaultSub, badgeId = '') {
+    return `
+      <div id="aurora-welcome-reveal" class="aurora-welcome-reveal" role="status" aria-live="polite">
+        <div class="amp-loader-emblem" style="margin-bottom:4px;">
+          <span class="amp-loader-ring" aria-hidden="true"></span>
+          <span class="brand-cube" style="width:44px; height:44px; font-size:0.95rem;">A↗</span>
+        </div>
+        <span class="aurora-role-pill"${badgeId ? ` id="${esc(badgeId)}"` : ''}>${badgeText}</span>
+        <h2 id="aurora-welcome-title">${defaultTitle}</h2>
+        <p id="aurora-welcome-sub">${defaultSub}</p>
+        <div class="amp-loader-track" aria-hidden="true">
+          <div class="amp-loader-fill"></div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderLoginPage() {
     const safeRole = loginRole === 'mentor' ? 'mentor' : 'student';
     const roleMeta = {
@@ -760,12 +795,12 @@ window.AMPRIORA_UI = (function () {
               </div>
             </div>
 
-            <div id="aurora-welcome-reveal" class="aurora-welcome-reveal">
-              <span class="aurora-role-pill" id="aurora-welcome-badge">Aurora Verified Session</span>
-              <h2 id="aurora-welcome-title">Welcome to AMPRIORA</h2>
-              <p id="aurora-welcome-sub">Synchronizing your ${roleMeta.label} Dashboard, skill graph, and proof credentials…</p>
-              <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.enterPendingAuth()">Enter Dashboard Now →</button>
-            </div>
+            ${renderAuroraWelcomeReveal(
+              'Aurora Verified Session',
+              'Loading your dashboard...',
+              `Syncing your ${roleMeta.label} Dashboard, skill graph, and proof credentials…`,
+              'aurora-welcome-badge'
+            )}
           </div>
         </main>
 
@@ -1013,12 +1048,11 @@ window.AMPRIORA_UI = (function () {
               </div>
             </div>
 
-            <div id="aurora-welcome-reveal" class="aurora-welcome-reveal">
-              <span class="aurora-role-pill">Profile &amp; Skill Graph Ready</span>
-              <h2 id="aurora-welcome-title">Welcome to AMPRIORA, ${esc((signupDraft.name || 'Builder').split(' ')[0])}</h2>
-              <p id="aurora-welcome-sub">Generating your personalized Career Goal &amp; Roadmap…</p>
-              <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.enterPendingAuth()">Enter Dashboard Now →</button>
-            </div>
+            ${renderAuroraWelcomeReveal(
+              'Profile &amp; Skill Graph Ready',
+              'Loading your dashboard...',
+              'Generating your personalized Career Goal &amp; Dashboard…'
+            )}
           </div>
         </main>
 
@@ -1332,12 +1366,11 @@ window.AMPRIORA_UI = (function () {
               </form>
             </div>
 
-            <div id="aurora-welcome-reveal" class="aurora-welcome-reveal">
-              <span class="aurora-role-pill">Roadmap Calibrated</span>
-              <h2 id="aurora-welcome-title">Welcome to AMPRIORA</h2>
-              <p id="aurora-welcome-sub">Generating your personalized multi-week roadmap &amp; opening Student Dashboard…</p>
-              <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.enterPendingAuth()">Open Student Dashboard →</button>
-            </div>
+            ${renderAuroraWelcomeReveal(
+              'Roadmap Calibrated',
+              'Loading your dashboard...',
+              'Opening your personalized Student Dashboard…'
+            )}
           </div>
         </main>
 
@@ -1470,14 +1503,16 @@ window.AMPRIORA_UI = (function () {
     }
   }
 
-  function triggerAuroraSuccess(firstName, subtitle, onComplete, delayMs = 450) {
+  function triggerAuroraSuccess(firstName, subtitle, onComplete, delayMs = 450, heading = 'Loading your dashboard...') {
     const card = document.getElementById('aurora-auth-card');
     const welcome = document.getElementById('aurora-welcome-reveal');
     const titleEl = document.getElementById('aurora-welcome-title');
     const subEl = document.getElementById('aurora-welcome-sub');
 
-    if (titleEl) titleEl.textContent = `Welcome to AMPRIORA, ${firstName || 'Builder'}`;
-    if (subEl && subtitle) subEl.textContent = subtitle;
+    if (titleEl) titleEl.textContent = heading || 'Loading your dashboard...';
+    if (subEl) {
+      subEl.textContent = subtitle || `Welcome, ${firstName || 'Builder'} — preparing your AMPRIORA workspace…`;
+    }
 
     if (pendingWelcomeTimer) clearTimeout(pendingWelcomeTimer);
     pendingAuthAction = onComplete;
@@ -1539,7 +1574,7 @@ window.AMPRIORA_UI = (function () {
         const deferUntilHydrated = Boolean(skipSync && isLiveHttp);
         triggerAuroraSuccess(
           firstName,
-          `Entering AMPRIORA ${label} Dashboard…`,
+          `Welcome back, ${firstName} — syncing your ${label} Dashboard, skills & roadmap…`,
           async () => {
             const hydrateProm = S.signInWithEmail(emailVal, safeRole, passVal, skipSync, resolvedName, deferUntilHydrated, initialCalDone);
             if (deferUntilHydrated && hydrateProm && typeof hydrateProm.then === 'function') {
@@ -1556,7 +1591,8 @@ window.AMPRIORA_UI = (function () {
             }
             toast(`Welcome to AMPRIORA ${label} Dashboard!`);
           },
-          deferUntilHydrated ? 220 : 450
+          deferUntilHydrated ? 140 : 280,
+          'Loading your dashboard...'
         );
       };
 
@@ -1582,12 +1618,22 @@ window.AMPRIORA_UI = (function () {
         }
 
         if (hasLiveFetch && typeof S.authenticateWithBackend === 'function') {
+          const submitBtn = document.getElementById('login-submit-btn');
+          const prevLabel = submitBtn ? submitBtn.textContent : '';
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Signing in…';
+          }
           S.authenticateWithBackend(emailVal, passVal, safeRole).then((res) => {
             if (res && res.ok === true) {
               const confirmedRole = res.user?.role || safeRole;
               const calDone = typeof res.user?.calibration_completed === 'boolean' ? res.user.calibration_completed : null;
               completeLogin(emailVal, passVal, confirmedRole, res.user?.name || '', true, calDone);
               return;
+            }
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = prevLabel;
             }
             if (res && res.ok === false) {
               showLoginError(res.detail || 'Invalid email or password.');
@@ -1628,12 +1674,21 @@ window.AMPRIORA_UI = (function () {
           showLoginError('Google sign-in is unavailable right now.');
           return;
         }
+        const prevBtnHtml = gFallbackBtn ? gFallbackBtn.innerHTML : '';
+        if (gFallbackBtn) {
+          gFallbackBtn.disabled = true;
+          gFallbackBtn.textContent = 'Verifying Google account…';
+        }
         const res = await S.authenticateWithGoogle(credential, safeLoginRole);
         if (res && res.ok === true && res.user) {
           const confirmedRole = res.user.role || safeLoginRole;
           const calDone = typeof res.user.calibration_completed === 'boolean' ? res.user.calibration_completed : null;
           completeLogin(res.user.email || '', '', confirmedRole, res.user.name || '', true, calDone);
           return;
+        }
+        if (gFallbackBtn) {
+          gFallbackBtn.disabled = false;
+          gFallbackBtn.innerHTML = prevBtnHtml;
         }
         if (res && res.ok === false) {
           showLoginError(res.detail || 'Google sign-in failed.');
@@ -2994,22 +3049,23 @@ ${gapLines}
   };
 
   const SITE_NAV_KEYWORDS = [
+    { re: /\b(calibrat|setup\s+questions|questions\s+page|first\s+time\s+login)\b/i, target: 'calibration' },
     { re: /\b(sign\s*up|register|create\s+account|new\s+account|otp)\b/i, target: 'signup' },
     { re: /\b(forgot\s+password|reset\s+password)\b/i, target: 'forgot-password' },
     { re: /\b(log\s*in|sign\s*in|google\s+login)\b/i, target: 'login' },
     { re: /\b(upload\s+resume|re-?analyze|my\s+profile|verified\s+skills)\b/i, target: 'profile' },
     { re: /\b(resume\s+builder|ats\s+resume|cover\s+note|pdf\s+resume)\b/i, target: 'resume' },
     { re: /\b(roadmap|career\s+goal|dream\s+track|company\s+target)\b/i, target: 'dream-track' },
-    { re: /\b(qr\s*code|qr\s+portfolio|public\s+link|share\s+portfolio)\b/i, target: 'portfolio' },
+    { re: /\b(qr\s*code|qr\s+portfolio|portfolio\s*&\s*qr|public\s+link|share\s+portfolio)\b/i, target: 'portfolio' },
     { re: /\b(skill\s+test|certificate|badge|assessment|quiz)\b/i, target: 'assessments' },
     { re: /\b(mini\s+project|48\s*h|proof\s+sprint)\b/i, target: 'proof-sprints' },
     { re: /\b(aptitude|quant|logical)\b/i, target: 'interview-aptitude' },
     { re: /\b(group\s+discussion|\bgd\b)\b/i, target: 'interview-gd' },
-    { re: /\b(30\s*s|pitch|speaking\s+practice|voice)\b/i, target: 'personality' },
+    { re: /\b(30\s*s|30\s*second|pitch|speaking\s+practice|voice)\b/i, target: 'personality' },
     { re: /\b(hr\s+practice|hr\s+interview|tell\s+me\s+about)\b/i, target: 'interview-hr' },
     { re: /\b(technical\s+q&a|viva|technical\s+interview|interview)\b/i, target: 'interview' },
-    { re: /\b(mentor|1-on-1|session|community|message)\b/i, target: 'community' },
-    { re: /\b(opportunit|job|internship|hackathon)\b/i, target: 'opportunities' }
+    { re: /\b(mentor|1-on-1|session|community|chat|dm|direct\s+message|message)\b/i, target: 'community' },
+    { re: /\b(opportunit|job|internship|hackathon|teams)\b/i, target: 'opportunities' }
   ];
 
   function _executeAssistantNav(target) {
@@ -3105,51 +3161,66 @@ ${gapLines}
 
   function _buildSiteAssistantContext(st) {
     if (!st.isAuthenticated) {
-      return `Role: guest | Current Page: ${st.publicPage || 'landing'} | Has Account Options: Student (with Email OTP + Resume + Quick Setup) or Mentor`;
+      return `Role: guest | Current Page: ${st.publicPage || 'landing'} | Has Account Options: Student (6-digit Email OTP on Signup + Resume + One-Time Quick Setup) or Mentor`;
     }
     if (st.authRole === 'mentor') {
       return `Role: mentor | Current View: ${st.currentView || 'mentor-dashboard'} | Name: ${st.mentorProfile?.name || 'Mentor'} | Domain: ${st.mentorProfile?.domain || 'Multi-Domain'}`;
     }
     const company = S.getDreamCompany();
     const readiness = S.computeReadiness(company);
-    return `Role: student | Current View: ${st.currentView || 'dashboard'} | Name: ${st.profile?.name || 'Student'} | Skills: ${(st.profile?.skills || []).length} | Target: ${readiness.hasTarget ? `${company.company} (${readiness.overallPct}% fit)` : 'Not selected yet'}`;
+    return `Role: student | Current View: ${st.currentView || 'dashboard'} | Name: ${st.profile?.name || 'Student'} | Skills: ${(st.profile?.skills || []).length} | Calibrated: ${Boolean(st.profile?.calibrationCompleted)} | Target: ${readiness.hasTarget ? `${company.company} (${readiness.overallPct}% fit)` : 'Not selected yet'}`;
   }
 
   function _buildOfflineSiteGuideReply(prompt, st) {
     const low = (prompt || '').toLowerCase();
+    if (/(calibrat|setup\s+questions|questions\s+page|first\s+time|returning|again\s+after\s+log)/.test(low)) {
+      return `### How One-Time Setup Questions Work\n1. **First-time students** who upload a resume during initial onboarding see **Quick Setup Questions** once so AMPRIORA tailors their Career Goal roadmap.\n2. **Returning students** who sign out and log back in — or already calibrated — skip questions and enter **Dashboard** straight away with saved resume and skills intact.\n3. Re-uploading a resume later inside **My Profile** updates skills in place without sending you back to questions.\n[[NAV:dashboard|Open Dashboard]] [[NAV:profile|My Profile]]`;
+    }
+    if (/(pitch|30\s*s|30\s*second|voice|music|audio|sound)/.test(low)) {
+      return `### 30-Second Voice Pitch & Clean Audio\n1. Open **Interview & Speaking → Speaking & 30s Pitch** to record and save your 30-second intro.\n2. In **Portfolio & QR**, clicking **▶ Play 30s Pitch** plays your recording (or automatically speaks a clean intro preview from your verified skills until you record one), and **Update Pitch** opens the recorder.\n3. Background music has been removed across AMPRIORA for faster loading.\n[[NAV:personality|Record 30s Pitch]] [[NAV:portfolio|Open Portfolio & QR]]`;
+    }
     if (!st.isAuthenticated) {
       if (/(create|sign\s*up|register|otp|start)/.test(low)) {
-        return `### Create Your Account in 3 Easy Steps\n1. Click **Create Account** below and pick **Student** or **Mentor**.\n2. Enter your email and verify with the **6-digit OTP** sent to your inbox.\n3. Upload your resume (or answer 3 short questions) to enter your dashboard.\n[[NAV:signup|Create Account]] [[NAV:login|Log In]]`;
+        return `### Create Your Account in 3 Easy Steps\n1. Click **Create Account** and pick **Student** or **Mentor**.\n2. Students verify once with a **6-digit Email OTP** on signup (no OTP needed later on Log In).\n3. Upload your resume and complete the **one-time Quick Setup Questions** — future logins go straight to your Dashboard.\n[[NAV:signup|Create Account]] [[NAV:login|Log In]]`;
       }
       if (/(google|log\s*in|sign\s*in|password|forgot)/.test(low)) {
-        return `### Easy Ways to Log In\n1. Open **Log In** and select **Student** or **Mentor**.\n2. Sign in with **Email + Password** or **Continue with Google**.\n3. Use **Reset Password** anytime if you forget your password.\n[[NAV:login|Open Log In]] [[NAV:forgot-password|Reset Password]]`;
+        return `### Easy Ways to Log In\n1. Open **Log In** and select **Student** or **Mentor**.\n2. Sign in with **Email + Password** or **Continue with Google** — returning users land directly on their own isolated Dashboard.\n3. Use **Reset Password** anytime via Email OTP if needed.\n[[NAV:login|Open Log In]] [[NAV:forgot-password|Reset Password]]`;
       }
       if (/(mentor|student|difference|which)/.test(low)) {
-        return `### Student vs Mentor — Which Should You Pick?\n• **Student:** Build your verified skills profile, AI career roadmap, skill tests, interview practice, and QR portfolio.\n• **Mentor:** Review student 48h Mini Projects, post opportunities, and host 1-on-1 coaching sessions.\n[[NAV:signup|Create Account]] [[NAV:login|Log In]]`;
+        return `### Student vs Mentor — Which Should You Pick?\n• **Student:** Verified resume skills, AI Career Goal roadmap, Skill Tests, Interview & Speaking, live QR Portfolio & 30s pitch, and 1-on-1 Mentor chat.\n• **Mentor:** Review student 48h Mini Projects, post Jobs & Teams, host 1-on-1 coaching sessions, and reply to Student Messages.\n[[NAV:signup|Create Account]] [[NAV:login|Log In]]`;
       }
-      return `### Welcome to AMPRIORA — How It Works\n1. **Sign Up** and upload your resume or finish **Quick Setup**.\n2. Pick a **Career Roadmap** to see exact skills you need.\n3. Pass **Skill Tests**, practice **Interviews**, and share your **QR Portfolio**.\n[[NAV:signup|Get Started Free]] [[NAV:login|Log In]]`;
+      return `### Welcome to AMPRIORA — How It Works\n1. **Sign Up** and verify once, then upload your resume and finish **one-time Quick Setup Questions**.\n2. Set a **Career Goal** to see exact skill gaps on your **Dashboard**.\n3. Pass **Skill Tests**, practice **Interview & Speaking**, and share your live **Portfolio & QR**.\n[[NAV:signup|Get Started Free]] [[NAV:login|Log In]]`;
     }
 
     if (st.authRole === 'mentor') {
-      return `### Mentor Quick Guide\n1. Open **Review Queue** to score and verify student 48h Mini Projects.\n2. Open **1-on-1 Sessions** to manage upcoming coaching slots.\n3. Open **Student Directory** to inspect student readiness and verified portfolios.\n[[NAV:mentor-reviews|Review Queue]] [[NAV:mentor-sessions|1-on-1 Sessions]] [[NAV:mentor-mentees|Student Directory]]`;
+      if (/(chat|dm|message|community|empty|student\s+message)/.test(low)) {
+        return `### Student Messages & Clean Community\n1. Open **Student Messages** — sample/demo clutter has been removed, so only real posts and real DMs appear.\n2. Click **+ New DM** or **Message** next to any registered student to exchange live two-way messages.\n[[NAV:community|Open Student Messages]] [[NAV:mentor-mentees|My Students]]`;
+      }
+      return `### Mentor Quick Guide\n1. **Submissions to Review** scores student 48h Mini Projects.\n2. **1-on-1 Sessions** manages upcoming coaching slots.\n3. **Student Messages** lets you chat directly with registered students using **+ New DM**.\n[[NAV:mentor-reviews|Submissions to Review]] [[NAV:mentor-sessions|1-on-1 Sessions]] [[NAV:community|Student Messages]]`;
     }
 
     if (/(resume|cv|upload)/.test(low)) {
-      return `### Manage or Build Your Resume\n1. Open **My Profile** to upload/re-scan your PDF/DOCX resume and update verified skills.\n2. Open **Resume Builder** to export a tailored ATS resume.\n[[NAV:profile|Open My Profile]] [[NAV:resume|Open Resume Builder]]`;
+      return `### Manage or Build Your Resume\n1. Open **My Profile** to upload/re-scan your PDF/DOCX resume and view cleanly grouped verified skills (calibrated accounts stay right in Profile).\n2. Open **Resume Builder** to export a tailored ATS resume across 6 templates.\n[[NAV:profile|Open My Profile]] [[NAV:resume|Open Resume Builder]]`;
     }
     if (/(qr|portfolio|share|link)/.test(low)) {
-      return `### Share Your Verified QR Portfolio\n1. Open **QR Portfolio** in the sidebar under *Connect & Share*.\n2. Your scannable QR card and public URL sync automatically with your latest verified skills.\n[[NAV:portfolio|Open QR Portfolio]] [[NAV:profile|Update Profile]]`;
+      return `### Share Your Verified Portfolio & QR\n1. Open **Portfolio & QR** under *Connect & Share*.\n2. Your scannable QR card, public `/u/slug` link, verified skills, and **30s Voice Pitch Proof** update automatically for every user.\n[[NAV:portfolio|Open Portfolio & QR]] [[NAV:profile|Update Profile]]`;
     }
-    if (/(interview|hr|gd|aptitude|pitch|speaking|viva|technical)/.test(low)) {
-      return `### Practice Interviews & 30s Pitch\n1. Open **Interview & Speaking** in the sidebar.\n2. Switch across the top tabs: **Aptitude Test**, **Group Discussion**, **HR Practice**, **Technical Q&A**, and **Speaking & 30s Pitch**.\n[[NAV:interview|Open Interview Hub]] [[NAV:interview-hr|HR Practice]] [[NAV:personality|30s Pitch]]`;
+    if (/(interview|hr|gd|aptitude|speaking|viva|technical)/.test(low)) {
+      return `### Practice Interviews & 30s Pitch\n1. Open **Interview & Speaking** under *Build & Prove*.\n2. Switch across tabs: **Overview**, **Aptitude Test**, **Group Discussion**, **HR Practice**, **Technical Q&A**, and **Speaking & 30s Pitch**.\n[[NAV:interview|Open Interview & Speaking]] [[NAV:interview-hr|HR Practice]] [[NAV:personality|30s Pitch]]`;
     }
     if (/(test|skill|badge|certificate)/.test(low)) {
-      return `### Earn Verified Skill Badges\n1. Open **Skill Tests** under *Build & Prove*.\n2. Score **75%+** on any skill test to verify that skill on your Profile and QR Portfolio.\n[[NAV:assessments|Open Skill Tests]] [[NAV:dream-track|Check Target Skills]]`;
+      return `### Earn Verified Skill Badges\n1. Open **Skill Tests** under *Build & Prove*.\n2. Score **75%+** on any skill test to verify that skill on **My Profile** and **Portfolio & QR**.\n[[NAV:assessments|Open Skill Tests]] [[NAV:dream-track|Check Career Goal]]`;
     }
-    if (/(mentor|session|community|help|doubt)/.test(low)) {
-      return `### Ask a Mentor or Book a 1-on-1\n1. Open **Mentors & Community** in the sidebar.\n2. Browse mentors by domain, send a message, or request a 1-on-1 session.\n[[NAV:community|Open Mentors & Community]]`;
+    if (/(project|sprint|48h|mini\s+project)/.test(low)) {
+      return `### Build 48h Mini Projects\n1. Open **Mini Projects** under *Build & Prove* to complete a 48-hour proof challenge.\n2. Submit your link or repo for mentor review and showcase it on your **Portfolio & QR**.\n[[NAV:proof-sprints|Open Mini Projects]]`;
     }
-    return `### Recommended Order to Use AMPRIORA\n1. **My Profile** — upload your resume & check grouped skills.\n2. **Career Roadmap** — pick your target role.\n3. **Skill Tests & Mini Projects** — prove your skills.\n4. **QR Portfolio** — share your verified card with recruiters.\n[[NAV:dashboard|Open Home Guide]] [[NAV:profile|My Profile]] [[NAV:portfolio|QR Portfolio]]`;
+    if (/(job|internship|opportunit|hackathon|team)/.test(low)) {
+      return `### Browse Jobs & Hackathon Teams\n1. Open **Jobs & Teams** under *Connect & Share*.\n2. View matched roles and join or form hackathon teams.\n[[NAV:opportunities|Open Jobs & Teams]]`;
+    }
+    if (/(community|chat|dm|direct\s+message|empty|mentor|session|help|doubt|message)/.test(low)) {
+      return `### Real Mentors, Community & Direct Messaging\n1. Open **Community & Chat** under *Connect & Share* — demo posts were removed so only real student & mentor messages appear.\n2. Click **+ New DM** or **Message** on a mentor/student card for real two-way chat, or book a **1-on-1 session**.\n[[NAV:community|Open Community & Chat]]`;
+    }
+    return `### Recommended Order on AMPRIORA\n1. **Start Here:** Follow the 4-Step Guide on **Dashboard**, set your **Career Goal**, and keep skills sharp in **My Profile**.\n2. **Build & Prove:** Pass **Skill Tests**, finish **Mini Projects**, practice in **Interview & Speaking**, and craft your **Resume Builder**.\n3. **Connect & Share:** Share your live **Portfolio & QR** (with 30s pitch) and message mentors via **Community & Chat**.\n[[NAV:dashboard|Open Dashboard]] [[NAV:dream-track|Career Goal]] [[NAV:portfolio|Portfolio & QR]]`;
   }
 
   function syncSiteAssistantWidget() {
@@ -3902,14 +3973,7 @@ ${gapLines}
     if (typeof S.isSessionPending === 'function' && S.isSessionPending()) {
       if (!app.dataset.sessionLoading) {
         app.dataset.sessionLoading = '1';
-        app.innerHTML = `
-          <div style="min-height:100vh; display:grid; place-items:center; padding:24px; background:var(--bg-canvas); color:var(--ink);">
-            <div style="display:flex; flex-direction:column; align-items:center; gap:12px; text-align:center;">
-              <div class="brand-cube" style="width:42px; height:42px; font-size:0.95rem;">A↗</div>
-              <div style="font-weight:700; font-size:1rem;">Loading your AMPRIORA dashboard…</div>
-            </div>
-          </div>
-        `;
+        app.innerHTML = renderDashboardLoaderMarkup();
       }
       return;
     }

@@ -3540,3 +3540,103 @@ html.amp-io-ready .amp-scroll-reveal.is-revealed {
     display: none !important;
   }
 }
+
+/* ---------- Full-Screen & Aurora Dashboard Loading Screen ---------- */
+.amp-dashboard-loader {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(circle at 18% 16%, rgba(29, 78, 216, 0.08), transparent 40%),
+    radial-gradient(circle at 82% 84%, rgba(13, 148, 136, 0.08), transparent 40%);
+  color: var(--ink);
+}
+
+.amp-loader-card {
+  width: min(420px, 100%);
+  padding: 34px 28px;
+  border-radius: 22px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.amp-loader-emblem {
+  position: relative;
+  width: 66px;
+  height: 66px;
+  display: grid;
+  place-items: center;
+}
+
+.amp-loader-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+  padding: 2.5px;
+  background: conic-gradient(from 0deg, #1d4ed8, #0d9488, #38bdf8, transparent 70%);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: ampLoaderSpin 1.15s linear infinite;
+}
+
+.amp-loader-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.24rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.amp-loader-sub {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--ink-muted);
+  max-width: 34ch;
+  line-height: 1.5;
+}
+
+.amp-loader-track {
+  width: 100%;
+  max-width: 240px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.amp-loader-fill {
+  width: 44%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1d4ed8 0%, #0ea5e9 55%, #0d9488 100%);
+  animation: ampLoaderSlide 1.25s ease-in-out infinite;
+}
+
+.aurora-welcome-reveal .amp-loader-track {
+  background: rgba(148, 163, 184, 0.22);
+  max-width: 260px;
+}
+
+.aurora-welcome-reveal .amp-loader-fill {
+  background: linear-gradient(90deg, #38bdf8 0%, #5eead4 55%, #818cf8 100%);
+}
+
+@keyframes ampLoaderSpin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes ampLoaderSlide {
+  0% { transform: translateX(-110%); }
+  50% { transform: translateX(70%); }
+  100% { transform: translateX(240%); }
+}

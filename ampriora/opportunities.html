@@ -12,11 +12,23 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Merriweather:wght@400;700&family=Outfit:wght@600;700;800&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261225h" />
+  <link rel="stylesheet" href="css/styles.css?v=20261228a" />
   <script>window.AMPRIORA_BOOT = { view: 'opportunities' };</script>
 </head>
 <body>
-  <div id="app"></div>
+  <div id="app">
+    <div class="amp-dashboard-loader" role="status" aria-live="polite">
+      <div class="amp-loader-card">
+        <div class="amp-loader-emblem">
+          <span class="amp-loader-ring" aria-hidden="true"></span>
+          <span class="brand-cube" style="width:44px; height:44px; font-size:0.95rem;">A↗</span>
+        </div>
+        <h2 class="amp-loader-title">Loading your dashboard...</h2>
+        <p class="amp-loader-sub">Syncing your verified skills, career goal, and workspace...</p>
+        <div class="amp-loader-track" aria-hidden="true"><div class="amp-loader-fill"></div></div>
+      </div>
+    </div>
+  </div>
   <div id="modal-root"></div>
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -28,6 +40,6 @@
   <script src="js/modules-interview.js?v=20261225e"></script>
   <script src="js/modules-roles.js?v=20261225i"></script>
   <script src="js/scene3d.js?v=20261225l"></script>
-  <script src="js/app.js?v=20261225n"></script>
+  <script src="js/app.js?v=20261228a"></script>
 </body>
 </html>

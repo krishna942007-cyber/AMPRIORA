@@ -418,53 +418,70 @@ def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = 
         is_guest = "role: guest" in (context or "").lower()
         is_mentor = "role: mentor" in (context or "").lower()
         guide_rules = [
+            (("calibration", "question", "questions", "first time", "existing", "returning"),
+             "### One-Time Quick Setup Questions\n"
+             "1. **First-time students** who upload a resume during signup (or on first login) see the **Quick Setup Questions** once so AMPRIORA tailors their Career Goal roadmap.\n"
+             "2. **Returning students** who already finished setup — even if you sign out and log back in — skip questions and enter your **Dashboard** directly with saved resume and skills intact.\n"
+             "3. Updating your resume later in **My Profile** re-analyzes skills in place without sending you back to questions.\n"
+             "[[NAV:dashboard|Open Dashboard]] [[NAV:profile|My Profile]]"),
             (("signup", "register", "create account", "otp", "new account"),
              "### How to Create Your AMPRIORA Account\n"
-             "1. Click **Get Started** and pick **Student** or **Mentor**.\n"
-             "2. Enter your email — students verify with a quick **6-digit Email OTP**.\n"
-             "3. Upload your resume (or answer 3 quick setup questions) and your dashboard opens automatically.\n"
-             "[[NAV:signup|Create Account]] [[NAV:login|Already Have an Account? Log In]]"),
+             "1. Click **Create Account** and choose **Student** or **Mentor**.\n"
+             "2. Verify your Student email once using the **6-digit Email OTP** sent to your inbox.\n"
+             "3. Upload your resume and answer the **one-time Quick Setup Questions** — after that, future logins go straight to your Dashboard.\n"
+             "[[NAV:signup|Create Account]] [[NAV:login|Already Registered? Log In]]"),
             (("login", "log in", "sign in", "google", "password", "forgot"),
              "### How to Log In Safely\n"
-             "1. Open the **Log In** page and pick **Student** or **Mentor**.\n"
-             "2. Sign in with **Email + Password** or **Continue with Google**.\n"
-             "3. Forgot your password? Click **Forgot Password** to reset via Email OTP.\n"
+             "1. Open **Log In** and select **Student** or **Mentor** — no OTP needed here for returning accounts.\n"
+             "2. Sign in with **Email + Password** or **Continue with Google** to open your own isolated Dashboard directly.\n"
+             "3. Forgot your password? Click **Forgot Password** to reset cleanly via Email OTP.\n"
              "[[NAV:login|Open Log In]] [[NAV:forgot-password|Reset Password]]"),
+            (("pitch", "30s", "30 second", "voice", "audio", "music", "sound"),
+             "### 30-Second Voice Pitch & Clean Audio Experience\n"
+             "1. Open **Interview & Speaking → Speaking & 30s Pitch** to record and save your 30-second intro.\n"
+             "2. On **Portfolio & QR**, **▶ Play 30s Pitch** plays your recorded voice pitch (or automatically speaks a clean intro preview built from your verified skills until you record one), and **Update Pitch** jumps straight to the recorder.\n"
+             "3. *Note:* Background music has been removed across AMPRIORA for a fast, distraction-free experience.\n"
+             "[[NAV:personality|Record 30s Pitch]] [[NAV:portfolio|Open Portfolio & QR]]"),
             (("resume", "cv", "upload", "ats", "pdf"),
              "### Resume Upload & ATS Resume Builder\n"
-             "1. To **upload or re-scan** your PDF/DOCX resume for verified skills, go to **My Profile**.\n"
-             "2. To **build a tailored ATS resume** with templates and job-description matching, open **Resume Builder**.\n"
+             "1. To **upload or re-scan** your PDF/DOCX resume and inspect your grouped verified skills, open **My Profile** (returning calibrated students stay right in Profile).\n"
+             "2. To **build and export a tailored ATS resume** across 6 clean templates, open **Resume Builder**.\n"
              "[[NAV:profile|Open My Profile]] [[NAV:resume|Open Resume Builder]]"),
             (("qr", "portfolio", "share", "recruiter", "link"),
              "### Your Live QR Portfolio\n"
-             "1. Open **QR Portfolio** in the sidebar under *Connect & Share*.\n"
-             "2. Your live QR card and public share link update automatically with your latest verified skills and projects.\n"
-             "[[NAV:portfolio|Open QR Portfolio]] [[NAV:profile|Edit Profile First]]"),
-            (("interview", "hr", "gd", "group discussion", "aptitude", "viva", "technical", "pitch", "speaking"),
-             "### Interview & Speaking Suite (All in One Place)\n"
-             "1. Open **Interview & Speaking** in the sidebar.\n"
-             "2. Switch tabs across **Aptitude Test**, **Group Discussion**, **HR Practice**, **Technical Q&A**, and **Speaking & 30s Pitch**.\n"
-             "[[NAV:interview|Open Interview Hub]] [[NAV:interview-hr|HR Practice]] [[NAV:personality|30s Voice Pitch]]"),
+             "1. Open **Portfolio & QR** under *Connect & Share*.\n"
+             "2. Every user gets a real scannable QR card and public link (`/u/your-slug`) synced live with your verified skills, projects, and 30-second pitch preview.\n"
+             "[[NAV:portfolio|Open Portfolio & QR]] [[NAV:profile|Edit Profile First]]"),
+            (("interview", "hr", "gd", "group discussion", "aptitude", "viva", "technical", "speaking"),
+             "### Unified Interview & Speaking Hub\n"
+             "1. Open **Interview & Speaking** under *Build & Prove*.\n"
+             "2. Switch cleanly across 6 tabs: **Overview**, **Aptitude Test**, **Group Discussion**, **HR Practice**, **Technical Q&A**, and **Speaking & 30s Pitch**.\n"
+             "[[NAV:interview|Open Interview & Speaking]] [[NAV:interview-hr|HR Practice]] [[NAV:personality|30s Pitch]]"),
             (("test", "skill", "badge", "verify", "certificate", "quiz"),
              "### Earn Verified Skill Badges\n"
              "1. Open **Skill Tests** under *Build & Prove*.\n"
-             "2. Pick a skill matching your profile or Career Goal and score **75%+** to unlock a Verified badge.\n"
-             "[[NAV:assessments|Open Skill Tests]] [[NAV:dream-track|Check Required Skills]]"),
+             "2. Pick a skill matching your profile or **Career Goal** and score **75%+** to unlock a Verified badge on your QR Portfolio.\n"
+             "[[NAV:assessments|Open Skill Tests]] [[NAV:dream-track|Check Career Goal]]"),
             (("project", "sprint", "48h", "mini project"),
              "### Build Proof with 48h Mini Projects\n"
-             "1. Open **Mini Projects** in the sidebar to pick a guided 48-hour challenge.\n"
-             "2. Submit your link or repo for Mentor review and add it to your QR Portfolio.\n"
+             "1. Open **Mini Projects** under *Build & Prove* to pick a guided 48-hour challenge.\n"
+             "2. Submit your live link or GitHub repo for mentor review and showcase it on **Portfolio & QR**.\n"
              "[[NAV:proof-sprints|Open Mini Projects]]"),
-            (("mentor", "session", "1-on-1", "community", "help", "doubt", "message"),
-             "### Connect with Mentors & Peers\n"
-             "1. Open **Mentors & Community** in the sidebar.\n"
-             "2. Browse verified mentors, book a **1-on-1 coaching session**, or send a message.\n"
-             "[[NAV:community|Open Mentors & Community]]"),
+            (("community", "chat", "dm", "direct message", "message", "empty", "mentor", "session", "1-on-1", "help", "doubt"),
+             "### Mentors, Community & Real Two-Way Chat\n"
+             "1. Open **Community & Chat** (Students) or **Student Messages** (Mentors) — demo clutter has been removed, so only real posts and real conversations appear.\n"
+             "2. Click **+ New DM** or **Message** on a registered student/mentor to start a real two-way chat, or book a **1-on-1 coaching session**.\n"
+             "[[NAV:community|Open Community & Chat]]"),
             (("job", "internship", "opportunity", "opportunities", "hackathon", "team"),
-             "### Find Openings & Hackathon Teams\n"
-             "1. Open **Opportunities** to see live roles matched to your domain.\n"
-             "2. You can also team up with peers for upcoming hackathons.\n"
-             "[[NAV:opportunities|Open Opportunities]]"),
+             "### Jobs & Hackathon Teams\n"
+             "1. Open **Jobs & Teams** under *Connect & Share* to browse openings matched to your skills.\n"
+             "2. Join or create a team for upcoming hackathons directly inside the same view.\n"
+             "[[NAV:opportunities|Open Jobs & Teams]]"),
+            (("ai coach", "coach", "roadmap", "goal", "dream track", "greeting"),
+             "### AI Coach & Career Goal\n"
+             "1. Open **Career Goal** to pick your target company/role and inspect exact skill gaps.\n"
+             "2. Click **✨ AI Coach** in the top bar anytime — just type your own career, resume, or technical question directly.\n"
+             "[[NAV:dream-track|Open Career Goal]] [[NAV:ai-coach|Ask AI Coach]]"),
         ]
         matched = next((msg for keys, msg in guide_rules if any(k in low for k in keys)), "")
         if matched:
@@ -472,26 +489,26 @@ def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = 
         elif is_guest:
             reply = (
                 "### Welcome to AMPRIORA — Easy Quick Start\n"
-                "1. **New here?** Click **Create Account** (Student or Mentor) and verify your email in seconds.\n"
-                "2. **Upload your resume** or answer 3 short questions to generate your personal Career Roadmap.\n"
+                "1. **New here?** Click **Create Account** (Student or Mentor) and verify once with a 6-digit Email OTP.\n"
+                "2. **First-time students** upload a resume and answer **Quick Setup Questions** once; returning logins skip straight to your Dashboard.\n"
                 "3. **Already registered?** Click **Log In** (Email/Password or Google Sign-In).\n"
                 "[[NAV:signup|Create Account]] [[NAV:login|Log In]]"
             )
         elif is_mentor:
             reply = (
                 "### Mentor Quick Navigation\n"
-                "1. **Review Queue** shows student 48h Mini Projects waiting for feedback.\n"
-                "2. **1-on-1 Sessions** lets you manage upcoming coaching slots.\n"
-                "3. **Student Directory** shows student readiness and verified portfolios.\n"
-                "[[NAV:mentor-reviews|Open Review Queue]] [[NAV:mentor-sessions|Manage Sessions]] [[NAV:mentor-mentees|View Students]]"
+                "1. **Submissions to Review** shows student 48h Mini Projects waiting for your feedback.\n"
+                "2. **1-on-1 Sessions** lets you manage upcoming coaching slots, and **Student Messages** handles clean two-way DMs with students.\n"
+                "3. **My Students** tracks student readiness and verified QR portfolios.\n"
+                "[[NAV:mentor-reviews|Submissions to Review]] [[NAV:mentor-sessions|1-on-1 Sessions]] [[NAV:community|Student Messages]]"
             )
         else:
             reply = (
                 f"### Your Quick Guide on AMPRIORA ({target_text})\n"
-                "1. **Step 1 — Profile & Resume:** Upload or update your skills in **My Profile**.\n"
-                "2. **Step 2 — Roadmap:** Pick your target role in **Career Roadmap**.\n"
-                "3. **Step 3 — Prove & Share:** Take **Skill Tests**, practice in **Interview & Speaking**, and share your **QR Portfolio**.\n"
-                "[[NAV:dashboard|Open Home Guide]] [[NAV:dream-track|Career Roadmap]] [[NAV:assessments|Skill Tests]]"
+                "1. **Start Here:** Review your **Dashboard** 4-Step Guide, set your **Career Goal**, or refine skills in **My Profile**.\n"
+                "2. **Build & Prove:** Pass **Skill Tests**, finish **Mini Projects**, practice in **Interview & Speaking**, and polish your **Resume Builder**.\n"
+                "3. **Connect & Share:** Share your live **Portfolio & QR** (with 30s pitch proof) and message real mentors in **Community & Chat**.\n"
+                "[[NAV:dashboard|Open Dashboard]] [[NAV:dream-track|Career Goal]] [[NAV:portfolio|Portfolio & QR]]"
             )
     else:
         reply = (
