@@ -395,7 +395,7 @@ window.AMPRIORA_GROWTH = (function () {
       if (disqualified) {
         window.AMPRIORA_UI.toast(`Assessment auto-locked (${violations}/3 warnings): Score voided & badge denied.`);
       } else if (passed) {
-        window.AMPRIORA_UI.toast(`Badge Unlocked: ${assess.badgeTitle}!`);
+        window.AMPRIORA_UI.celebrate?.(`Badge Unlocked: ${assess.badgeTitle}!`);
       }
     }
 
@@ -1198,9 +1198,16 @@ window.AMPRIORA_GROWTH = (function () {
 
       <div class="bento-asymmetric">
         <div class="card" style="display:flex; flex-direction:column; gap:16px;">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
             <h2 style="font-size:1.35rem;">${esc(mod.title)}</h2>
-            <span class="mono pill" id="speech-timer">00:00</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              ${
+                isRecording
+                  ? `<span class="studio-wave" aria-label="Recording voice"><span class="studio-wave-bar"></span><span class="studio-wave-bar"></span><span class="studio-wave-bar"></span><span class="studio-wave-bar"></span><span class="studio-wave-bar"></span></span>`
+                  : ''
+              }
+              <span class="mono pill" id="speech-timer">00:00</span>
+            </div>
           </div>
 
           <div style="padding:16px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border);">
@@ -1260,6 +1267,20 @@ window.AMPRIORA_GROWTH = (function () {
                 </span>
               </div>
               <p style="font-size:0.88rem; color:var(--ink-muted); margin-bottom:10px;">${esc(lastSpeechAnalysis.feedback)}</p>
+              ${(() => {
+                const wpmVal = Math.max(75, Math.min(205, Number(lastSpeechAnalysis.wpm) || 135));
+                const pinPct = Math.round(((wpmVal - 75) / (205 - 75)) * 100);
+                return `
+                  <div style="margin-bottom:12px;">
+                    <div style="display:flex; justify-content:space-between; font-size:0.72rem; color:var(--ink-faint); font-weight:600;">
+                      <span>Slow (&lt;115)</span>
+                      <span style="color:var(--emerald);">Ideal Pace (125–155 WPM)</span>
+                      <span>Fast (&gt;165)</span>
+                    </div>
+                    <div class="wpm-gauge-track"><span class="wpm-gauge-pin" style="left:${pinPct}%;"></span></div>
+                  </div>
+                `;
+              })()}
               <span class="pill pill-emerald">+4% Communication &amp; Synced to Digital Portfolio &amp; QR</span>
             `
                 : `<p style="font-size:0.88rem; color:var(--ink-muted);">Complete a voice or text response to check speaking speed, filler words, and STAR structure—and sync to your Digital Portfolio &amp; QR.</p>`

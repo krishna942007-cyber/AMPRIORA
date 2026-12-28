@@ -13,6 +13,7 @@ window.AMPRIORA_UI = (function () {
   let heroMotionPaused = false;
   let landingIntroDone = false;
   let dashTab = 'gaps'; // 'gaps' | 'courses' | 'streak'
+  let dashSimBoosts = { verifyTop: false, miniProject: false, roadmapHalf: false };
   let mobileNavOpen = false;
   let showLoginPassword = false;
   let loginEmailDraft = '';
@@ -2135,26 +2136,165 @@ window.AMPRIORA_UI = (function () {
     }
   }
 
+  function celebrate(toastMsg = '') {
+    if (toastMsg) toast(toastMsg);
+    if (typeof document === 'undefined' || !document.body) return;
+    const host = document.createElement('div');
+    host.className = 'amp-celebrate-burst';
+    const colors = ['#1d4ed8', '#0ea5e9', '#0d9488', '#10b981', '#f59e0b', '#a855f7'];
+    for (let i = 0; i < 22; i += 1) {
+      const dot = document.createElement('span');
+      dot.className = 'amp-confetti-dot';
+      const angle = (Math.PI * 2 * i) / 22;
+      const dist = 70 + (i % 4) * 38;
+      dot.style.setProperty('--tx', `${Math.round(Math.cos(angle) * dist)}px`);
+      dot.style.setProperty('--ty', `${Math.round(Math.sin(angle) * dist - 40)}px`);
+      dot.style.setProperty('--rot', `${(i * 47) % 360}deg`);
+      dot.style.background = colors[i % colors.length];
+      dot.style.animationDelay = `${(i % 5) * 35}ms`;
+      host.appendChild(dot);
+    }
+    document.body.appendChild(host);
+    setTimeout(() => {
+      if (host.parentNode) host.parentNode.removeChild(host);
+    }, 1450);
+  }
+
+  function _getDailyEdgeQuestion(sector) {
+    const bank = {
+      Tech: [
+        { q: 'Which SQL clause filters groups AFTER a GROUP BY aggregation?', opts: ['WHERE', 'HAVING', 'ORDER BY', 'LIMIT'], ans: 1, explain: 'WHERE filters rows before grouping; HAVING filters aggregated groups.' },
+        { q: 'Which cache strategy updates the cache only when a requested item misses?', opts: ['Write-through', 'Cache-aside (Lazy loading)', 'Read-behind lock', 'Round-robin cache'], ans: 1, explain: 'Cache-aside reads cache first, queries DB on a miss, then populates cache.' },
+        { q: 'What is the average time complexity of hash-table key lookup in Python dicts?', opts: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'], ans: 0, explain: 'Python dict hashes keys to slots directly for O(1) average lookup.' }
+      ],
+      Banking: [
+        { q: 'Why is Customer Due Diligence (CDD) performed during bank onboarding?', opts: ['To verify identity & assess AML/fraud risk', 'To increase ATM fee limits', 'To skip RBI audits', 'To convert savings into equity'], ans: 0, explain: 'CDD validates identity, beneficial ownership, and money-laundering risk under KYC/AML rules.' },
+        { q: 'If Net Interest Income rises faster than Risk-Weighted Assets, Net Interest Margin (NIM) typically:', opts: ['Decreases', 'Improves', 'Drops to zero', 'Freezes'], ans: 1, explain: 'Higher interest spread earned per unit of earning asset strengthens NIM.' }
+      ],
+      Sports: [
+        { q: 'Which metric best guards against sudden overuse injury when ramping training load?', opts: ['Acute:Chronic Workload Ratio (ACWR)', 'Jersey number average', 'Post-match media clicks', 'Resting shoe weight'], ans: 0, explain: 'Keeping ACWR inside the 0.8–1.3 sweet spot reduces sudden soft-tissue injury risk.' },
+        { q: 'During the final 2 minutes of a close match, what should a coach prioritize?', opts: ['Unplanned trick plays', 'Clear set-piece roles & calm execution cues', 'Zero substitutions under fatigue', 'Ignoring opponent matchups'], ans: 1, explain: 'Simple, rehearsed execution cues minimize unforced errors under high fatigue.' }
+      ],
+      'Dance & Arts': [
+        { q: 'On a live concert stage, why combine warm front fill with cool/amber side booms?', opts: ['Front spots alone flatten faces; side booms add 3D depth and preserve expression clarity', 'Side booms turn off stage mics', 'It hides choreography spacing', 'It disables cue lights'], ans: 0, explain: 'Front fill keeps facial Abhinaya readable while side lighting sculpts body geometry.' },
+        { q: 'What keeps a 12-dancer ensemble visually unified during tempo changes?', opts: ['Ignoring music downbeats', 'Shared breath cues, peripheral spacing & clear Sam resolution', 'Randomizing arm levels', 'Looking down at shoes'], ans: 1, explain: 'Shared breath/visual anchors and synchronized Sam timing lock ensemble cohesion.' }
+      ]
+    };
+    const pool = bank[sector] || bank.Tech;
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const seed = todayKey.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+    return { dateKey: todayKey, sector: sector || 'Tech', ...pool[seed % pool.length] };
+  }
+
+  function _renderSkillRadarSvg(axes) {
+    const items = (Array.isArray(axes) && axes.length >= 3)
+      ? axes.slice(0, 5)
+      : [
+          { label: 'Core Tech', current: 55, target: 85 },
+          { label: 'Projects', current: 50, target: 80 },
+          { label: 'Assessments', current: 45, target: 80 },
+          { label: 'Problem Solving', current: 52, target: 85 },
+          { label: 'Communication', current: 62, target: 80 }
+        ];
+    const cx = 130;
+    const cy = 112;
+    const rMax = 74;
+    const count = items.length;
+    const pointAt = (idx, pct) => {
+      const ang = -Math.PI / 2 + (Math.PI * 2 * idx) / count;
+      const r = (Math.max(12, Math.min(100, pct)) / 100) * rMax;
+      return [cx + Math.cos(ang) * r, cy + Math.sin(ang) * r];
+    };
+    const polyStr = (getter) =>
+      items.map((it, i) => pointAt(i, getter(it)).map((n) => n.toFixed(1)).join(',')).join(' ');
+
+    const rings = [33, 66, 100].map(
+      (pct) => `<polygon points="${polyStr(() => pct)}" fill="none" stroke="var(--border-strong)" stroke-width="1" stroke-opacity="0.55" />`
+    ).join('');
+    const spokes = items.map((_, i) => {
+      const [x, y] = pointAt(i, 100);
+      return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--border-strong)" stroke-width="1" stroke-opacity="0.45" />`;
+    }).join('');
+    const targetPoly = `<polygon points="${polyStr((it) => it.target)}" fill="rgba(29, 78, 216, 0.08)" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 3" />`;
+    const currentPoly = `<polygon points="${polyStr((it) => it.current)}" fill="rgba(13, 148, 136, 0.24)" stroke="#0d9488" stroke-width="2.2" />`;
+    const dots = items.map((it, i) => {
+      const [x, y] = pointAt(i, it.current);
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="#0d9488" stroke="#ffffff" stroke-width="1.4" />`;
+    }).join('');
+    const labels = items.map((it, i) => {
+      const [x, y] = pointAt(i, 122);
+      const shortLbl = it.label.length > 14 ? `${it.label.slice(0, 12)}…` : it.label;
+      const anchor = x < cx - 12 ? 'end' : x > cx + 12 ? 'start' : 'middle';
+      return `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="${anchor}" fill="var(--ink-muted)" font-size="9.5" font-weight="600">${esc(shortLbl)}</text>`;
+    }).join('');
+
+    return `
+      <div class="radar-wrap">
+        <svg viewBox="0 0 260 224" style="width:100%; max-width:270px; height:auto; display:block;" role="img" aria-label="Skill Readiness Radar">
+          ${rings}
+          ${spokes}
+          ${targetPoly}
+          ${currentPoly}
+          ${dots}
+          ${labels}
+        </svg>
+        <div style="display:flex; gap:12px; font-size:0.71rem; color:var(--ink-muted); margin-top:2px;">
+          <span style="display:inline-flex; align-items:center; gap:5px;"><span style="width:9px; height:9px; border-radius:2px; background:#0d9488;"></span>Your Level</span>
+          <span style="display:inline-flex; align-items:center; gap:5px;"><span style="width:9px; height:9px; border-radius:2px; border:1.5px dashed var(--accent);"></span>Target Role</span>
+        </div>
+      </div>
+    `;
+  }
+
   /* ---------------- MODULE 2: UNCLUTTERED DASHBOARD ---------------- */
   function renderDashboard() {
     const st = S.get();
     const company = S.getDreamCompany();
     const readiness = S.computeReadiness(company);
     const verifiedCount = st.profile.skills.filter((s) => s.verified).length;
+    const rank = typeof S.getCareerRank === 'function'
+      ? S.getCareerRank(st.profile.xp)
+      : { level: 1, title: 'Career Explorer', pct: 35, remainingXp: 250, nextTitle: 'Rising Builder', xp: st.profile.xp || 0 };
     const topOpps = (st.postedOpportunities || [])
       .map((o) => ({ ...o, match: S.computeOpportunityMatch(o) }))
       .sort((a, b) => b.match - a.match)
       .slice(0, 2);
 
-    const circumference = 2 * Math.PI * 44;
-    const offset = circumference - (readiness.overallPct / 100) * circumference;
+    const simDelta =
+      (dashSimBoosts.verifyTop ? 9 : 0) +
+      (dashSimBoosts.miniProject ? 7 : 0) +
+      (dashSimBoosts.roadmapHalf ? 10 : 0);
+    const baseScore = readiness.hasTarget ? readiness.overallPct : Math.min(90, 28 + st.profile.skills.length * 4 + verifiedCount * 8);
+    const displayedPct = Math.min(100, baseScore + simDelta);
+    const circumference = 2 * Math.PI * 38;
+    const offset = circumference - (displayedPct / 100) * circumference;
 
     const reqSkillNames = new Set((company.requiredSkills || []).map((s) => s.name.toLowerCase()));
-    const sec = company.sector || 'Tech';
+    const sec = company.sector || (st.profile.skills.some((s) => s.category === 'Banking') ? 'Banking' : 'Tech');
     const tailoredCourses = [
       ...D.recommendedCourses.filter((c) => (c.sector || 'Tech') === sec || reqSkillNames.has((c.matchesSkill || '').toLowerCase())),
       ...D.recommendedCourses.filter((c) => (c.sector || 'Tech') !== sec && !reqSkillNames.has((c.matchesSkill || '').toLowerCase()))
     ].slice(0, 4);
+
+    const dailyQ = _getDailyEdgeQuestion(sec);
+    const dailyDone = typeof S.getDailyChallengeStatus === 'function'
+      ? S.getDailyChallengeStatus(dailyQ.dateKey)
+      : null;
+
+    const radarAxes = readiness.hasTarget && readiness.gaps.length >= 3
+      ? readiness.gaps.slice(0, 5).map((g, idx) => ({
+          label: g.name,
+          current: Math.min(100, g.current + (dashSimBoosts.verifyTop && idx === 0 ? 18 : 0) + (dashSimBoosts.miniProject ? 8 : 0) + (dashSimBoosts.roadmapHalf ? 10 : 0)),
+          target: g.target
+        }))
+      : st.profile.skills.slice(0, 5).map((s, idx) => ({
+          label: s.name,
+          current: Math.min(100, s.level + (dashSimBoosts.verifyTop && idx === 0 ? 15 : 0) + (dashSimBoosts.miniProject ? 7 : 0)),
+          target: 85
+        }));
+
+    const hasPitch = (st.speechScores || []).some((s) => s.module === 'pitch');
+    const slugHandle = st.profile.handle || String(st.profile.name || 'student').toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
     const journeySteps = [
       {
@@ -2193,19 +2333,68 @@ window.AMPRIORA_UI = (function () {
     const nextStep = journeySteps.find((s) => !s.done) || journeySteps[3];
 
     return `
-      <div class="view-header">
-        <div>
-          <span class="pill pill-lime">${ico('compass', 13)} ${readiness.hasTarget ? `${esc(sec)} Field` : 'Student Overview'}</span>
-          <h1 style="margin-top:8px;">${getTimeGreeting()}, ${esc(st.profile.name.split(' ')[0])}</h1>
-          <p>${
-            readiness.hasTarget
-              ? `Target: <strong>${esc(company.company)}</strong> · ${esc(company.role)}`
-              : 'Follow the 4 quick steps below to set your goal, verify your skills, and share your QR portfolio.'
-          }</p>
-        </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
-          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('dream-track')">${ico('target', 15)} ${readiness.hasTarget ? 'Change Goal' : 'Set Career Goal'}</button>
-          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('assessments')">${ico('award', 15)} Take Skill Test</button>
+      <div class="dash-hero-cockpit" data-sector="${esc(sec)}">
+        <div class="dash-cockpit-grid">
+          <div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+              <span class="pill pill-lime">${ico('compass', 13)} ${readiness.hasTarget ? `${esc(sec)} Track` : 'Student Cockpit'}</span>
+              <span class="pill pill-accent">${ico('sparkles', 12)} Tier ${rank.level} · ${esc(rank.title)}</span>
+            </div>
+            <h1 style="font-size:clamp(1.5rem, 2.5vw, 2.05rem); margin:0 0 6px;">${getTimeGreeting()}, ${esc(st.profile.name.split(' ')[0])}</h1>
+            <p style="font-size:0.9rem; color:var(--ink-muted); margin-bottom:12px;">${
+              readiness.hasTarget
+                ? `Target: <strong style="color:var(--ink);">${esc(company.company)}</strong> · ${esc(company.role)}`
+                : 'Your personalized readiness cockpit — complete quick steps below to stand out to recruiters.'
+            }</p>
+            <div style="max-width:420px;">
+              <div style="display:flex; justify-content:space-between; font-size:0.74rem; color:var(--ink-muted); font-weight:600;">
+                <span>${rank.xp} XP · ${st.profile.streakDays}-Day Streak</span>
+                <span>${rank.remainingXp > 0 ? `${rank.remainingXp} XP to ${rank.nextTitle}` : 'Max Rank Reached!'}</span>
+              </div>
+              <div class="cockpit-rank-bar"><div class="cockpit-rank-fill" style="width:${rank.pct}%;"></div></div>
+            </div>
+          </div>
+
+          <div class="cockpit-ring-box">
+            <div class="cockpit-ring-wrap">
+              <svg viewBox="0 0 94 94" style="width:94px; height:94px; transform:rotate(-90deg);">
+                <defs>
+                  <linearGradient id="cockpitRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#1d4ed8"/>
+                    <stop offset="100%" stop-color="#0d9488"/>
+                  </linearGradient>
+                </defs>
+                <circle cx="47" cy="47" r="38" fill="none" stroke="var(--border-strong)" stroke-width="8" stroke-opacity="0.45"/>
+                <circle cx="47" cy="47" r="38" fill="none" stroke="url(#cockpitRingGrad)" stroke-width="8" stroke-linecap="round"
+                  stroke-dasharray="${circumference.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"
+                  style="transition:stroke-dashoffset 0.6s cubic-bezier(0.22,1,0.36,1);"/>
+              </svg>
+              <div class="cockpit-ring-center">
+                <span class="mono gradient-text" style="font-size:1.35rem; font-weight:800; line-height:1;">${displayedPct}%</span>
+                <span style="font-size:0.62rem; color:var(--ink-muted); font-weight:700; text-transform:uppercase; margin-top:2px;">${simDelta > 0 ? 'Simulated' : readiness.hasTarget ? 'Readiness' : 'Profile'}</span>
+              </div>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:5px;">
+              <div style="font-size:0.78rem; font-weight:700; color:var(--ink);">Verified Badges: <span style="color:var(--emerald);">${verifiedCount} / ${st.profile.skills.length}</span></div>
+              <div style="font-size:0.78rem; color:var(--ink-muted);">Roadmap Tasks: <strong>${readiness.doneCount} / ${readiness.totalCount}</strong></div>
+              <div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" style="padding:5px 10px; font-size:0.74rem;" onclick="AMPRIORA_STATE.setView('assessments')">${ico('award', 13)} Verify Skill</button>
+                <button class="btn btn-outline btn-sm" style="padding:5px 10px; font-size:0.74rem;" onclick="AMPRIORA_STATE.setView('dream-track')">${readiness.hasTarget ? 'Goal' : 'Set Goal'}</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="amp-mini-qr-pass">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="mono" style="font-size:0.67rem; color:#5eead4; font-weight:700; letter-spacing:0.06em;">LIVE QR PROOF PASS</span>
+              <span class="pill" style="background:rgba(16,185,129,0.18); color:#6ee7b7; border-color:rgba(16,185,129,0.3); font-size:0.66rem; padding:2px 8px;">${verifiedCount} Verified</span>
+            </div>
+            <div style="font-weight:700; font-size:0.98rem;">${esc(st.profile.name || 'Student Builder')}</div>
+            <div class="mono" style="font-size:0.7rem; color:rgba(203,213,225,0.78); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">/u/${esc(slugHandle)} · Pitch: ${hasPitch ? 'Recorded ✓' : 'Auto-Preview'}</div>
+            <button type="button" class="btn btn-lime btn-sm" style="width:100%; padding:6px 10px; font-size:0.75rem; margin-top:2px;" onclick="AMPRIORA_STATE.setView('portfolio')">
+              ${ico('qr', 14)} Open Portfolio &amp; QR →
+            </button>
+          </div>
         </div>
       </div>
 
@@ -2234,24 +2423,6 @@ window.AMPRIORA_UI = (function () {
             `;
             })
             .join('')}
-        </div>
-      </div>
-
-      <div class="grid-3" style="margin-bottom:24px;">
-        <div class="card">
-          <div style="display:flex; align-items:center; gap:6px; font-size:0.76rem; color:var(--ink-muted); font-weight:700;">${ico('target', 14)} ROLE READINESS</div>
-          <div class="stat-value gradient-text" style="margin:8px 0 4px;">${readiness.hasTarget ? `${readiness.overallPct}%` : '—'}</div>
-          <div style="font-size:0.84rem; color:var(--ink-muted);">${readiness.hasTarget ? `${esc(company.company)} match score` : 'Set a Career Goal to unlock'}</div>
-        </div>
-        <div class="card">
-          <div style="display:flex; align-items:center; gap:6px; font-size:0.76rem; color:var(--ink-muted); font-weight:700;">${ico('award', 14)} VERIFIED BADGES</div>
-          <div class="stat-value" style="margin:8px 0 4px;">${verifiedCount} <span style="font-size:1.05rem; font-weight:500; color:var(--ink-muted);">/ ${st.profile.skills.length}</span></div>
-          <div style="font-size:0.84rem; color:var(--emerald);">Skill tests passed</div>
-        </div>
-        <div class="card">
-          <div style="display:flex; align-items:center; gap:6px; font-size:0.76rem; color:var(--ink-muted); font-weight:700;">${ico('check', 14)} GOAL CHECKLIST</div>
-          <div class="stat-value" style="margin:8px 0 4px;">${readiness.doneCount} <span style="font-size:1.05rem; font-weight:500; color:var(--ink-muted);">/ ${readiness.totalCount}</span></div>
-          <div style="font-size:0.84rem; color:var(--ink-muted);">${readiness.hasTarget ? `${st.profile.streakDays}-day streak · ${st.profile.xp} XP` : 'Pick a goal to unlock tasks'}</div>
         </div>
       </div>
 
@@ -2285,15 +2456,15 @@ window.AMPRIORA_UI = (function () {
         <div class="card" style="display:flex; flex-direction:column; gap:18px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap;">
             <div>
-              <span class="pill pill-accent">3D Skill Chart &amp; Progress</span>
+              <span class="pill pill-accent">Interactive Skill Radar &amp; Simulator</span>
               <h2 style="font-size:1.35rem; margin-top:8px;">${
                 readiness.hasTarget
-                  ? `${esc(company.company)} Readiness (${readiness.overallPct}%)`
-                  : 'Career Goal Readiness (No Goal Selected)'
+                  ? `${esc(company.company)} Fit: ${displayedPct}%${simDelta > 0 ? ` (+${simDelta}% Simulated)` : ''}`
+                  : `Skill Graph Overview (${st.profile.skills.length} Skills)`
               }</h2>
             </div>
             <div class="tab-strip" style="margin-bottom:0;">
-              <button class="tab-btn ${dashTab === 'gaps' ? 'active' : ''}" onclick="AMPRIORA_UI.setDashTab('gaps')">Skill Gaps</button>
+              <button class="tab-btn ${dashTab === 'gaps' ? 'active' : ''}" onclick="AMPRIORA_UI.setDashTab('gaps')">Radar &amp; Gaps</button>
               <button class="tab-btn ${dashTab === 'courses' ? 'active' : ''}" onclick="AMPRIORA_UI.setDashTab('courses')">Courses</button>
               <button class="tab-btn ${dashTab === 'streak' ? 'active' : ''}" onclick="AMPRIORA_UI.setDashTab('streak')">7-Day Streak</button>
             </div>
@@ -2303,11 +2474,8 @@ window.AMPRIORA_UI = (function () {
             dashTab === 'gaps'
               ? `
             <div class="grid-2" style="gap:18px; align-items:center;">
-              <div class="orbit-3d-wrap" style="height:215px; margin-bottom:0;">
-                <canvas id="dash-3d-canvas"></canvas>
-                <span class="orbit-3d-hint">3D Skill Chart</span>
-              </div>
-              <div style="display:flex; flex-direction:column; gap:13px;">
+              ${_renderSkillRadarSvg(radarAxes)}
+              <div style="display:flex; flex-direction:column; gap:12px;">
                 ${
                   readiness.hasTarget
                     ? readiness.gaps
@@ -2315,7 +2483,7 @@ window.AMPRIORA_UI = (function () {
                         .map(
                           (g) => `
                   <div>
-                    <div style="display:flex; justify-content:space-between; font-size:0.86rem; margin-bottom:5px;">
+                    <div style="display:flex; justify-content:space-between; font-size:0.84rem; margin-bottom:5px;">
                       <strong>${esc(g.name)}</strong>
                       <span class="mono" style="color:${g.delta > 12 ? 'var(--coral)' : 'var(--ink-muted)'};">${g.current}% / ${g.target}%</span>
                     </div>
@@ -2327,11 +2495,26 @@ window.AMPRIORA_UI = (function () {
                         )
                         .join('')
                     : `<div style="padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong);">
-                        <strong style="font-size:0.92rem;">No Dream Company Selected Yet</strong>
-                        <p style="font-size:0.82rem; color:var(--ink-muted); margin:6px 0 12px;">You have ${st.profile.skills.length} skill(s) in your profile. Pick a live job posting or set a Personal Career Goal to see your role-fit percentage.</p>
+                        <strong style="font-size:0.9rem;">No Career Goal Selected Yet</strong>
+                        <p style="font-size:0.8rem; color:var(--ink-muted); margin:6px 0 10px;">Select a target role to benchmark your ${st.profile.skills.length} skills against real job criteria.</p>
                         <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('dream-track')">Set Career Goal →</button>
                       </div>`
                 }
+
+                <div style="padding:12px 13px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
+                  <div style="font-size:0.75rem; font-weight:700; color:var(--accent); text-transform:uppercase; letter-spacing:0.04em;">What-If Readiness Simulator</div>
+                  <div class="sim-toggle-row">
+                    <button type="button" class="sim-toggle-pill ${dashSimBoosts.verifyTop ? 'is-active' : ''}" onclick="AMPRIORA_UI.toggleDashSim('verifyTop')">
+                      ${dashSimBoosts.verifyTop ? '✓ ' : '+ '}Verify Top Skill (+9%)
+                    </button>
+                    <button type="button" class="sim-toggle-pill ${dashSimBoosts.miniProject ? 'is-active' : ''}" onclick="AMPRIORA_UI.toggleDashSim('miniProject')">
+                      ${dashSimBoosts.miniProject ? '✓ ' : '+ '}48h Mini Project (+7%)
+                    </button>
+                    <button type="button" class="sim-toggle-pill ${dashSimBoosts.roadmapHalf ? 'is-active' : ''}" onclick="AMPRIORA_UI.toggleDashSim('roadmapHalf')">
+                      ${dashSimBoosts.roadmapHalf ? '✓ ' : '+ '}Roadmap Sprint (+10%)
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           `
@@ -2378,41 +2561,70 @@ window.AMPRIORA_UI = (function () {
           </div>
         </div>
 
-        <div class="card" style="display:flex; flex-direction:column; gap:16px;">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <h3 style="font-size:1.15rem;">Company-Posted Opportunities</h3>
-            <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.setView('opportunities')">Portal →</button>
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="card daily-edge-card" style="display:flex; flex-direction:column; gap:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <span class="pill pill-lime">${ico('sparkles', 12)} Question of the Day · ${esc(dailyQ.sector)}</span>
+              <span class="mono" style="font-size:0.74rem; color:var(--emerald); font-weight:700;">${dailyDone ? `+${dailyDone.xpAward} XP Earned ✓` : '+25 XP'}</span>
+            </div>
+            <div style="font-weight:700; font-size:0.94rem; line-height:1.4;">${esc(dailyQ.q)}</div>
+            <div style="display:flex; flex-direction:column; gap:7px;">
+              ${dailyQ.opts
+                .map((opt, idx) => {
+                  let cls = 'daily-opt-btn';
+                  if (dailyDone) {
+                    if (idx === dailyQ.ans) cls += ' is-correct';
+                    else if (idx === dailyDone.pickedIdx) cls += ' is-wrong';
+                  }
+                  return `<button type="button" class="${cls}" ${dailyDone ? 'disabled' : ''} onclick="AMPRIORA_UI.answerDailyChallenge('${dailyQ.dateKey}', ${idx}, ${dailyQ.ans})">${String.fromCharCode(65 + idx)}. ${esc(opt)}</button>`;
+                })
+                .join('')}
+            </div>
+            ${
+              dailyDone
+                ? `<div style="padding:10px 12px; border-radius:10px; background:var(--bg-subtle); font-size:0.8rem; color:var(--ink-muted);">
+                    <strong style="color:${dailyDone.isCorrect ? 'var(--emerald)' : 'var(--amber)'};">${dailyDone.isCorrect ? 'Spot on!' : 'Good try!'}</strong> ${esc(dailyQ.explain)}
+                  </div>`
+                : ''
+            }
           </div>
-          ${
-            topOpps.length === 0
-              ? `<div style="padding:18px; border-radius:14px; background:var(--bg-subtle); border:1px dashed var(--border-strong); text-align:center;">
-                  <div style="font-weight:700; margin-bottom:4px;">No company openings posted yet</div>
-                  <div style="font-size:0.84rem; color:var(--ink-muted); margin-bottom:12px;">Verified company &amp; mentor openings will appear here once published.</div>
-                  <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
-                    <button class="btn btn-outline btn-sm" onclick="AMPRIORA_CAREER.setOppTab('teams'); AMPRIORA_STATE.setView('opportunities')">Find Teammates →</button>
-                    <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('dream-track')">Explore Career Goal →</button>
-                  </div>
-                </div>`
-              : `<div style="display:flex; flex-direction:column; gap:12px;">
-                  ${topOpps
-                    .map(
-                      (o) => `
-                    <div style="padding:14px 16px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border);">
-                      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                        <span class="pill pill-emerald">${o.match}% Match</span>
-                        <span class="mono" style="font-size:0.75rem; color:var(--ink-faint);">${esc(o.deadline)}</span>
-                      </div>
-                      <div style="font-weight:700; font-size:0.95rem;">${esc(o.title)}</div>
-                      <div style="font-size:0.82rem; color:var(--ink-muted); margin-top:2px;">${esc(o.org)} · ${esc(o.stipend)}</div>
+
+          <div class="card" style="display:flex; flex-direction:column; gap:16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <h3 style="font-size:1.1rem;">Company-Posted Opportunities</h3>
+              <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.setView('opportunities')">Portal →</button>
+            </div>
+            ${
+              topOpps.length === 0
+                ? `<div style="padding:16px; border-radius:14px; background:var(--bg-subtle); border:1px dashed var(--border-strong); text-align:center;">
+                    <div style="font-weight:700; margin-bottom:4px;">No company openings posted yet</div>
+                    <div style="font-size:0.82rem; color:var(--ink-muted); margin-bottom:10px;">Verified company &amp; mentor openings will appear here once published.</div>
+                    <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+                      <button class="btn btn-outline btn-sm" onclick="AMPRIORA_CAREER.setOppTab('teams'); AMPRIORA_STATE.setView('opportunities')">Find Teammates →</button>
+                      <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('dream-track')">Explore Career Goal →</button>
                     </div>
-                  `
-                    )
-                    .join('')}
-                </div>`
-          }
-          <div style="margin-top:auto; padding-top:10px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:0.84rem; color:var(--ink-muted);">Latest: ${esc(st.activityLog[0]?.text || 'Active today')}</span>
-            <button class="btn btn-lime btn-sm" onclick="AMPRIORA_STATE.setView('portfolio')">Digital Portfolio</button>
+                  </div>`
+                : `<div style="display:flex; flex-direction:column; gap:12px;">
+                    ${topOpps
+                      .map(
+                        (o) => `
+                      <div style="padding:14px 16px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border);">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                          <span class="pill pill-emerald">${o.match}% Match</span>
+                          <span class="mono" style="font-size:0.75rem; color:var(--ink-faint);">${esc(o.deadline)}</span>
+                        </div>
+                        <div style="font-weight:700; font-size:0.95rem;">${esc(o.title)}</div>
+                        <div style="font-size:0.82rem; color:var(--ink-muted); margin-top:2px;">${esc(o.org)} · ${esc(o.stipend)}</div>
+                      </div>
+                    `
+                      )
+                      .join('')}
+                  </div>`
+            }
+            <div style="margin-top:auto; padding-top:10px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-size:0.82rem; color:var(--ink-muted);">Latest: ${esc(st.activityLog[0]?.text || 'Active today')}</span>
+              <button class="btn btn-lime btn-sm" onclick="AMPRIORA_STATE.setView('portfolio')">Digital Portfolio</button>
+            </div>
           </div>
         </div>
       </div>
@@ -4266,6 +4478,21 @@ ${gapLines}
       }
     },
     setDashTab: (tab) => { dashTab = tab; render(); },
+    toggleDashSim: (key) => {
+      if (key in dashSimBoosts) {
+        dashSimBoosts[key] = !dashSimBoosts[key];
+        render();
+      }
+    },
+    answerDailyChallenge: (dateKey, pickedIdx, correctIdx) => {
+      if (typeof S.completeDailyChallenge !== 'function') return;
+      const isCorrect = Number(pickedIdx) === Number(correctIdx);
+      const res = S.completeDailyChallenge(dateKey, Number(pickedIdx), isCorrect);
+      if (res && !res.alreadyDone) {
+        celebrate(isCorrect ? `Correct! +${res.xpAward} XP added!` : `Practiced today's challenge! +${res.xpAward} XP added.`);
+      }
+    },
+    celebrate,
     openDeleteAccountModal,
     render
   };

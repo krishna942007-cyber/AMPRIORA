@@ -3228,6 +3228,59 @@ window.AMPRIORA_STATE = (function () {
     };
   }
 
+  function getCareerRank(xpValue) {
+    const xp = Math.max(0, Number(xpValue) || 0);
+    const tiers = [
+      { level: 1, title: 'Career Explorer', min: 0, max: 500, badge: 'Tier 1' },
+      { level: 2, title: 'Rising Builder', min: 500, max: 1500, badge: 'Tier 2' },
+      { level: 3, title: 'Verified Contender', min: 1500, max: 3000, badge: 'Tier 3' },
+      { level: 4, title: 'Recruiter Ready', min: 3000, max: 6000, badge: 'Tier 4' }
+    ];
+    const current = tiers.slice().reverse().find((t) => xp >= t.min) || tiers[0];
+    const span = Math.max(1, current.max - current.min);
+    const pct = current.level === 4 ? Math.min(100, Math.round(((xp - current.min) / span) * 100)) : Math.min(100, Math.round(((xp - current.min) / span) * 100));
+    const nextTier = tiers.find((t) => t.level === current.level + 1) || null;
+    return {
+      ...current,
+      xp,
+      pct,
+      nextTitle: nextTier ? nextTier.title : 'Top Tier',
+      remainingXp: nextTier ? Math.max(0, nextTier.min - xp) : 0
+    };
+  }
+
+  function getDailyChallengeStatus(dateKey) {
+    const emailKey = String(state.profile?.email || 'guest').trim().toLowerCase();
+    try {
+      const raw = localStorage.getItem(`amp_daily_edge_${emailKey}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.dateKey === dateKey ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function completeDailyChallenge(dateKey, pickedIdx, isCorrect) {
+    const existing = getDailyChallengeStatus(dateKey);
+    if (existing) return { alreadyDone: true, ...existing };
+    const xpAward = isCorrect ? 25 : 10;
+    const record = { dateKey, pickedIdx, isCorrect: Boolean(isCorrect), xpAward };
+    const emailKey = String(state.profile?.email || 'guest').trim().toLowerCase();
+    try {
+      localStorage.setItem(`amp_daily_edge_${emailKey}`, JSON.stringify(record));
+    } catch (_) {}
+    state.profile.xp = (Number(state.profile.xp) || 0) + xpAward;
+    state.activityLog.unshift({
+      text: isCorrect ? `Solved Daily Challenge (+${xpAward} XP)` : `Practiced Daily Challenge (+${xpAward} XP)`,
+      time: 'Just now',
+      type: 'roadmap'
+    });
+    _syncProfileToBackend();
+    notify();
+    return { alreadyDone: false, ...record };
+  }
+
   function shuffleExamQuestions(questions) {
     const list = (Array.isArray(questions) ? questions : []).map((q) => {
       const cloned = { ...q };
@@ -5188,6 +5241,9 @@ window.AMPRIORA_STATE = (function () {
     deleteOwnAccount,
     submitMentorVerificationProof,
     hydrateFromBackend,
+    getCareerRank,
+    getDailyChallengeStatus,
+    completeDailyChallenge,
     shuffleExamQuestions,
     getProctorCooldownRemaining,
     setProctorCooldown,

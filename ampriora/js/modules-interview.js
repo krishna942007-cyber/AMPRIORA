@@ -88,6 +88,24 @@ window.AMPRIORA_INTERVIEW = (function () {
     return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   }
 
+  function _analyzeStarSignals(text) {
+    const t = String(text || '').toLowerCase();
+    return {
+      s: /\b(during|when|project|internship|college|team|company|role|semester|hackathon|while|in my)\b/.test(t),
+      t: /\b(task|goal|needed|responsible|assigned|challenge|problem|issue|objective|required|deadline)\b/.test(t),
+      a: /\b(built|created|designed|implemented|developed|led|wrote|refactored|analyzed|optimized|configured|automated|used)\b/.test(t),
+      r: /\d+%|\b(reduced|improved|increased|saved|achieved|result|outcome|impact|faster|zero|passed|delivered)\b/.test(t)
+    };
+  }
+
+  function _syncStarPillsDom(text) {
+    const sig = _analyzeStarSignals(text);
+    ['s', 't', 'a', 'r'].forEach((k) => {
+      const el = document.getElementById(`star-pill-${k}`);
+      if (el) el.classList.toggle('is-lit', Boolean(sig[k]));
+    });
+  }
+
   function _clearAptTimer() {
     if (aptClockTimer) {
       clearInterval(aptClockTimer);
@@ -299,13 +317,28 @@ window.AMPRIORA_INTERVIEW = (function () {
           <div>
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px; flex-wrap:wrap;">
               <label class="field-label" style="margin-bottom:0;">Your Response</label>
-              <div style="display:flex; gap:6px; align-items:center;">
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                ${
+                  activeVoiceTarget === 'hr'
+                    ? `<span class="studio-wave" aria-label="Voice listening"><span class="studio-wave-bar"></span><span class="studio-wave-bar"></span><span class="studio-wave-bar"></span><span class="studio-wave-bar"></span><span class="studio-wave-bar"></span></span>`
+                    : ''
+                }
                 <button type="button" class="btn btn-ghost btn-sm" id="hr-clear-btn" onclick="AMPRIORA_INTERVIEW.clearHrAnswer()">Clear</button>
                 <button type="button" class="btn btn-sm ${activeVoiceTarget === 'hr' ? 'btn-coral' : 'btn-outline'}" onclick="AMPRIORA_INTERVIEW.toggleInterviewVoice('hr')">
                   ${activeVoiceTarget === 'hr' ? '⏹ Stop Mic' : '🎙 Speak Answer'}
                 </button>
               </div>
             </div>
+            ${(() => {
+              const star = _analyzeStarSignals(hrAnswer);
+              return `
+              <div class="star-live-row" id="star-live-row" aria-label="Live STAR structure detector">
+                <span class="star-pill ${star.s ? 'is-lit' : ''}" id="star-pill-s">S · Situation</span>
+                <span class="star-pill ${star.t ? 'is-lit' : ''}" id="star-pill-t">T · Task</span>
+                <span class="star-pill ${star.a ? 'is-lit' : ''}" id="star-pill-a">A · Action</span>
+                <span class="star-pill ${star.r ? 'is-lit' : ''}" id="star-pill-r">R · Result / Metric</span>
+              </div>`;
+            })()}
             <textarea class="textarea" rows="5" id="hr-answer-box" placeholder="Draft or speak your response using Present → Past → Future or STAR..."
               oninput="AMPRIORA_INTERVIEW.setHrAnswer(this.value)">${esc(hrAnswer)}</textarea>
           </div>
@@ -1231,6 +1264,7 @@ window.AMPRIORA_INTERVIEW = (function () {
     selectHr: (id) => { activeHrId = id; hrFeedback = null; window.AMPRIORA_UI.render(); },
     setHrAnswer: (v) => {
       hrAnswer = v;
+      _syncStarPillsDom(v);
       if (!String(v || '').trim()) {
         hrFeedback = {
           score: 0,
