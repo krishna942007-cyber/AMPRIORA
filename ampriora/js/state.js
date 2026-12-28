@@ -273,12 +273,17 @@ window.AMPRIORA_STATE = (function () {
           }
         }
         if (Array.isArray(data.skills)) {
-          state.profile.skills = data.skills.map((s) => ({
+          const rawMapped = data.skills.map((s) => ({
             name: s.name,
             level: Number(s.level) || 60,
             category: s.category || 'Technical',
             verified: Boolean(s.verified)
           }));
+          const deduped = _cleanAndDedupeSkills(rawMapped);
+          state.profile.skills = deduped;
+          if (deduped.length < rawMapped.length && state.authRole === 'student') {
+            setTimeout(() => _syncProfileToBackend(), 120);
+          }
         }
         if (Array.isArray(data.items)) {
           const projects = [];
@@ -1179,7 +1184,13 @@ window.AMPRIORA_STATE = (function () {
         base = {
           ...base,
           ...parsed,
-          profile: { ...base.profile, ...(parsed.profile || {}) },
+          profile: {
+            ...base.profile,
+            ...(parsed.profile || {}),
+            skills: _cleanAndDedupeSkills(
+              parsed.profile && Array.isArray(parsed.profile.skills) ? parsed.profile.skills : base.profile.skills
+            )
+          },
           mentorProfile: { ...base.mentorProfile, ...(parsed.mentorProfile || {}) },
           adminProfile: { ...base.adminProfile, ...(parsed.adminProfile || {}) },
           mentorData: { ...base.mentorData, ...(parsed.mentorData || {}) },
@@ -2492,55 +2503,84 @@ window.AMPRIORA_STATE = (function () {
     ['python', 'Python', 'Language', 76],
     ['java', 'Java', 'Language', 74],
     ['c++', 'C++', 'Language', 72],
-    ['c#', 'C# / .NET', 'Language', 72],
+    ['c#', 'C# & .NET', 'Language', 72],
+    ['.net', 'C# & .NET', 'Language', 72],
+    ['asp.net', 'C# & .NET', 'Language', 72],
     ['golang', 'Go & Microservices', 'Backend', 74],
     ['rust', 'Rust', 'Language', 72],
     ['react', 'JavaScript & React', 'Frontend', 80],
     ['next.js', 'JavaScript & React', 'Frontend', 78],
+    ['nextjs', 'JavaScript & React', 'Frontend', 78],
     ['javascript', 'JavaScript & React', 'Frontend', 78],
     ['typescript', 'TypeScript', 'Frontend', 78],
     ['html', 'HTML & CSS UI', 'Frontend', 76],
+    ['css', 'HTML & CSS UI', 'Frontend', 74],
     ['tailwind', 'HTML & CSS UI', 'Frontend', 76],
-    ['node', 'Node.js & APIs', 'Backend', 74],
-    ['express', 'Node.js & APIs', 'Backend', 74],
+    ['node', 'Node.js & Backend', 'Backend', 76],
+    ['node.js', 'Node.js & Backend', 'Backend', 76],
+    ['nodejs', 'Node.js & Backend', 'Backend', 76],
+    ['express', 'Node.js & Backend', 'Backend', 74],
     ['fastapi', 'FastAPI / Python Backend', 'Backend', 75],
     ['django', 'Django / Python Backend', 'Backend', 74],
     ['flask', 'Flask / Python Backend', 'Backend', 74],
-    ['spring', 'Spring Boot / Java', 'Backend', 75],
-    ['system design', 'System Design', 'Architecture', 66],
+    ['spring boot', 'Spring Boot / Java', 'Backend', 76],
+    ['spring', 'Spring Boot / Java', 'Backend', 74],
+    ['rest api', 'REST APIs & Microservices', 'Backend', 76],
+    ['restful', 'REST APIs & Microservices', 'Backend', 74],
+    ['system design', 'System Design', 'Architecture', 68],
+    ['oop', 'OOP & Core CS', 'Core CS', 76],
     ['dsa', 'Data Structures & Algorithms', 'CS Core', 75],
     ['algorithm', 'Data Structures & Algorithms', 'CS Core', 75],
+    ['algorithms', 'Data Structures & Algorithms', 'CS Core', 75],
     ['data structures', 'Data Structures & Algorithms', 'CS Core', 75],
-    ['docker', 'Cloud & Distributed Systems', 'Cloud', 68],
+    ['sdlc', 'Software Engineering & Agile', 'Core CS', 72],
+    ['agile', 'Software Engineering & Agile', 'Core CS', 72],
+    ['selenium', 'QA & Test Automation', 'Technical', 74],
+    ['docker', 'Cloud & Distributed Systems', 'Cloud', 70],
     ['kubernetes', 'Cloud & Distributed Systems', 'Cloud', 70],
-    ['aws', 'Cloud & Distributed Systems', 'Cloud', 68],
+    ['aws', 'Cloud & Distributed Systems', 'Cloud', 70],
     ['azure', 'Cloud & Distributed Systems', 'Cloud', 68],
     ['gcp', 'Cloud & Distributed Systems', 'Cloud', 68],
     ['linux', 'Linux & DevOps', 'Cloud', 72],
     ['git', 'Git & CI/CD', 'Technical', 74],
     ['ci/cd', 'Git & CI/CD', 'Technical', 72],
-    ['pytorch', 'Machine Learning & PyTorch', 'AI/ML', 72],
-    ['tensorflow', 'Machine Learning & PyTorch', 'AI/ML', 72],
-    ['machine learning', 'Machine Learning & PyTorch', 'AI/ML', 72],
-    ['deep learning', 'Machine Learning & PyTorch', 'AI/ML', 72],
-    ['sql', 'SQL & Data Analytics', 'Technical', 74],
-    ['mysql', 'SQL & Data Analytics', 'Technical', 74],
-    ['postgresql', 'SQL & Data Analytics', 'Technical', 74],
+    ['pytorch', 'Machine Learning & PyTorch', 'AI/ML', 74],
+    ['tensorflow', 'Machine Learning & PyTorch', 'AI/ML', 74],
+    ['scikit-learn', 'Machine Learning & PyTorch', 'AI/ML', 76],
+    ['machine learning', 'Machine Learning & PyTorch', 'AI/ML', 74],
+    ['deep learning', 'Machine Learning & PyTorch', 'AI/ML', 74],
+    ['pandas', 'Data Science (Pandas/NumPy)', 'Technical', 76],
+    ['numpy', 'Data Science (Pandas/NumPy)', 'Technical', 76],
+    ['sql', 'SQL & Data Analytics', 'Technical', 76],
+    ['mysql', 'SQL & Data Analytics', 'Technical', 76],
+    ['postgresql', 'SQL & Data Analytics', 'Technical', 76],
+    ['dbms', 'SQL & Data Analytics', 'Technical', 74],
     ['mongodb', 'NoSQL & Databases', 'Technical', 72],
     ['redis', 'Caching & Redis', 'Architecture', 72],
     ['power bi', 'BI & Data Visualization', 'Technical', 74],
     ['tableau', 'BI & Data Visualization', 'Technical', 74],
-    ['excel', 'MS Excel & Modeling', 'Banking', 75],
     ['figma', 'UI/UX Design', 'Frontend', 74],
-    ['security', 'Network Security & IAM', 'Technical', 70],
+    ['flutter', 'Flutter & Mobile Apps', 'Frontend', 76],
+    ['dart', 'Flutter & Mobile Apps', 'Frontend', 72],
+    ['kotlin', 'Kotlin & Android', 'Frontend', 76],
+    ['swift', 'Swift & iOS', 'Frontend', 76],
+    ['php', 'PHP Web Dev', 'Backend', 72],
     ['cybersecurity', 'Network Security & IAM', 'Technical', 72],
+    ['network security', 'Network Security & IAM', 'Technical', 72],
+    ['advance excel', 'MS Excel & Modeling', 'Banking', 74],
+    ['advanced excel', 'MS Excel & Modeling', 'Banking', 76],
+    ['ms excel', 'MS Excel & Modeling', 'Banking', 75],
+    ['microsoft excel', 'MS Excel & Modeling', 'Banking', 75],
     ['kyc', 'KYC & Compliance Operations', 'Banking', 72],
     ['aml', 'KYC & Compliance Operations', 'Banking', 72],
-    ['credit', 'Credit & Risk Analytics', 'Banking', 72],
     ['banking', 'Banking & Financial Literacy', 'Banking', 74],
-    ['finance', 'Financial Risk & Accounting', 'Banking', 70],
+    ['financial analysis', 'Financial Risk & Accounting', 'Banking', 74],
+    ['financial modeling', 'Financial Risk & Accounting', 'Banking', 74],
     ['accounting', 'Financial Risk & Accounting', 'Banking', 72],
+    ['valuation', 'Financial Risk & Accounting', 'Banking', 76],
+    ['tally prime', 'Tally & GST Accounting', 'Banking', 76],
     ['tally', 'Tally & GST Accounting', 'Banking', 74],
+    ['gst', 'Tally & GST Accounting', 'Banking', 72],
     ['audit', 'Audit & Regulatory Compliance', 'Banking', 72],
     ['nism', 'Capital Markets & NISM', 'Banking', 74],
     ['mutual fund', 'Wealth & Mutual Funds', 'Banking', 72],
@@ -2550,45 +2590,114 @@ window.AMPRIORA_STATE = (function () {
     ['cricket', 'Team Sports & Athletics', 'Sports', 74],
     ['badminton', 'Team Sports & Athletics', 'Sports', 74],
     ['basketball', 'Team Sports & Athletics', 'Sports', 74],
-    ['coaching', 'Sports Coaching & Strategy', 'Sports', 74],
+    ['sports coaching', 'Sports Coaching & Strategy', 'Sports', 74],
     ['choreography', 'Dance & Stage Choreography', 'Dance & Arts', 76],
     ['bharatanatyam', 'Classical & Contemporary Dance', 'Dance & Arts', 78],
     ['kathak', 'Classical & Contemporary Dance', 'Dance & Arts', 78],
     ['dance', 'Dance & Stage Choreography', 'Dance & Arts', 74],
     ['leadership', 'Leadership & Communication', 'Soft Skills', 76],
     ['communication', 'Communication & STAR', 'Soft Skills', 78],
-    ['c#', 'C# & .NET', 'Full-Stack & Systems', 74],
-    ['.net', 'C# & .NET', 'Full-Stack & Systems', 74],
-    ['asp.net', 'C# & .NET', 'Full-Stack & Systems', 74],
-    ['php', 'PHP Web Dev', 'Full-Stack & Systems', 72],
-    ['flutter', 'Flutter & Mobile Apps', 'Full-Stack & Systems', 76],
-    ['dart', 'Flutter & Mobile Apps', 'Full-Stack & Systems', 72],
-    ['kotlin', 'Kotlin & Android', 'Full-Stack & Systems', 76],
-    ['swift', 'Swift & iOS', 'Full-Stack & Systems', 76],
-    ['node.js', 'Node.js & Backend', 'Full-Stack & Systems', 76],
-    ['nodejs', 'Node.js & Backend', 'Full-Stack & Systems', 76],
-    ['express', 'Node.js & Backend', 'Full-Stack & Systems', 74],
-    ['django', 'Python & FastAPI', 'Full-Stack & Systems', 76],
-    ['flask', 'Python & FastAPI', 'Full-Stack & Systems', 74],
-    ['spring boot', 'Java & OOP', 'Full-Stack & Systems', 78],
-    ['rest api', 'REST APIs & Microservices', 'Full-Stack & Systems', 76],
-    ['restful', 'REST APIs & Microservices', 'Full-Stack & Systems', 74],
-    ['oop', 'OOP & Core CS', 'Core CS', 76],
-    ['dbms', 'DBMS & SQL', 'Data & AI', 76],
-    ['sdlc', 'Software Engineering & Agile', 'Core CS', 72],
-    ['agile', 'Software Engineering & Agile', 'Core CS', 72],
-    ['selenium', 'QA & Test Automation', 'Full-Stack & Systems', 74],
-    ['pandas', 'Data Science (Pandas/NumPy)', 'Data & AI', 76],
-    ['numpy', 'Data Science (Pandas/NumPy)', 'Data & AI', 76],
-    ['scikit-learn', 'Machine Learning', 'Data & AI', 78],
-    ['advance excel', 'MS Excel & Modeling', 'Banking', 74],
-    ['advanced excel', 'MS Excel & Modeling', 'Banking', 76],
-    ['ms word', 'MS Office & Documentation', 'Soft Skills', 72],
-    ['powerpoint', 'Presentation & Communication', 'Soft Skills', 72],
-    ['tally prime', 'Tally & GST Accounting', 'Banking', 76],
-    ['gst', 'Tally & GST Accounting', 'Banking', 72],
-    ['valuation', 'Financial Risk & Accounting', 'Banking', 76]
+    ['powerpoint', 'Presentation & Communication', 'Soft Skills', 72]
   ];
+
+  const SKILL_ALIAS_MAP = {
+    js: 'JavaScript & React',
+    javascript: 'JavaScript & React',
+    react: 'JavaScript & React',
+    reactjs: 'JavaScript & React',
+    'react.js': 'JavaScript & React',
+    nextjs: 'JavaScript & React',
+    'next.js': 'JavaScript & React',
+    ts: 'TypeScript',
+    typescript: 'TypeScript',
+    py: 'Python',
+    python: 'Python',
+    node: 'Node.js & Backend',
+    nodejs: 'Node.js & Backend',
+    'node.js': 'Node.js & Backend',
+    express: 'Node.js & Backend',
+    expressjs: 'Node.js & Backend',
+    'node.js & apis': 'Node.js & Backend',
+    'node.js & backend': 'Node.js & Backend',
+    fastapi: 'FastAPI / Python Backend',
+    django: 'Django / Python Backend',
+    flask: 'Flask / Python Backend',
+    'python & fastapi': 'FastAPI / Python Backend',
+    sql: 'SQL & Data Analytics',
+    mysql: 'SQL & Data Analytics',
+    postgres: 'SQL & Data Analytics',
+    postgresql: 'SQL & Data Analytics',
+    dbms: 'SQL & Data Analytics',
+    'dbms & sql': 'SQL & Data Analytics',
+    html: 'HTML & CSS UI',
+    css: 'HTML & CSS UI',
+    html5: 'HTML & CSS UI',
+    css3: 'HTML & CSS UI',
+    'html & css': 'HTML & CSS UI',
+    tailwind: 'HTML & CSS UI',
+    tailwindcss: 'HTML & CSS UI',
+    git: 'Git & CI/CD',
+    github: 'Git & CI/CD',
+    'ci/cd': 'Git & CI/CD',
+    dsa: 'Data Structures & Algorithms',
+    'c# / .net': 'C# & .NET',
+    'c#': 'C# & .NET',
+    '.net': 'C# & .NET',
+    'power bi': 'BI & Data Visualization',
+    tableau: 'BI & Data Visualization',
+    excel: 'MS Excel & Modeling',
+    'ms excel': 'MS Excel & Modeling',
+    'advanced excel': 'MS Excel & Modeling',
+    communication: 'Communication & STAR',
+    leadership: 'Leadership & Communication'
+  };
+
+  const SKILL_NOISE_PREFIX_RE = /^(?:(?:programming|technical|core|key|soft|web|backend|frontend|cloud|other|domain)\s+)*(?:languages?|skills?|frameworks?|libraries|tools?|databases?|technologies|tech\s*stack|competencies|coursework)\s*[:\-–]?\s*/i;
+  const SKILL_STOPWORDS_RE = /^(?:skills?|tools?|languages?|frameworks?|frameworks\s*&?\s*libraries|technologies|technical|core|soft|none|n\/a|programming|programming\s+languages?|web\s+development|development|databases?|concepts?|basics|others?|etc)$/i;
+
+  function _buildKeywordRegex(kw) {
+    const escaped = String(kw || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (/^[a-z0-9]+$/i.test(kw)) {
+      return new RegExp(`\\b${escaped}\\b`, 'i');
+    }
+    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?=$|[^a-z0-9+#])`, 'i');
+  }
+
+  function _canonicalizeSkillName(rawName) {
+    let clean = String(rawName || '')
+      .replace(/^[^a-zA-Z0-9+#.]+|[^a-zA-Z0-9+#.)]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    clean = clean.replace(SKILL_NOISE_PREFIX_RE, '').trim();
+    if (!clean || SKILL_STOPWORDS_RE.test(clean)) return '';
+    const isSingleLang = /^[CR]$/i.test(clean);
+    if ((!isSingleLang && clean.length < 2) || clean.length > 42) return '';
+    const mapped = SKILL_ALIAS_MAP[clean.toLowerCase()];
+    return mapped || clean;
+  }
+
+  function _cleanAndDedupeSkills(skillsArr) {
+    const byName = new Map();
+    (Array.isArray(skillsArr) ? skillsArr : []).forEach((item) => {
+      const rawName = typeof item === 'string' ? item : item?.name;
+      const canon = _canonicalizeSkillName(rawName);
+      if (!canon) return;
+      const key = canon.toLowerCase();
+      const lvl = Math.min(99, Math.max(35, Number(item?.level) || 72));
+      const ver = Boolean(item?.verified);
+      const cat = _guessSkillCategory(canon) !== 'Technical'
+        ? _guessSkillCategory(canon)
+        : (item?.category || _guessSkillCategory(canon));
+      const existing = byName.get(key);
+      if (existing) {
+        existing.level = Math.max(existing.level, lvl);
+        existing.verified = existing.verified || ver;
+      } else {
+        byName.set(key, { name: canon, level: lvl, verified: ver, category: cat });
+      }
+    });
+    return Array.from(byName.values());
+  }
 
   function _cleanResumeLine(line) {
     return (line || '')
@@ -2602,7 +2711,7 @@ window.AMPRIORA_STATE = (function () {
     const lower = (text || '').toLowerCase();
     const stack = [];
     RESUME_SKILL_DICTIONARY.forEach(([kw, label]) => {
-      if (lower.includes(kw) && !stack.includes(label)) {
+      if (_buildKeywordRegex(kw).test(lower) && !stack.includes(label)) {
         stack.push(label);
       }
     });
@@ -2614,23 +2723,23 @@ window.AMPRIORA_STATE = (function () {
     if (/(bank|finance|kyc|aml|credit|tally|gst|audit|risk|accounting|nism|sebi|excel)/i.test(lower)) return 'Banking';
     if (/(sport|cricket|football|athletic|badminton|basketball|coach|fitness|yoga)/i.test(lower)) return 'Sports';
     if (/(dance|choreo|kathak|bharatanatyam|ballet|hip hop|stage)/i.test(lower)) return 'Dance & Arts';
-    if (/(communicat|leader|public speaking|teamwork|management|negotiation)/i.test(lower)) return 'Soft Skills';
+    if (/(communicat|leader|public speaking|teamwork|management|negotiation|presentation)/i.test(lower)) return 'Soft Skills';
     return 'Technical';
   }
 
   function _pushUniqueSkill(skillsArr, name, level = 72, category) {
-    const clean = String(name || '').replace(/^[^a-zA-Z0-9+#]+|[^a-zA-Z0-9+#.)]+$/g, '').trim();
-    const isSingleLang = /^[CR]$/i.test(clean);
-    if (!clean || (!isSingleLang && clean.length < 2) || clean.length > 42 || /^(skills?|tools?|languages?|frameworks?|technologies|technical|core|soft|none|n\/a)$/i.test(clean)) {
-      return;
-    }
-    if (!skillsArr.some((s) => s.name.toLowerCase() === clean.toLowerCase())) {
+    const clean = _canonicalizeSkillName(name);
+    if (!clean) return;
+    const existing = skillsArr.find((s) => s.name.toLowerCase() === clean.toLowerCase());
+    if (!existing) {
       skillsArr.push({
         name: clean,
         level,
         verified: false,
         category: category || _guessSkillCategory(clean)
       });
+    } else if (level > existing.level) {
+      existing.level = level;
     }
   }
 
@@ -2763,16 +2872,7 @@ window.AMPRIORA_STATE = (function () {
 
     const skills = [];
     RESUME_SKILL_DICTIONARY.forEach(([kw, label, cat, lvl]) => {
-      const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      let kwRegex;
-      if (/^[a-z0-9]+$/i.test(kw) && kw.length <= 4) {
-        kwRegex = new RegExp(`\\b${escaped}\\b`, 'i');
-      } else if (kw.length <= 4) {
-        kwRegex = new RegExp(`(?:^|[^a-z0-9])${escaped}(?=$|[^a-z0-9])`, 'i');
-      } else {
-        kwRegex = new RegExp(escaped, 'i');
-      }
-      if (kwRegex.test(lower)) {
+      if (_buildKeywordRegex(kw).test(lower)) {
         _pushUniqueSkill(skills, label, lvl, cat);
       }
     });
@@ -3029,7 +3129,7 @@ window.AMPRIORA_STATE = (function () {
       portfolioUrl,
       gpa: extractedGpa,
       location: extractedLocation,
-      skills,
+      skills: _cleanAndDedupeSkills(skills),
       projects,
       experience,
       education,
@@ -3056,7 +3156,7 @@ window.AMPRIORA_STATE = (function () {
           existing.level = Math.max(existing.level, skillObj.level);
         }
       });
-      state.profile.skills = mergedSkills;
+      state.profile.skills = _cleanAndDedupeSkills(mergedSkills);
       state.profile.projects = parsed.projects.map((p) => ({ ...p, stack: [...p.stack] }));
       state.profile.experience = parsed.experience.map((e) => ({ ...e, bullets: [...e.bullets] }));
       state.profile.achievements = (parsed.achievements || []).slice();

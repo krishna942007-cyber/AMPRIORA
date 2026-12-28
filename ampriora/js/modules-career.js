@@ -251,6 +251,7 @@ window.AMPRIORA_CAREER = (function () {
           <div class="prof-skills-toolbar">
             <div class="tab-strip" style="margin-bottom:0;">
               ${catGroups
+                .filter((cg) => cg === 'All' || cg === skillCatFilter || countForGroup(cg) > 0)
                 .map(
                   (cg) => `
                 <button class="tab-btn ${skillCatFilter === cg ? 'active' : ''}"
