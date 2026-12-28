@@ -3640,3 +3640,47 @@ html.amp-io-ready .amp-scroll-reveal.is-revealed {
   50% { transform: translateX(70%); }
   100% { transform: translateX(240%); }
 }
+
+/* ---------- Proctored Exam Lock & Anti-Cheating Shield ---------- */
+body.amp-exam-locked .site-ai-fab,
+body.amp-exam-locked .site-ai-panel,
+body.amp-exam-locked #ai-coach-topbar-btn {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+body.amp-exam-locked .bix-q-card,
+body.amp-exam-locked .bix-q-stem,
+body.amp-exam-locked .bix-opt-btn,
+body.amp-exam-locked .quiz-opt,
+body.amp-exam-locked .amp-exam-surface,
+body.amp-exam-locked .modal-card h3 {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+body.amp-exam-locked #short-ans-input,
+body.amp-exam-locked .bix-rough-note {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+.proctor-bar.is-danger {
+  border-color: rgba(220, 38, 38, 0.55);
+  background: rgba(220, 38, 38, 0.12);
+}
+
+.proctor-shield-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(220, 38, 38, 0.08);
+  border: 1px solid rgba(220, 38, 38, 0.28);
+  color: var(--ink);
+  font-size: 0.8rem;
+  margin-bottom: 12px;
+}

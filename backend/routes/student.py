@@ -434,6 +434,7 @@ def delete_track(track_id: str, user: dict = Depends(get_current_user)) -> dict:
 
 @router.post("/assessments/record")
 def record_assessment(payload: AssessmentRecordRequest, user: dict = Depends(get_current_user)) -> dict:
+    effective_passed = bool(payload.passed and payload.violations <= 2 and payload.score_pct >= 60)
     execute(
         """
         INSERT INTO assessment_records (user_id, assessment_id, sector, score_pct, passed, violations)
@@ -444,11 +445,11 @@ def record_assessment(payload: AssessmentRecordRequest, user: dict = Depends(get
             payload.assessment_id,
             payload.sector,
             payload.score_pct,
-            1 if payload.passed else 0,
+            1 if effective_passed else 0,
             payload.violations,
         ),
     )
-    if payload.passed:
+    if effective_passed:
         execute("UPDATE student_profiles SET xp = xp + 250 WHERE user_id = %s", (user["id"],))
         if payload.skill_name:
             execute(
@@ -459,7 +460,7 @@ def record_assessment(payload: AssessmentRecordRequest, user: dict = Depends(get
                 """,
                 (user["id"], payload.skill_name, max(82, payload.score_pct), payload.sector),
             )
-    return {"ok": True, "passed": payload.passed}
+    return {"ok": True, "passed": effective_passed}
 
 
 @router.get("/assessments")

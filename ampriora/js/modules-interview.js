@@ -36,7 +36,8 @@ window.AMPRIORA_INTERVIEW = (function () {
   let activeTopicId = 'trains-speed';
   let showTopicFormulas = true;
   let practicePicks = {};
-  let practiceReveal = {};
+  let practiceSubmitted = {};
+  let practiceTopicCache = {};
   let practiceWorkspace = {};
   let practiceNotes = {};
 
@@ -48,6 +49,34 @@ window.AMPRIORA_INTERVIEW = (function () {
   let aptSubmitted = false;
   let aptTimeLeft = 0;
   let aptClockTimer = null;
+  let aptProctor = null;
+  let aptViolations = 0;
+  let aptLockedReason = '';
+  let aptIsFullscreen = false;
+
+  function _cleanupAptProctor() {
+    _clearAptTimer();
+    if (aptProctor) {
+      aptProctor.cleanup();
+      aptProctor = null;
+    }
+  }
+
+  function _getPracticeQuestions(topic) {
+    if (!topic) return [];
+    if (!practiceTopicCache[topic.id]) {
+      practiceTopicCache[topic.id] = S.shuffleExamQuestions(topic.questions || []);
+    }
+    return practiceTopicCache[topic.id];
+  }
+
+  if (typeof S.subscribe === 'function') {
+    S.subscribe((st) => {
+      if (aptProctor && (!st.isAuthenticated || st.currentView !== 'interview-aptitude')) {
+        _cleanupAptProctor();
+      }
+    });
+  }
 
   function esc(str) {
     return window.AMPRIORA_UI.esc(str);
@@ -765,12 +794,14 @@ window.AMPRIORA_INTERVIEW = (function () {
     if (!entry) return renderAptDirectory();
 
     const { section, topic } = entry;
+    const topicQuestions = _getPracticeQuestions(topic);
     const flatIndex = flat.findIndex((e) => e.section.id === section.id && e.topic.id === topic.id);
     const prevEntry = flatIndex > 0 ? flat[flatIndex - 1] : null;
     const nextEntry = flatIndex < flat.length - 1 ? flat[flatIndex + 1] : null;
 
-    const answeredInTopic = topic.questions.filter((q) => practicePicks[q.id] !== undefined).length;
-    const correctInTopic = topic.questions.filter((q) => practicePicks[q.id] === q.ans).length;
+    const isTopicDone = Boolean(practiceSubmitted[topic.id]);
+    const answeredInTopic = topicQuestions.filter((q) => practicePicks[q.id] !== undefined).length;
+    const correctInTopic = isTopicDone ? topicQuestions.filter((q) => practicePicks[q.id] === q.ans).length : 0;
 
     return `
       <div class="bix-topbar">
@@ -783,12 +814,17 @@ window.AMPRIORA_INTERVIEW = (function () {
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn btn-outline btn-sm" onclick="AMPRIORA_INTERVIEW.setAptMode('directory')">← Directory</button>
-          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_INTERVIEW.resetTopicPractice('${topic.id}')">Reset Topic</button>
-          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_INTERVIEW.startAptTest('topic', '${topic.id}')">Test This Topic →</button>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_INTERVIEW.resetTopicPractice('${topic.id}')">Reset Shuffled Set</button>
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_INTERVIEW.startAptTest('topic', '${topic.id}')">Start Proctored Topic Exam →</button>
         </div>
       </div>
 
-      <div class="bix-workspace-grid">
+      <div class="proctor-shield-banner">
+        <span><strong>Integrity Mode Active:</strong> Instant answer reveal is disabled. Options are shuffled per attempt; submit your answers to check your score or launch the Fullscreen Proctored Exam.</span>
+        <span class="pill pill-emerald">● Shuffled · Answer Key Hidden</span>
+      </div>
+
+      <div class="bix-workspace-grid amp-exam-surface" oncopy="return false;" oncontextmenu="return false;">
         <aside class="bix-sidebar">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding:0 6px;">
             <strong style="font-size:0.86rem;">Sections &amp; Topics</strong>
@@ -825,11 +861,11 @@ window.AMPRIORA_INTERVIEW = (function () {
                 <h2 style="font-size:1.38rem; margin-top:6px;">${esc(topic.title)}</h2>
               </div>
               <div style="display:flex; align-items:center; gap:8px;">
-                <span class="pill ${answeredInTopic === topic.questions.length ? 'pill-emerald' : ''}">
-                  Progress: ${answeredInTopic}/${topic.questions.length} · Correct: ${correctInTopic}
+                <span class="pill ${isTopicDone ? 'pill-emerald' : answeredInTopic === topicQuestions.length ? 'pill-accent' : ''}">
+                  ${isTopicDone ? `Submitted: ${correctInTopic}/${topicQuestions.length} (${Math.round((correctInTopic / topicQuestions.length) * 100)}%)` : `Answered: ${answeredInTopic}/${topicQuestions.length}`}
                 </span>
                 ${
-                  topic.formulas?.length
+                  topic.formulas?.length && !isTopicDone
                     ? `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_INTERVIEW.toggleTopicFormulas()">
                         ${showTopicFormulas ? 'Hide Formulas' : 'Important Formulas'}
                       </button>`
@@ -839,7 +875,7 @@ window.AMPRIORA_INTERVIEW = (function () {
             </div>
 
             ${
-              showTopicFormulas && topic.formulas?.length
+              showTopicFormulas && topic.formulas?.length && !isTopicDone
                 ? `
               <div style="margin-top:14px; padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); font-size:0.83rem;">
                 <strong style="display:block; margin-bottom:6px; color:var(--accent);">Important Formulas &amp; Shortcuts</strong>
@@ -854,11 +890,10 @@ window.AMPRIORA_INTERVIEW = (function () {
 
           ${renderAptTable(topic.table)}
 
-          ${topic.questions
+          ${topicQuestions
             .map((q, idx) => {
               const picked = practicePicks[q.id];
               const hasPicked = picked !== undefined;
-              const revealed = Boolean(practiceReveal[q.id]);
               const showPad = Boolean(practiceWorkspace[q.id]);
               const padVal = practiceNotes[q.id] || '';
               return `
@@ -872,12 +907,15 @@ window.AMPRIORA_INTERVIEW = (function () {
                   ${q.opts
                     .map((opt, optIdx) => {
                       let cls = 'bix-opt-btn';
-                      if (hasPicked) {
-                        if (optIdx === q.ans) cls += ' is-correct';
-                        else if (optIdx === picked) cls += ' is-wrong';
+                      if (isTopicDone) {
+                        if (optIdx === picked) {
+                          cls += picked === q.ans ? ' is-correct' : ' is-wrong';
+                        }
+                      } else if (picked === optIdx) {
+                        cls += ' selected';
                       }
                       return `
-                      <button class="${cls}" onclick="AMPRIORA_INTERVIEW.pickPracticeOpt('${q.id}', ${optIdx})">
+                      <button class="${cls}" ${isTopicDone ? 'disabled' : ''} onclick="AMPRIORA_INTERVIEW.pickPracticeOpt('${q.id}', ${optIdx}, '${topic.id}')">
                         <span class="mono" style="font-weight:700; opacity:0.7;">${String.fromCharCode(65 + optIdx)}.</span>
                         <span>${esc(opt)}</span>
                       </button>
@@ -887,41 +925,26 @@ window.AMPRIORA_INTERVIEW = (function () {
                 </div>
 
                 <div class="bix-action-bar">
-                  <button class="btn btn-outline btn-sm" onclick="AMPRIORA_INTERVIEW.togglePracticeAnswer('${q.id}')">
-                    ${revealed ? 'Hide Answer' : 'View Answer'}
-                  </button>
                   <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_INTERVIEW.togglePracticeWorkspace('${q.id}')">
-                    ${showPad ? 'Hide Workspace' : 'Workspace'}
+                    ${showPad ? 'Hide Scratchpad' : 'Scratchpad'}
                   </button>
                   ${
-                    hasPicked
+                    isTopicDone && hasPicked
                       ? `<span class="pill ${picked === q.ans ? 'pill-emerald' : 'pill-coral'}" style="margin-left:auto;">
-                          ${picked === q.ans ? 'Correct ✓' : `Wrong · Answer: ${String.fromCharCode(65 + q.ans)}`}
+                          ${picked === q.ans ? 'Correct ✓' : 'Incorrect ✕'}
                         </span>`
+                      : hasPicked
+                      ? `<span class="pill pill-accent" style="margin-left:auto;">Selected: ${String.fromCharCode(65 + picked)}</span>`
                       : ''
                   }
                 </div>
 
                 ${
-                  revealed
-                    ? `
-                  <div class="bix-answer-box">
-                    <div style="margin-bottom:6px;">
-                      <strong style="color:var(--emerald);">Answer: Option ${String.fromCharCode(65 + q.ans)} (${esc(q.opts[q.ans])})</strong>
-                    </div>
-                    ${q.formula ? `<div class="mono" style="font-size:0.78rem; margin-bottom:6px; color:var(--ink-muted);">Formula: ${esc(q.formula)}</div>` : ''}
-                    <div style="color:var(--ink);"><strong>Explanation:</strong> ${esc(q.explain)}</div>
-                  </div>
-                `
-                    : ''
-                }
-
-                ${
                   showPad
                     ? `
                   <div class="bix-rough-pad">
-                    <label class="field-label" style="margin-bottom:4px;">Rough Calculation Workspace</label>
-                    <textarea class="textarea" rows="3" placeholder="Jot down rough steps, ratios, or elimination notes..."
+                    <label class="field-label" style="margin-bottom:4px;">Rough Calculation Scratchpad</label>
+                    <textarea class="textarea bix-rough-note" rows="3" placeholder="Jot down rough steps, ratios, or elimination notes..."
                       oninput="AMPRIORA_INTERVIEW.setPracticeNote('${q.id}', this.value)">${esc(padVal)}</textarea>
                   </div>
                 `
@@ -940,9 +963,11 @@ window.AMPRIORA_INTERVIEW = (function () {
               </button>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button class="btn btn-lime btn-sm" onclick="AMPRIORA_INTERVIEW.recordTopicPractice('${topic.id}')">
-                Save Topic Score (+50 XP)
-              </button>
+              ${
+                isTopicDone
+                  ? `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_INTERVIEW.resetTopicPractice('${topic.id}')">Retake (Reshuffle Questions)</button>`
+                  : `<button class="btn btn-lime btn-sm" onclick="AMPRIORA_INTERVIEW.recordTopicPractice('${topic.id}')">Submit &amp; Score Topic (+50 XP)</button>`
+              }
               <button class="btn btn-primary btn-sm" ${!nextEntry ? 'disabled' : ''}
                 onclick="${nextEntry ? `AMPRIORA_INTERVIEW.openAptTopic('${nextEntry.section.id}', '${nextEntry.topic.id}')` : ''}">
                 ${nextEntry ? `Next: ${esc(nextEntry.topic.title)} →` : 'Last Topic'}
@@ -962,7 +987,9 @@ window.AMPRIORA_INTERVIEW = (function () {
     qs.forEach((item, i) => {
       if (aptAnswers[i] === item.ans) correctCount++;
     });
-    const scorePct = Math.round((correctCount / qs.length) * 100);
+    const rawPct = Math.round((correctCount / qs.length) * 100);
+    const disqualified = aptViolations >= 3 || Boolean(aptLockedReason);
+    const scorePct = disqualified ? 0 : rawPct;
 
     return `
       <div class="bix-topbar">
@@ -972,8 +999,8 @@ window.AMPRIORA_INTERVIEW = (function () {
           <strong style="color:var(--ink);">${esc(aptTestTitle)}</strong>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_INTERVIEW.setAptMode('directory')">← Back to Sections</button>
-          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_INTERVIEW.resetAptitude()">Reset Test</button>
+          ${aptSubmitted ? `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_INTERVIEW.setAptMode('directory')">← Back to Sections</button>` : ''}
+          ${aptSubmitted ? `<button class="btn btn-primary btn-sm" onclick="AMPRIORA_INTERVIEW.resetAptitude()">Retake Shuffled Exam</button>` : ''}
         </div>
       </div>
 
@@ -983,26 +1010,31 @@ window.AMPRIORA_INTERVIEW = (function () {
         <div class="card" style="margin-bottom:22px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px; margin-bottom:18px;">
             <div>
-              <span class="pill ${scorePct >= 60 ? 'pill-emerald' : 'pill-amber'}">Aptitude Result · ${esc(aptTestTitle)}</span>
-              <h2 style="font-size:1.75rem; margin-top:6px;">Score: ${scorePct}% (${correctCount}/${qs.length} correct)</h2>
+              <span class="pill ${disqualified ? 'pill-coral' : scorePct >= 60 ? 'pill-emerald' : 'pill-amber'}">
+                ${disqualified ? '✕ PROCTOR LOCKED · SCORE VOIDED' : `Proctored Result · ${esc(aptTestTitle)}`}
+              </span>
+              <h2 style="font-size:1.75rem; margin-top:6px;">Score: ${scorePct}% (${disqualified ? 'Disqualified' : `${correctCount}/${qs.length} correct`})</h2>
+              <p style="font-size:0.86rem; color:var(--ink-muted); margin-top:4px;">
+                Security Warnings: <strong>${aptViolations}/3</strong>
+                ${aptLockedReason ? ` · <span style="color:var(--coral); font-weight:600;">${esc(aptLockedReason)}</span>` : ''}
+              </p>
             </div>
             <div style="display:flex; gap:8px;">
               <button class="btn btn-outline btn-sm" onclick="AMPRIORA_INTERVIEW.setAptMode('directory')">Browse Sections</button>
-              <button class="btn btn-primary btn-sm" onclick="AMPRIORA_INTERVIEW.resetAptitude()">Retake Test</button>
+              <button class="btn btn-primary btn-sm" onclick="AMPRIORA_INTERVIEW.resetAptitude()">Retake Shuffled Test</button>
             </div>
           </div>
-          <div style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; flex-direction:column; gap:10px;">
             ${qs
               .map((item, idx) => {
-                const ok = aptAnswers[idx] === item.ans;
+                const ok = !disqualified && aptAnswers[idx] === item.ans;
                 return `
-                <div style="padding:14px 16px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
+                <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
                   <div style="display:flex; justify-content:space-between; margin-bottom:4px; gap:8px; flex-wrap:wrap;">
-                    <strong style="color:${ok ? 'var(--emerald)' : 'var(--coral)'};">Q${idx + 1} (${esc(item.cat || aptTestTitle)}) — ${ok ? 'Correct' : 'Incorrect'}</strong>
-                    <span class="mono" style="font-size:0.8rem;">Ans: ${String.fromCharCode(65 + item.ans)}. ${esc(item.opts[item.ans])}</span>
+                    <strong style="color:${ok ? 'var(--emerald)' : 'var(--coral)'};">Q${idx + 1} (${esc(item.cat || aptTestTitle)}) — ${ok ? 'Correct ✓' : 'Incorrect ✕'}</strong>
+                    <span class="mono pill" style="font-size:0.72rem;">Answer Key Protected</span>
                   </div>
-                  <div style="font-size:0.86rem; margin-bottom:4px;">${esc(item.q)}</div>
-                  <div style="font-size:0.83rem; color:var(--ink-muted);">${esc(item.explain)}</div>
+                  <div style="font-size:0.85rem; color:var(--ink-muted);">${esc(item.q)}</div>
                 </div>
               `;
               })
@@ -1011,15 +1043,27 @@ window.AMPRIORA_INTERVIEW = (function () {
         </div>
       `
           : `
+        <div class="proctor-bar ${aptViolations > 0 ? 'is-danger' : ''}" id="apt-proctor-bar">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="rec-dot"></span>
+            <span>Proctored Aptitude Exam · Fullscreen · Tab-Lock · Anti-Copy · Shuffled</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            ${
+              !aptIsFullscreen
+                ? `<button type="button" class="btn btn-outline btn-sm" style="padding:4px 10px; font-size:0.74rem;" onclick="AMPRIORA_INTERVIEW.enterAptFullscreen()">Enter Fullscreen</button>`
+                : `<span class="pill pill-emerald" style="font-size:0.72rem;">Fullscreen Active</span>`
+            }
+            <span id="apt-proctor-warn" style="font-weight:700;">Warnings: ${aptViolations}/3</span>
+            <span class="mono" id="apt-test-clock" style="color:var(--lime); font-weight:700;">⏱ ${_formatClock(aptTimeLeft)}</span>
+          </div>
+        </div>
         ${renderAptTable(aptTestTable)}
-        <div class="bento-asymmetric">
+        <div class="bento-asymmetric amp-exam-surface">
           <div class="card" style="display:flex; flex-direction:column; gap:18px;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
               <span class="pill pill-accent">${esc(q.cat || aptTestTitle)}</span>
-              <div style="display:flex; gap:10px; align-items:center;">
-                <span class="mono pill pill-lime" id="apt-test-clock">⏱ ${_formatClock(aptTimeLeft)}</span>
-                <span class="mono" style="font-size:0.82rem; color:var(--ink-muted);">Question ${aptIdx + 1} of ${qs.length}</span>
-              </div>
+              <span class="mono" style="font-size:0.82rem; color:var(--ink-muted);">Question ${aptIdx + 1} of ${qs.length}</span>
             </div>
 
             <h2 style="font-size:1.25rem; line-height:1.4;">${esc(q.q)}</h2>
@@ -1075,8 +1119,8 @@ window.AMPRIORA_INTERVIEW = (function () {
       <div class="view-header">
         <div>
           <span class="pill pill-accent">Quantitative · Logical · Verbal · DI · Tech · Puzzles</span>
-          <h1 style="margin-top:8px;">Aptitude Test Practice</h1>
-          <p>Browse topic-wise practice sets with worked answers, or take a timed placement mock test.</p>
+          <h1 style="margin-top:8px;">Aptitude Test &amp; Proctored Exam</h1>
+          <p>Topic-wise shuffled aptitude sets (no answer peeks) or launch a Fullscreen Proctored Placement Test.</p>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn btn-sm ${aptMode === 'directory' ? 'btn-primary' : 'btn-outline'}"
@@ -1084,7 +1128,7 @@ window.AMPRIORA_INTERVIEW = (function () {
           <button class="btn btn-sm ${aptMode === 'practice' ? 'btn-primary' : 'btn-outline'}"
             onclick="AMPRIORA_INTERVIEW.setAptMode('practice')">Topic Practice</button>
           <button class="btn btn-sm ${aptMode === 'test' ? 'btn-primary' : 'btn-outline'}"
-            onclick="AMPRIORA_INTERVIEW.startAptTest('mixed')">Mock Test</button>
+            onclick="AMPRIORA_INTERVIEW.startAptTest('mixed')">Proctored Mock Exam</button>
         </div>
       </div>
 
@@ -1100,15 +1144,80 @@ window.AMPRIORA_INTERVIEW = (function () {
     `;
   }
 
-  function _submitAptitudeInternal(autoExpired = false) {
-    _clearAptTimer();
+  function _beginAptProctoredRun(rawQuestions, title, table) {
+    _cleanupAptProctor();
+    aptTestQuestions = S.shuffleExamQuestions(rawQuestions);
+    aptTestTitle = title;
+    aptTestTable = table;
+    aptIdx = 0;
+    aptAnswers = new Array(aptTestQuestions.length).fill(null);
+    aptSubmitted = false;
+    aptViolations = 0;
+    aptLockedReason = '';
+    aptIsFullscreen = false;
+    aptMode = 'test';
+    aptTimeLeft = Math.max(60, aptTestQuestions.length * 60);
+
+    aptProctor = S.createProctorSession({
+      maxWarnings: 3,
+      requireFullscreen: true,
+      onViolation: (count) => {
+        aptViolations = count;
+        const warnEl = document.getElementById('apt-proctor-warn');
+        if (warnEl) warnEl.textContent = `Warnings: ${count}/3`;
+        const barEl = document.getElementById('apt-proctor-bar');
+        if (barEl) barEl.classList.add('is-danger');
+      },
+      onFullscreenChange: (isFs) => {
+        aptIsFullscreen = isFs;
+        if (!aptSubmitted && aptMode === 'test') window.AMPRIORA_UI.render();
+      },
+      onAutoLock: (reason, count) => {
+        aptViolations = count;
+        _submitAptitudeInternal(false, reason);
+      }
+    });
+    aptIsFullscreen = aptProctor.isFullscreen();
+
+    aptClockTimer = setInterval(() => {
+      if (aptSubmitted || aptMode !== 'test') {
+        _clearAptTimer();
+        return;
+      }
+      aptTimeLeft -= 1;
+      const clockEl = document.getElementById('apt-test-clock');
+      if (clockEl) clockEl.textContent = `⏱ ${_formatClock(aptTimeLeft)}`;
+      if (aptTimeLeft <= 0) {
+        _submitAptitudeInternal(true);
+      }
+    }, 1000);
+    window.AMPRIORA_UI.render();
+  }
+
+  function _submitAptitudeInternal(autoExpired = false, lockReason = '') {
+    _cleanupAptProctor();
     aptSubmitted = true;
+    if (lockReason) {
+      aptLockedReason = lockReason;
+      S.setProctorCooldown('aptitude', 60);
+    }
     const qs = aptTestQuestions;
     let c = 0;
     qs.forEach((item, i) => { if (aptAnswers[i] === item.ans) c++; });
-    const pct = Math.round((c / qs.length) * 100);
-    S.recordInterviewStat('aptitudeScore', pct, `Completed ${aptTestTitle} (${pct}%)`);
-    window.AMPRIORA_UI.toast(`${autoExpired ? 'Time up! ' : ''}${aptTestTitle} Submitted: ${pct}%!`);
+    const rawPct = Math.round((c / qs.length) * 100);
+    const disqualified = aptViolations >= 3 || Boolean(aptLockedReason);
+    const pct = disqualified ? 0 : rawPct;
+    if (!disqualified) {
+      S.recordInterviewStat('aptitudeScore', pct, `Completed ${aptTestTitle} (${pct}%)`);
+    } else {
+      S.recordInterviewStat('aptitudeScore', 0, `Disqualified in ${aptTestTitle} (${aptViolations}/3 proctor warnings)`);
+    }
+    window.AMPRIORA_UI.toast(
+      disqualified
+        ? `Exam Locked (${aptViolations}/3 warnings): Score voided. Wait 60s before retaking.`
+        : `${autoExpired ? 'Time up! ' : ''}${aptTestTitle} Submitted: ${pct}%!`
+    );
+    window.AMPRIORA_UI.render();
   }
 
   return {
@@ -1521,7 +1630,7 @@ window.AMPRIORA_INTERVIEW = (function () {
       window.AMPRIORA_UI.render();
     },
     setAptMode: (mode) => {
-      if (mode !== 'test') _clearAptTimer();
+      if (mode !== 'test') _cleanupAptProctor();
       aptMode = mode;
       window.AMPRIORA_UI.render();
     },
@@ -1538,6 +1647,7 @@ window.AMPRIORA_INTERVIEW = (function () {
       });
     },
     openAptTopic: (sectionId, topicId) => {
+      _cleanupAptProctor();
       activeSectionId = sectionId;
       activeTopicId = topicId;
       aptMode = 'practice';
@@ -1548,12 +1658,9 @@ window.AMPRIORA_INTERVIEW = (function () {
       showTopicFormulas = !showTopicFormulas;
       window.AMPRIORA_UI.render();
     },
-    pickPracticeOpt: (qId, optIdx) => {
+    pickPracticeOpt: (qId, optIdx, topicId) => {
+      if (topicId && practiceSubmitted[topicId]) return;
       practicePicks[qId] = optIdx;
-      window.AMPRIORA_UI.render();
-    },
-    togglePracticeAnswer: (qId) => {
-      practiceReveal[qId] = !practiceReveal[qId];
       window.AMPRIORA_UI.render();
     },
     togglePracticeWorkspace: (qId) => {
@@ -1568,26 +1675,37 @@ window.AMPRIORA_INTERVIEW = (function () {
       if (entry) {
         entry.topic.questions.forEach((q) => {
           delete practicePicks[q.id];
-          delete practiceReveal[q.id];
         });
+        delete practiceSubmitted[topicId];
+        delete practiceTopicCache[topicId];
       }
       window.AMPRIORA_UI.render();
     },
     recordTopicPractice: (topicId) => {
       const entry = getFlatTopics().find((e) => e.topic.id === topicId);
       if (!entry) return;
-      const qs = entry.topic.questions;
+      const qs = _getPracticeQuestions(entry.topic);
       const answered = qs.filter((q) => practicePicks[q.id] !== undefined).length;
       if (answered === 0) {
         window.AMPRIORA_UI.toast('Attempt at least one question in this topic first!');
         return;
       }
+      practiceSubmitted[topicId] = true;
       const correct = qs.filter((q) => practicePicks[q.id] === q.ans).length;
       const pct = Math.round((correct / qs.length) * 100);
-      S.recordInterviewStat('aptitudeScore', pct, `Practiced ${entry.topic.title} (${pct}%)`);
+      S.recordInterviewStat('aptitudeScore', pct, `Submitted ${entry.topic.title} (${pct}%)`);
       window.AMPRIORA_UI.toast(`${entry.topic.title}: ${correct}/${qs.length} (${pct}%) saved (+50 XP)`);
+      window.AMPRIORA_UI.render();
+    },
+    enterAptFullscreen: () => {
+      if (aptProctor) aptProctor.enterFullscreen();
     },
     startAptTest: (scope = 'mixed', id = null) => {
+      const lockRem = S.getProctorCooldownRemaining('aptitude');
+      if (lockRem > 0) {
+        window.AMPRIORA_UI.toast(`Proctor cooldown active. Wait ${lockRem}s before starting a new Aptitude exam.`);
+        return;
+      }
       const sections = getAptSections();
       let qs = D.interviewSuite.aptitudeQuestions;
       let title = 'Mixed Placement Mock Test';
@@ -1614,50 +1732,19 @@ window.AMPRIORA_INTERVIEW = (function () {
         }
       }
 
-      aptTestQuestions = qs;
-      aptTestTitle = title;
-      aptTestTable = table;
-      aptIdx = 0;
-      aptAnswers = new Array(qs.length).fill(null);
-      aptSubmitted = false;
-      aptMode = 'test';
-      aptTimeLeft = Math.max(60, qs.length * 60);
-      _clearAptTimer();
-      aptClockTimer = setInterval(() => {
-        if (aptSubmitted || aptMode !== 'test') {
-          _clearAptTimer();
-          return;
-        }
-        aptTimeLeft -= 1;
-        const clockEl = document.getElementById('apt-test-clock');
-        if (clockEl) clockEl.textContent = `⏱ ${_formatClock(aptTimeLeft)}`;
-        if (aptTimeLeft <= 0) {
-          _submitAptitudeInternal(true);
-        }
-      }, 1000);
-      window.AMPRIORA_UI.render();
+      _beginAptProctoredRun(qs, title, table);
     },
-    pickAptOpt: (i) => { aptAnswers[aptIdx] = i; window.AMPRIORA_UI.render(); },
+    pickAptOpt: (i) => { if (!aptSubmitted) { aptAnswers[aptIdx] = i; window.AMPRIORA_UI.render(); } },
     navApt: (dir) => { aptIdx = Math.max(0, Math.min(aptTestQuestions.length - 1, aptIdx + dir)); window.AMPRIORA_UI.render(); },
     jumpApt: (i) => { aptIdx = i; window.AMPRIORA_UI.render(); },
     submitAptitude: () => _submitAptitudeInternal(false),
     resetAptitude: () => {
-      aptIdx = 0;
-      aptAnswers = new Array(aptTestQuestions.length).fill(null);
-      aptSubmitted = false;
-      aptTimeLeft = Math.max(60, aptTestQuestions.length * 60);
-      _clearAptTimer();
-      aptClockTimer = setInterval(() => {
-        if (aptSubmitted || aptMode !== 'test') {
-          _clearAptTimer();
-          return;
-        }
-        aptTimeLeft -= 1;
-        const clockEl = document.getElementById('apt-test-clock');
-        if (clockEl) clockEl.textContent = `⏱ ${_formatClock(aptTimeLeft)}`;
-        if (aptTimeLeft <= 0) _submitAptitudeInternal(true);
-      }, 1000);
-      window.AMPRIORA_UI.render();
+      const lockRem = S.getProctorCooldownRemaining('aptitude');
+      if (lockRem > 0) {
+        window.AMPRIORA_UI.toast(`Proctor cooldown active. Wait ${lockRem}s before retaking.`);
+        return;
+      }
+      _beginAptProctoredRun(aptTestQuestions, aptTestTitle, aptTestTable);
     }
   };
 })();

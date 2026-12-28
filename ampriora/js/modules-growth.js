@@ -352,12 +352,14 @@ window.AMPRIORA_GROWTH = (function () {
     const assess = D.assessments.find((a) => a.id === assessmentId);
     if (!assess) return;
 
-    // Preserve level progression while shuffling questions within each attempt
-    const activeQuestions = [...assess.questions];
-    for (let i = activeQuestions.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [activeQuestions[i], activeQuestions[j]] = [activeQuestions[j], activeQuestions[i]];
+    const lockRem = S.getProctorCooldownRemaining(`assess_${assessId}`);
+    if (lockRem > 0) {
+      window.AMPRIORA_UI.toast(`Proctor cooldown active. Wait ${lockRem}s before retaking ${assess.name}.`);
+      return;
     }
+
+    // Shuffle both question order and MCQ option order (A/B/C/D) on every attempt
+    const activeQuestions = S.shuffleExamQuestions(assess.questions);
 
     let qIndex = 0;
     const answers = new Array(activeQuestions.length).fill(null);
@@ -366,48 +368,56 @@ window.AMPRIORA_GROWTH = (function () {
     let violations = 0;
     let submitted = false;
     let autoLockedReason = '';
+    let isFullscreen = false;
+
+    const proctorSession = S.createProctorSession({
+      maxWarnings: 3,
+      requireFullscreen: true,
+      allowTypingInSelector: '#short-ans-input',
+      onViolation: (count) => {
+        violations = count;
+        const warnEl = document.getElementById('proctor-warn');
+        if (warnEl) warnEl.textContent = `⚠ Focus Warnings: ${violations}/3`;
+        const barEl = document.querySelector('#modal-root .proctor-bar');
+        if (barEl) barEl.classList.add('is-danger');
+      },
+      onFullscreenChange: (fs) => {
+        isFullscreen = fs;
+        if (!submitted) renderQuizModal();
+      },
+      onAutoLock: (reason, count) => {
+        violations = count;
+        autoLockedReason = reason;
+        S.setProctorCooldown(`assess_${assess.id}`, 60);
+        finalizeSubmission();
+      }
+    });
+    isFullscreen = proctorSession.isFullscreen();
+
+    function cleanup() {
+      clearInterval(proctorTimer);
+      proctorSession.cleanup();
+    }
 
     function finalizeSubmission() {
       if (submitted) return;
       submitted = true;
-      clearInterval(proctorTimer);
+      cleanup();
       let correct = 0;
       activeQuestions.forEach((item, idx) => {
         if (_evaluateQuestionCorrect(item, answers[idx]).isCorrect) correct += 1;
       });
-      const pct = Math.round((correct / activeQuestions.length) * 100);
-      const passed = pct >= assess.passingPct && violations <= 2;
+      const rawPct = Math.round((correct / activeQuestions.length) * 100);
+      const disqualified = violations >= 3 || Boolean(autoLockedReason);
+      const pct = disqualified ? 0 : rawPct;
+      const passed = !disqualified && pct >= assess.passingPct && violations <= 2;
       S.recordAssessmentResult(assess.id, pct, passed, violations);
       renderQuizModal();
-      if (passed) window.AMPRIORA_UI.toast(`Badge Unlocked: ${assess.badgeTitle}!`);
-    }
-
-    function onVisibilityChange() {
-      if (document.hidden && !submitted) {
-        violations += 1;
-        const warnEl = document.getElementById('proctor-warn');
-        if (warnEl) warnEl.textContent = `⚠ Focus Warnings: ${violations}/3`;
-        if (violations >= 3) {
-          autoLockedReason = 'Proctor auto-submitted after 3 tab-switch warnings.';
-          finalizeSubmission();
-        }
+      if (disqualified) {
+        window.AMPRIORA_UI.toast(`Assessment auto-locked (${violations}/3 warnings): Score voided & badge denied.`);
+      } else if (passed) {
+        window.AMPRIORA_UI.toast(`Badge Unlocked: ${assess.badgeTitle}!`);
       }
-    }
-    function onBlockAntiCheat(ev) {
-      if (!submitted) {
-        ev.preventDefault();
-        window.AMPRIORA_UI.toast('Copy & right-click are disabled during proctored tests.');
-      }
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    document.addEventListener('copy', onBlockAntiCheat);
-    document.addEventListener('contextmenu', onBlockAntiCheat);
-
-    function cleanup() {
-      clearInterval(proctorTimer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      document.removeEventListener('copy', onBlockAntiCheat);
-      document.removeEventListener('contextmenu', onBlockAntiCheat);
     }
 
     function renderQuizModal() {
@@ -427,46 +437,48 @@ window.AMPRIORA_GROWTH = (function () {
           }
           return { q, ev, qType };
         });
-        const pct = Math.round((correct / activeQuestions.length) * 100);
-        const passed = pct >= assess.passingPct && violations <= 2;
+        const rawPct = Math.round((correct / activeQuestions.length) * 100);
+        const disqualified = violations >= 3 || Boolean(autoLockedReason);
+        const pct = disqualified ? 0 : rawPct;
+        const passed = !disqualified && pct >= assess.passingPct && violations <= 2;
         const coachPrompt = `Help me understand these missed concepts from the ${assess.name} (${_getAssessLevel(assess)}) test: ${missedTopics.slice(0, 3).join(' | ')}`;
 
         window.AMPRIORA_UI.openModal(`
           <div class="modal-card">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-              <span class="pill ${passed ? 'pill-emerald' : 'pill-coral'}">${passed ? '✓ BADGE UNLOCKED' : 'NEEDS RETRY'}</span>
+              <span class="pill ${disqualified ? 'pill-coral' : passed ? 'pill-emerald' : 'pill-coral'}">${disqualified ? '✕ PROCTOR LOCKED' : passed ? '✓ BADGE UNLOCKED' : 'NEEDS RETRY'}</span>
               <button class="btn btn-ghost btn-sm" id="close-quiz-btn">✕</button>
             </div>
             <h2 style="font-size:1.7rem;">${esc(assess.name)} — ${pct}%</h2>
             <p style="color:var(--ink-muted); margin:8px 0 12px;">
-              ${correct}/${activeQuestions.length} correct · Level: <strong>${esc(_getAssessLevel(assess))}</strong> · Focus warnings: ${violations}.
+              ${disqualified ? 'Attempt voided' : `${correct}/${activeQuestions.length} correct`} · Level: <strong>${esc(_getAssessLevel(assess))}</strong> · Security warnings: ${violations}/3.
               ${autoLockedReason ? `<strong style="color:var(--coral);">${esc(autoLockedReason)}</strong> ` : ''}
-              ${passed ? `<strong>${esc(assess.badgeTitle)}</strong> added to your Profile &amp; QR Portfolio.` : `Score ${assess.passingPct}%+ (with ≤ 2 warnings) to earn the badge.`}
+              ${passed ? `<strong>${esc(assess.badgeTitle)}</strong> added to your Profile &amp; QR Portfolio.` : `Score ${assess.passingPct}%+ (with ≤ 2 warnings) to earn the badge. Answer keys stay hidden for exam integrity.`}
             </p>
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
-              <span class="mono pill" style="font-size:0.74rem;">MCQ: ${fmtStats.mcq.ok}/${fmtStats.mcq.tot}</span>
-              <span class="mono pill" style="font-size:0.74rem;">True/False: ${fmtStats.tf.ok}/${fmtStats.tf.tot}</span>
-              <span class="mono pill" style="font-size:0.74rem;">Short Answer: ${fmtStats.short.ok}/${fmtStats.short.tot}</span>
+              <span class="mono pill" style="font-size:0.74rem;">MCQ: ${disqualified ? 0 : fmtStats.mcq.ok}/${fmtStats.mcq.tot}</span>
+              <span class="mono pill" style="font-size:0.74rem;">True/False: ${disqualified ? 0 : fmtStats.tf.ok}/${fmtStats.tf.tot}</span>
+              <span class="mono pill" style="font-size:0.74rem;">Short Answer: ${disqualified ? 0 : fmtStats.short.ok}/${fmtStats.short.tot}</span>
             </div>
             <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:20px; max-height:300px; overflow-y:auto;">
               ${evaluated
                 .map(({ q, ev, qType }, idx) => {
                   const typeLbl = qType === 'tf' ? 'True/False' : qType === 'short' ? 'Answer the Following' : 'MCQ';
+                  const shownOk = !disqualified && ev.isCorrect;
                   return `
                   <div style="padding:12px 14px; border-radius:12px; border:1px solid var(--border); background:var(--bg-subtle);">
                     <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
-                      <span style="font-weight:700; font-size:0.86rem; color:${ev.isCorrect ? 'var(--emerald)' : 'var(--coral)'};">
-                        Q${idx + 1}. ${ev.isCorrect ? 'Correct' : 'Incorrect'} — ${esc(q.q)}
+                      <span style="font-weight:700; font-size:0.86rem; color:${shownOk ? 'var(--emerald)' : 'var(--coral)'};">
+                        Q${idx + 1}. ${shownOk ? 'Correct ✓' : 'Incorrect ✕'} — ${esc(q.q)}
                       </span>
                       <span class="mono pill" style="font-size:0.68rem;">${esc(q.level || _getAssessLevel(assess))} · ${typeLbl}</span>
                     </div>
                     ${
                       qType === 'short'
-                        ? `<div style="font-size:0.78rem; color:var(--ink-muted); margin-bottom:3px;">Your answer: <em>${esc(answers[idx] || '(blank)')}</em>${ev.matchedKeywords.length ? ` · Matched concepts: <strong>${ev.matchedKeywords.map((k) => esc(k)).join(', ')}</strong>` : ''}</div>
-                           ${q.sampleAnswer ? `<div style="font-size:0.78rem; color:var(--emerald); margin-bottom:3px;">Key answer: ${esc(q.sampleAnswer)}</div>` : ''}`
+                        ? `<div style="font-size:0.78rem; color:var(--ink-muted); margin-bottom:3px;">Your answer: <em>${esc(answers[idx] || '(blank)')}</em></div>`
                         : ''
                     }
-                    <div style="font-size:0.82rem; color:var(--ink-muted); margin-top:3px;">${esc(q.explain)}</div>
+                    <div style="font-size:0.78rem; color:var(--ink-faint); margin-top:2px;">Answer key protected (questions &amp; options shuffle on every attempt).</div>
                   </div>
                 `;
                 })
@@ -533,14 +545,21 @@ window.AMPRIORA_GROWTH = (function () {
       }
 
       window.AMPRIORA_UI.openModal(`
-        <div class="modal-card">
-          <div class="proctor-bar">
-            <div style="display:flex; align-items:center; gap:8px;">
+        <div class="modal-card amp-exam-surface">
+          <div class="proctor-bar ${violations > 0 ? 'is-danger' : ''}">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span class="rec-dot"></span>
-              <span>AI Proctor · Focus &amp; Anti-Copy Shield</span>
+              <span>AI Proctor · Fullscreen · Tab-Lock · Anti-Copy Shield</span>
             </div>
-            <span id="proctor-warn">Focus Warnings: ${violations}/3</span>
-            <span class="mono" id="proctor-clock" style="color:var(--lime); font-weight:700;">${mins}:${secs}</span>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              ${
+                !isFullscreen
+                  ? `<button type="button" class="btn btn-outline btn-sm" id="assess-enter-fs-btn" style="padding:3px 9px; font-size:0.72rem;">Enter Fullscreen</button>`
+                  : `<span class="pill pill-emerald" style="font-size:0.7rem;">Fullscreen Active</span>`
+              }
+              <span id="proctor-warn">Focus Warnings: ${violations}/3</span>
+              <span class="mono" id="proctor-clock" style="color:var(--lime); font-weight:700;">${mins}:${secs}</span>
+            </div>
           </div>
 
           <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; padding:8px; border-radius:10px; background:var(--bg-subtle); border:1px solid var(--border);">
@@ -589,6 +608,8 @@ window.AMPRIORA_GROWTH = (function () {
         </div>
       `);
 
+      const fsBtn = document.getElementById('assess-enter-fs-btn');
+      if (fsBtn) fsBtn.onclick = () => proctorSession.enterFullscreen();
       const shortBox = document.getElementById('short-ans-input');
       if (shortBox) {
         shortBox.oninput = () => {

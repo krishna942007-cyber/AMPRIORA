@@ -3128,6 +3128,239 @@ window.AMPRIORA_STATE = (function () {
     };
   }
 
+  function shuffleExamQuestions(questions) {
+    const list = (Array.isArray(questions) ? questions : []).map((q) => {
+      const cloned = { ...q };
+      if (Array.isArray(q.opts)) {
+        if (typeof q.ans === 'number' && q.opts.length > 2) {
+          const pairs = q.opts.map((opt, idx) => ({ opt, correct: idx === q.ans }));
+          for (let i = pairs.length - 1; i > 0; i -= 1) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [pairs[i], pairs[j]] = [pairs[j], pairs[i]];
+          }
+          cloned.opts = pairs.map((p) => p.opt);
+          cloned.ans = pairs.findIndex((p) => p.correct);
+        } else {
+          cloned.opts = [...q.opts];
+        }
+      }
+      return cloned;
+    });
+    for (let i = list.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+  }
+
+  function getProctorCooldownRemaining(testKey) {
+    if (!testKey) return 0;
+    try {
+      const until = Number(localStorage.getItem(`amp_proctor_lock_${testKey}`) || 0);
+      if (!until || Number.isNaN(until)) return 0;
+      const rem = Math.ceil((until - Date.now()) / 1000);
+      if (rem <= 0) {
+        localStorage.removeItem(`amp_proctor_lock_${testKey}`);
+        return 0;
+      }
+      return rem;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function setProctorCooldown(testKey, seconds = 60) {
+    if (!testKey || seconds <= 0) return;
+    try {
+      localStorage.setItem(`amp_proctor_lock_${testKey}`, String(Date.now() + seconds * 1000));
+    } catch (_) {}
+  }
+
+  function createProctorSession(opts = {}) {
+    const maxWarnings = Number(opts.maxWarnings) || 3;
+    const requireFullscreen = opts.requireFullscreen !== false;
+    const allowTypingInSelector = opts.allowTypingInSelector || '#short-ans-input, .bix-rough-note';
+    const onViolation = typeof opts.onViolation === 'function' ? opts.onViolation : () => {};
+    const onFullscreenChange = typeof opts.onFullscreenChange === 'function' ? opts.onFullscreenChange : () => {};
+    const onAutoLock = typeof opts.onAutoLock === 'function' ? opts.onAutoLock : () => {};
+
+    let active = true;
+    let violations = 0;
+    let lastViolationAt = 0;
+    let lastNoticeAt = 0;
+    let enteredFullscreen = Boolean(typeof document !== 'undefined' && document.fullscreenElement);
+
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.add('amp-exam-locked');
+    }
+
+    function notifyUser(msg) {
+      const now = Date.now();
+      if (now - lastNoticeAt < 900) return;
+      lastNoticeAt = now;
+      window.AMPRIORA_UI?.toast?.(msg);
+    }
+
+    function registerViolation(reason) {
+      if (!active) return;
+      const now = Date.now();
+      if (now - lastViolationAt < 450) return;
+      lastViolationAt = now;
+      violations += 1;
+      onViolation(violations, maxWarnings, reason);
+      if (violations >= maxWarnings) {
+        active = false;
+        onAutoLock(`Exam auto-locked after ${maxWarnings} security violations (${reason}).`, violations);
+      } else {
+        notifyUser(`Security Warning ${violations}/${maxWarnings}: ${reason}`);
+      }
+    }
+
+    function enterFullscreen() {
+      if (!requireFullscreen || typeof document === 'undefined') return Promise.resolve(false);
+      const el = document.documentElement;
+      if (document.fullscreenElement) {
+        enteredFullscreen = true;
+        onFullscreenChange(true);
+        return Promise.resolve(true);
+      }
+      if (!el || typeof el.requestFullscreen !== 'function') return Promise.resolve(false);
+      try {
+        const p = el.requestFullscreen();
+        if (p && typeof p.then === 'function') {
+          return p
+            .then(() => {
+              enteredFullscreen = true;
+              onFullscreenChange(true);
+              return true;
+            })
+            .catch(() => false);
+        }
+      } catch (_) {}
+      return Promise.resolve(false);
+    }
+
+    function onVisibilityChange() {
+      if (typeof document !== 'undefined' && document.hidden && active) {
+        registerViolation('Tab switching is prohibited during exam');
+      }
+    }
+
+    function onWindowBlur() {
+      if (active) {
+        registerViolation('Window focus lost (Alt+Tab / split-screen detected)');
+      }
+    }
+
+    function onFullscreenExit() {
+      const isFs = Boolean(typeof document !== 'undefined' && document.fullscreenElement);
+      if (isFs) enteredFullscreen = true;
+      onFullscreenChange(isFs);
+      if (active && enteredFullscreen && !isFs) {
+        registerViolation('Exited fullscreen exam mode');
+      }
+    }
+
+    function onBlockEvent(ev) {
+      if (!active) return;
+      ev.preventDefault();
+      if (ev.type === 'paste' || ev.type === 'drop') {
+        registerViolation('Paste / drop attempt blocked');
+      } else {
+        notifyUser('Copy, cut, paste & right-click are locked during this exam.');
+      }
+    }
+
+    function onSelectStart(ev) {
+      if (!active) return;
+      const t = ev.target;
+      if (t && typeof t.closest === 'function' && allowTypingInSelector && t.closest(allowTypingInSelector)) {
+        return;
+      }
+      ev.preventDefault();
+    }
+
+    function onKeyDown(ev) {
+      if (!active) return;
+      const k = String(ev.key || '').toLowerCase();
+      const ctrl = Boolean(ev.ctrlKey || ev.metaKey);
+      const isDevTools =
+        ev.key === 'F12' ||
+        (ctrl && ev.shiftKey && ['i', 'j', 'c', 'k'].includes(k)) ||
+        (ctrl && ['u', 's', 'p', 'f', 'g'].includes(k));
+      const isClipboard = ctrl && ['c', 'x', 'v', 'a'].includes(k);
+      const isPrintScreen = ev.key === 'PrintScreen';
+
+      if (isDevTools || isPrintScreen) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        registerViolation(isPrintScreen ? 'Screen capture key blocked' : 'Developer / inspect shortcut blocked');
+        return;
+      }
+      if (isClipboard) {
+        const t = ev.target;
+        const inTypingBox = t && typeof t.closest === 'function' && allowTypingInSelector && t.closest(allowTypingInSelector);
+        if (k === 'a' && inTypingBox) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (k === 'v') {
+          registerViolation('Clipboard paste shortcut blocked');
+        } else {
+          notifyUser('Clipboard shortcuts are disabled during proctored exams.');
+        }
+      }
+    }
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      document.addEventListener('fullscreenchange', onFullscreenExit);
+      document.addEventListener('copy', onBlockEvent);
+      document.addEventListener('cut', onBlockEvent);
+      document.addEventListener('paste', onBlockEvent);
+      document.addEventListener('drop', onBlockEvent);
+      document.addEventListener('dragstart', onBlockEvent);
+      document.addEventListener('contextmenu', onBlockEvent);
+      document.addEventListener('selectstart', onSelectStart);
+      document.addEventListener('keydown', onKeyDown, true);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('blur', onWindowBlur);
+    }
+
+    enterFullscreen();
+
+    return {
+      enterFullscreen,
+      getViolations: () => violations,
+      isFullscreen: () => Boolean(typeof document !== 'undefined' && document.fullscreenElement),
+      cleanup: () => {
+        active = false;
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', onVisibilityChange);
+          document.removeEventListener('fullscreenchange', onFullscreenExit);
+          document.removeEventListener('copy', onBlockEvent);
+          document.removeEventListener('cut', onBlockEvent);
+          document.removeEventListener('paste', onBlockEvent);
+          document.removeEventListener('drop', onBlockEvent);
+          document.removeEventListener('dragstart', onBlockEvent);
+          document.removeEventListener('contextmenu', onBlockEvent);
+          document.removeEventListener('selectstart', onSelectStart);
+          document.removeEventListener('keydown', onKeyDown, true);
+          if (document.body) document.body.classList.remove('amp-exam-locked');
+          if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+            try {
+              const p = document.exitFullscreen();
+              if (p && typeof p.catch === 'function') p.catch(() => {});
+            } catch (_) {}
+          }
+        }
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('blur', onWindowBlur);
+        }
+      }
+    };
+  }
+
   function recordAssessmentResult(assessmentId, scorePct, passed, violations) {
     const assess = window.AMPRIORA_DATA.assessments.find((a) => a.id === assessmentId);
     state.assessmentResults[assessmentId] = {
@@ -4855,6 +5088,10 @@ window.AMPRIORA_STATE = (function () {
     deleteOwnAccount,
     submitMentorVerificationProof,
     hydrateFromBackend,
+    shuffleExamQuestions,
+    getProctorCooldownRemaining,
+    setProctorCooldown,
+    createProctorSession,
     submitCalibrationRoadmap,
     resetCalibrationStatus,
     openCalibrationView,
