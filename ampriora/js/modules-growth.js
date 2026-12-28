@@ -239,7 +239,7 @@ window.AMPRIORA_GROWTH = (function () {
 
         <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding-top:10px; border-top:1px solid var(--border);">
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            <span class="mono" style="font-size:0.72rem; color:var(--ink-faint); font-weight:700; margin-right:2px;">LEVEL PATH</span>
+            <span class="mono" style="font-size:0.72rem; color:var(--ink-faint); font-weight:700; margin-right:2px;">LEVEL</span>
             ${['All', ...ASSESS_LEVELS]
               .map((lvl) => {
                 const cnt = lvl === 'All'
@@ -249,47 +249,26 @@ window.AMPRIORA_GROWTH = (function () {
               })
               .join('')}
           </div>
-          <span class="mono" style="font-size:0.74rem; color:var(--ink-muted);">Showing ${filteredAssessments.length} / ${D.assessments.length}</span>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="mono" style="font-size:0.74rem; color:var(--ink-muted);">Showing <strong>${filteredAssessments.length}</strong> of ${D.assessments.length}</span>
+            ${
+              activeDom !== 'All' || assessLevelFilter !== 'All' || assessPositionFilter !== 'All' || assessStatusFilter !== 'All' || q
+                ? `<button type="button" class="btn btn-outline btn-sm" style="padding:4px 10px; font-size:0.74rem;" onclick="AMPRIORA_GROWTH.resetAssessFilters()">Reset Filters ✕</button>`
+                : ''
+            }
+          </div>
         </div>
 
         ${
-          visibleSections.length
-            ? `<details id="assess-positions-directory" ${assessPositionFilter !== 'All' ? 'open' : ''} style="padding-top:8px; border-top:1px solid var(--border);">
-                <summary style="cursor:pointer; list-style:none; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:0.76rem; color:var(--ink-muted);">
-                  <span><strong class="mono" style="font-size:0.73rem;">POSITIONS BY DOMAIN (${totalPositionsCount})</strong> <span style="opacity:0.75; margin-left:6px;">${visibleSections.map((s) => `${esc(s.domain)}: ${s.entries.length}`).join(' · ')}</span></span>
-                  <span style="display:flex; align-items:center; gap:8px;">
-                    ${
-                      assessPositionFilter !== 'All'
-                        ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px; font-size:0.73rem;" onclick="event.preventDefault(); AMPRIORA_GROWTH.setAssessPositionFilter('All')">Clear (${esc(assessPositionFilter)}) ✕</button>`
-                        : ''
-                    }
-                    <span class="mono" style="font-size:0.72rem; color:var(--accent);">Browse Roles ▾</span>
-                  </span>
-                </summary>
-                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:10px; margin-top:10px;">
-                  ${visibleSections
-                    .map(
-                      (sec) => `
-                    <div style="padding:10px 12px; border-radius:10px; background:var(--bg-subtle); border:1px solid var(--border); overflow:hidden;">
-                      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                        <button type="button" class="btn btn-ghost btn-sm" style="padding:0; font-weight:700; font-size:0.8rem;" onclick="AMPRIORA_GROWTH.setAssessDomainFilter('${esc(sec.domain)}')">${esc(sec.domain)}</button>
-                        <span class="pill pill-lime" style="font-size:0.7rem;">${sec.entries.length} ${sec.entries.length === 1 ? 'position' : 'positions'}</span>
-                      </div>
-                      <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                        ${sec.entries
-                          .map((e) => {
-                            const isActive = assessPositionFilter === e.position;
-                            const nextVal = isActive ? 'All' : e.position;
-                            return `<button type="button" class="btn btn-sm ${isActive ? 'btn-primary' : 'btn-outline'}" style="padding:4px 9px; font-size:0.72rem; text-align:left; white-space:normal; line-height:1.25; max-width:100%;" onclick="AMPRIORA_GROWTH.setAssessPositionFilter('${esc(nextVal)}')">${esc(e.position)} <span style="opacity:0.7;">· ${esc(e.level)}</span></button>`;
-                          })
-                          .join('')}
-                      </div>
-                    </div>
-                  `
-                    )
-                    .join('')}
-                </div>
-              </details>`
+          activeDom !== 'All' || assessLevelFilter !== 'All' || assessPositionFilter !== 'All' || assessStatusFilter !== 'All' || q
+            ? `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding-top:8px; border-top:1px dashed var(--border);">
+                <span class="mono" style="font-size:0.71rem; color:var(--ink-faint); font-weight:700;">ACTIVE:</span>
+                ${activeDom !== 'All' ? `<button type="button" class="pill pill-accent" style="cursor:pointer; border:none;" onclick="AMPRIORA_GROWTH.setAssessDomainFilter('All')">Domain: ${esc(activeDom)} ✕</button>` : ''}
+                ${assessLevelFilter !== 'All' ? `<button type="button" class="pill pill-accent" style="cursor:pointer; border:none;" onclick="AMPRIORA_GROWTH.setAssessLevelFilter('All')">Level: ${esc(assessLevelFilter)} ✕</button>` : ''}
+                ${assessPositionFilter !== 'All' ? `<button type="button" class="pill pill-accent" style="cursor:pointer; border:none;" onclick="AMPRIORA_GROWTH.setAssessPositionFilter('All')">Role: ${esc(assessPositionFilter)} ✕</button>` : ''}
+                ${assessStatusFilter !== 'All' ? `<button type="button" class="pill pill-accent" style="cursor:pointer; border:none;" onclick="AMPRIORA_GROWTH.setAssessStatusFilter('All')">Status: ${esc(assessStatusFilter)} ✕</button>` : ''}
+                ${q ? `<button type="button" class="pill pill-accent" style="cursor:pointer; border:none;" onclick="AMPRIORA_GROWTH.setAssessSearch('', 0)">Search: "${esc(assessSearchQuery.trim())}" ✕</button>` : ''}
+              </div>`
             : ''
         }
       </div>
@@ -301,7 +280,7 @@ window.AMPRIORA_GROWTH = (function () {
               <p style="font-size:0.86rem; color:var(--ink-muted); margin-bottom:14px;">Clear search, position, level, or status filters to see all ${D.assessments.length} tests.</p>
               <button class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.resetAssessFilters()">Reset Filters</button>
             </div>`
-          : `<div class="grid-2" style="gap:16px;">
+          : `<div class="${filteredAssessments.length === 1 ? '' : 'grid-2'}" style="${filteredAssessments.length === 1 ? 'display:grid; grid-template-columns:minmax(0, 640px); gap:16px;' : 'gap:16px;'}">
         ${filteredAssessments
           .map((a) => {
             const res = st.assessmentResults[a.id];
