@@ -331,7 +331,7 @@ window.AMPRIORA_GROWTH = (function () {
     const assess = D.assessments.find((a) => a.id === assessmentId);
     if (!assess) return;
 
-    const lockRem = S.getProctorCooldownRemaining(`assess_${assessId}`);
+    const lockRem = S.getProctorCooldownRemaining(`assess_${assessmentId}`);
     if (lockRem > 0) {
       window.AMPRIORA_UI.toast(`Proctor cooldown active. Wait ${lockRem}s before retaking ${assess.name}.`);
       return;

@@ -3561,8 +3561,8 @@ window.AMPRIORA_STATE = (function () {
     }
 
     modalRoot.innerHTML = `
-      <div class="modal-backdrop" id="amp-proctor-gate-modal">
-        <div class="modal" style="max-width:680px;">
+      <div class="modal-backdrop" id="amp-proctor-gate-modal" style="z-index:1300;">
+        <div class="modal-card" style="max-width:720px;">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:14px;">
             <div>
               <span class="pill pill-coral">Strict AI Proctoring Gate</span>
