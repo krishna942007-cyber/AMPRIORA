@@ -352,6 +352,8 @@ window.AMPRIORA_STATE = (function () {
         state.mentorProfile.proofUrl = links.proof_url || '';
         state.mentorProfile.yearsExp = links.years_exp || '';
         state.mentorProfile.verificationNote = links.verification_note || '';
+        state.mentorProfile.defaultMode = links.default_mode || 'Video + Whiteboard';
+        state.mentorProfile.acceptingStudents = links.accepting_students !== false;
         if (!isDemoMentor && state.mentorData) {
           state.mentorData.mentees = [];
           state.mentorData.reviewQueue = [];
@@ -4332,7 +4334,12 @@ window.AMPRIORA_STATE = (function () {
       bio: (patch.bio ?? state.mentorProfile.bio ?? '').trim(),
       expertise: expertiseArr,
       availabilitySlots: (patch.availabilitySlots ?? state.mentorProfile.availabilitySlots ?? '').trim(),
-      meetingUrl: (patch.meetingUrl ?? state.mentorProfile.meetingUrl ?? '').trim()
+      meetingUrl: (patch.meetingUrl ?? state.mentorProfile.meetingUrl ?? '').trim(),
+      yearsExp: (patch.yearsExp ?? state.mentorProfile.yearsExp ?? '').trim(),
+      defaultMode: (patch.defaultMode ?? state.mentorProfile.defaultMode ?? 'Video + Whiteboard').trim(),
+      acceptingStudents: patch.acceptingStudents !== undefined
+        ? Boolean(patch.acceptingStudents)
+        : state.mentorProfile.acceptingStudents !== false
     };
     _apiPost(
       '/mentor/profile',
@@ -4344,7 +4351,10 @@ window.AMPRIORA_STATE = (function () {
         bio: state.mentorProfile.bio,
         expertise: state.mentorProfile.expertise,
         availability_slots: state.mentorProfile.availabilitySlots,
-        meeting_url: state.mentorProfile.meetingUrl
+        meeting_url: state.mentorProfile.meetingUrl,
+        years_exp: state.mentorProfile.yearsExp,
+        default_mode: state.mentorProfile.defaultMode,
+        accepting_students: state.mentorProfile.acceptingStudents
       },
       'PUT'
     );

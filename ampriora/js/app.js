@@ -280,6 +280,7 @@ window.AMPRIORA_UI = (function () {
       label: 'Mentor Workspace',
       items: [
         { id: 'mentor-dashboard', label: 'Mentor Home', icon: 'home' },
+        { id: 'mentor-profile', label: 'Mentor Profile', icon: 'user' },
         { id: 'mentor-mentees', label: 'My Students', icon: 'users', badgeKey: 'mentees' },
         { id: 'mentor-reviews', label: 'Submissions to Review', icon: 'clipboard', badgeKey: 'pendingReviews' },
         { id: 'mentor-sessions', label: '1-on-1 Sessions', icon: 'calendar' }
@@ -3928,6 +3929,7 @@ ${gapLines}
       'interview-tech': window.AMPRIORA_INTERVIEW.renderTechVivaRound,
       'interview-aptitude': window.AMPRIORA_INTERVIEW.renderAptitudeRound,
       'mentor-dashboard': window.AMPRIORA_ROLES.renderMentorDashboard,
+      'mentor-profile': window.AMPRIORA_ROLES.renderMentorProfile,
       'mentor-mentees': window.AMPRIORA_ROLES.renderMentorMentees,
       'mentor-reviews': window.AMPRIORA_ROLES.renderMentorReviews,
       'mentor-sessions': window.AMPRIORA_ROLES.renderMentorSessions,
@@ -3938,7 +3940,7 @@ ${gapLines}
     };
 
     const defaultView = role === 'mentor' ? 'mentor-dashboard' : role === 'admin' ? 'admin-dashboard' : 'dashboard';
-    const mentorAllowed = new Set(['mentor-dashboard', 'mentor-mentees', 'mentor-reviews', 'mentor-sessions', 'opportunities', 'community']);
+    const mentorAllowed = new Set(['mentor-dashboard', 'mentor-profile', 'mentor-mentees', 'mentor-reviews', 'mentor-sessions', 'opportunities', 'community']);
     const adminAllowed = new Set(['admin-dashboard', 'admin-users', 'admin-content', 'admin-announcements', 'opportunities']);
     let resolvedView = st.currentView;
     if (role === 'mentor' && !mentorAllowed.has(resolvedView)) resolvedView = 'mentor-dashboard';

@@ -111,6 +111,9 @@ class MentorProfileUpdate(BaseModel):
     expertise: list[str] = Field(default_factory=list)
     availability_slots: str = ""
     meeting_url: str = ""
+    years_exp: str = ""
+    default_mode: str = "Video + Whiteboard"
+    accepting_students: bool = True
 
 
 class MentorMenteeInput(BaseModel):
@@ -520,6 +523,9 @@ def update_mentor_profile(
         "expertise": payload.expertise,
         "availability_slots": payload.availability_slots.strip(),
         "meeting_url": payload.meeting_url.strip(),
+        "years_exp": payload.years_exp.strip(),
+        "default_mode": payload.default_mode.strip() or "Video + Whiteboard",
+        "accepting_students": bool(payload.accepting_students),
     }
     meta_links = json.dumps(merged_links)
     if existing:
