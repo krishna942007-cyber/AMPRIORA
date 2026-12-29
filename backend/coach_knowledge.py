@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 BASE_ACCURACY_GUARDRAILS = (
-    "Accuracy & Grounding Rules:\n"
-    "1. Ground advice directly in the user's Role, Verified/Unverified Skills, Projects, Calibration Answers, and Target Goal provided in Context.\n"
-    "2. NEVER invent fake companies, projects, certifications, exam dates, or metrics the student does not have; write [add metric] when numbers are missing.\n"
-    "3. If asked about live 2026+ hiring openings, exam dates, or company deadlines, remind them to verify current dates in AMPRIORA's Opportunities tab instead of guessing.\n"
-    "4. Recommend concrete AMPRIORA modules only by exact name when relevant: Career Goal & Roadmap (Dream Track), Skill Assessments, 48h Proof Sprints, AI Resume Studio, Interview Suite (HR / GD / Technical Q&A / Aptitude), Speaking Coach, Digital Portfolio & QR, and Opportunities.\n"
-    "5. Be concise, well-organized, practical, and encouraging — avoid fluff.\n"
-    "6. Formatting: Use short ### section headings, clean bullet or numbered lists, bold key terms, and fenced code blocks where helpful. Keep any table compact (2-3 short columns, plain text without <br> tags) and always finish your final sentence completely."
+    "Accuracy, Relevance & Grounding Rules:\n"
+    "1. Answer the user's EXACT question directly and proportionally — stay 100% relevant to what they asked.\n"
+    "2. If the user sends a casual greeting ('hi', 'hello', 'hey', 'good morning'), asks how you are, or asks a general question (including time/date — read `Local Time` from Context when provided, or general knowledge/coding/math/advice), respond naturally and concisely in plain language. NEVER dump their skills, career roadmap, or gap list unless they ask for a roadmap, skill review, or career guidance.\n"
+    "3. When they DO ask for career, resume, skill, interview, or role advice, ground it in the user's Role, Name, Skills, Projects, and Target Goal from Context.\n"
+    "4. NEVER invent fake companies, projects, certifications, exam dates, or metrics the user does not have; write [add metric] when numbers are missing.\n"
+    "5. Recommend AMPRIORA modules only when relevant to the user's question (Career Goal, Skill Tests, Mini Projects, Resume Builder, Interview & Speaking, Portfolio & QR, Jobs & Teams, Community & Chat, or Mentor/Recruiter/Admin tools).\n"
+    "6. Formatting: Keep short answers crisp (1-3 sentences). For deeper explanations, use clean ### headings, concise bullets, and complete sentences."
 )
 
 DOMAIN_PLAYBOOKS: dict[str, str] = {
@@ -85,11 +85,10 @@ def build_coach_system_prompt(base_mode_prompt: str, prompt: str, context: str =
         return (
             f"{base_mode_prompt}\n\n{SITE_GUIDE_MAP}\n\n"
             "Response Style for Website Guide:\n"
-            "- Speak in warm, plain, jargon-free English so even a first-time visitor understands in seconds.\n"
+            "- Answer ONLY what the user actually asked. For casual greetings ('hi', 'hello'), general questions, or time/date requests (use `Local Time` from Context when provided), reply naturally in 1-2 friendly sentences WITHOUT dumping a site tour or [[NAV:...]] buttons.\n"
             "- Address the user only by the Name provided in Context (never use another user's name).\n"
-            "- Give 2-4 crisp numbered steps showing exactly what to click.\n"
-            "- If the user asks a general career or technical question instead of navigation, still answer it concisely and tie it to the best AMPRIORA section.\n"
-            "- Always end with 1-3 valid [[NAV:target|Label]] tags matching your steps."
+            "- When they ask where a feature is or what is happening on their dashboard, give 2-4 crisp numbered steps tailored to their Role in Context and end with 1-3 valid [[NAV:target|Label]] tags.\n"
+            "- If the user asks a general career or technical question instead of navigation, answer it directly and concisely."
         )
 
     domain = infer_domain_from_context(prompt, context)

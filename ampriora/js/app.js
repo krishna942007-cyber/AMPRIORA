@@ -3304,11 +3304,106 @@ window.AMPRIORA_UI = (function () {
   }
 
   /* ---------------- COMMAND PALETTE (Ctrl+K) ---------------- */
+  function _formatLocalDateTime(date = new Date()) {
+    try {
+      return date.toLocaleString(undefined, {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit'
+      });
+    } catch (_) {
+      return date.toString();
+    }
+  }
+
+  function _isGeneralChatPrompt(prompt) {
+    const low = String(prompt || '').trim().toLowerCase();
+    const stripped = low.replace(/[!?.,'"`]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!stripped) return false;
+    if (/^(hi+|hello+|hey+|heyy+|hiya|yo|namaste|good morning|good afternoon|good evening|gm|ge|how are you|how r u|whats up|what's up|sup)(\s+(there|ai|coach|guide|ampriora|bro|mate))?$/.test(stripped)) {
+      return true;
+    }
+    if (/^(thanks|thank you|thx|ty|ok|okay|cool|nice|great|bye|goodbye)(\s+.*)?$/.test(stripped) && stripped.split(' ').length <= 4) {
+      return true;
+    }
+    if (/\b(what('?s| is)?\s+(the\s+)?(current\s+)?time|time\s+now|current\s+time|tell\s+me\s+the\s+time|today'?s?\s+date|what\s+(day|date)\s+is\s+(it|today))\b/.test(low)) {
+      return true;
+    }
+    return false;
+  }
+
+  function _buildGeneralAssistantReply(prompt, st, isSiteGuide = false) {
+    const low = String(prompt || '').trim().toLowerCase();
+    const stripped = low.replace(/[!?.,'"`]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const { role, name } = _getActiveRoleProfile(st);
+    const firstName = st?.isAuthenticated && name ? String(name).trim().split(/\s+/)[0] : '';
+    const hiName = firstName ? ` ${firstName}` : '';
+
+    if (/^(hi+|hello+|hey+|heyy+|hiya|yo|namaste|good morning|good afternoon|good evening|gm|ge|how are you|how r u|whats up|what's up|sup)(\s+(there|ai|coach|guide|ampriora|bro|mate))?$/.test(stripped)) {
+      return isSiteGuide
+        ? `Hi${hiName}! I'm doing great — ask me anything or tell me what you'd like to do on AMPRIORA.`
+        : `Hi${hiName}! How can I help you today? Ask me any general question, platform question, or career/coding topic.`;
+    }
+    if (/^(thanks|thank you|thx|ty|ok|okay|cool|nice|great|bye|goodbye)(\s+.*)?$/.test(stripped) && stripped.split(' ').length <= 4) {
+      return `You're welcome${hiName}! Let me know whenever you need help.`;
+    }
+    if (/\b(what('?s| is)?\s+(the\s+)?(current\s+)?time|time\s+now|current\s+time|tell\s+me\s+the\s+time|today'?s?\s+date|what\s+(day|date)\s+is\s+(it|today))\b/.test(low)) {
+      return `Right now it is **${_formatLocalDateTime(new Date())}** (your local device time).`;
+    }
+    if (/\b(what('?s| is)\s+(happening|going\s+on)|live\s+status|current\s+status|where\s+am\s+i)\b/.test(low)) {
+      if (!st?.isAuthenticated) {
+        return `You are currently on the **${st?.publicPage || 'landing'}** page as a visitor. You can sign up as Student, Mentor, or Recruiter anytime.`;
+      }
+      if (role === 'admin') {
+        const usersCount = (st.adminData?.users || []).length;
+        const pendingM = (st.adminData?.mentorApplications || []).filter((a) => a.status === 'Pending').length;
+        const pendingR = (st.adminData?.recruiterApplications || []).filter((a) => a.status === 'Pending').length;
+        return `Here is what's happening on your **Admin Dashboard** right now:\n• **${usersCount}** registered accounts\n• **${pendingM} Mentor** & **${pendingR} Recruiter** approvals pending\n• **${(st.postedOpportunities || []).length}** live company postings`;
+      }
+      if (role === 'recruiter') {
+        const appsCount = (st.recruiterData?.applicants || []).length;
+        return `Here is what's happening in your **Recruiter Hub** (${st.recruiterProfile?.org || 'Company'}):\n• **${appsCount}** candidate application(s) in pipeline\n• **${(st.postedOpportunities || []).length}** total jobs live on portal\n• Verification status: **${st.recruiterProfile?.verificationStatus || 'pending'}**`;
+      }
+      if (role === 'mentor') {
+        const pendingRev = (st.mentorData?.reviewQueue || []).filter((r) => r.status === 'Pending').length;
+        return `Here is what's happening in your **Mentor Home**:\n• **${pendingRev}** 48h Mini Project review(s) pending\n• **${(st.mentorData?.mentees || []).length}** students in your roster\n• **${(st.mentorData?.sessions || []).length}** 1-on-1 session(s)`;
+      }
+      const company = S.getDreamCompany();
+      const readiness = S.computeReadiness(company);
+      return `Here is your **Student Dashboard** snapshot:\n• **${st.profile?.xp || 0} XP** · **${st.profile?.streakDays || 1}d streak**\n• Target: **${readiness.hasTarget ? `${company.company} (${readiness.overallPct}% fit)` : 'Not selected yet'}**\n• Active View: **${st.currentView || 'dashboard'}**`;
+    }
+    return '';
+  }
+
   function _buildOfflineAICoachReply(mode, prompt, st, company, readiness) {
+    const generalReply = _buildGeneralAssistantReply(prompt, st, false);
+    if (generalReply) return generalReply;
+
+    const { role } = _getActiveRoleProfile(st);
     const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
     const setupBanner = isFileProto
       ? '⚠ Note: You opened AMPRIORA directly via file://. To use Live Google Gemini / Groq AI, start `python run_server.py` and open http://127.0.0.1:8000/.\n'
-      : '⚠ Note: Backend http://127.0.0.1:8000/api/ai/coach is currently unreachable. Start `python run_server.py` for Live Google Gemini / Groq AI.\n';
+      : '⚠ Note: Backend AI endpoint is currently unreachable right now.\n';
+
+    if (role === 'admin') {
+      return `${setupBanner}
+I'm ready to help with Admin tasks for **${prompt}**:
+• Check **Admin Overview** for Funnel, Domain Pulse, Top Talent, and Mentor/Recruiter approvals.
+• Open **Users, Mentors & Team Admins** to add teammates or export CSV reports.`;
+    }
+    if (role === 'recruiter') {
+      return `${setupBanner}
+Here is quick Recruiter guidance for **${prompt}**:
+• Publish verified listings in **My Job Postings**, inspect applied candidates in **Applicant Pipeline**, or scout students in **Talent Discovery**.`;
+    }
+    if (role === 'mentor') {
+      return `${setupBanner}
+Here is quick Mentor guidance for **${prompt}**:
+• Review pending deliverables in **Submissions to Review**, manage **1-on-1 Sessions**, or message students directly in **Student Messages**.`;
+    }
 
     const targetLabel = readiness?.hasTarget
       ? `${company.company} — ${company.role} (${readiness.overallPct}% fit · Skills ${readiness.skillMatchPct}% · Roadmap ${readiness.roadmapPct}%)`
@@ -3420,17 +3515,18 @@ ${gapLines}
         ? `Your AI Career Coach is ready — ask about your ${company.company} roadmap, coding or domain concepts, resume bullets, or paste a draft answer for instant feedback.`
         : 'Your AI Career Coach is ready — ask about career roadmaps, skill gaps, interview prep, resume bullets, or anything else.';
 
+    const localTimeStr = _formatLocalDateTime(new Date());
     let autoContext = extraContext;
     if (!autoContext) {
       if (role === 'admin') {
         const usersCount = (st.adminData?.users || []).length;
         const pendingM = (st.adminData?.mentorApplications || []).filter((a) => a.status === 'Pending').length;
         const pendingR = (st.adminData?.recruiterApplications || []).filter((a) => a.status === 'Pending').length;
-        autoContext = `Role: admin | Name: ${activeName} | Users: ${usersCount} | Pending Mentors: ${pendingM} | Pending Recruiters: ${pendingR} | Postings: ${(st.postedOpportunities || []).length}`;
+        autoContext = `Role: admin | Name: ${activeName} | Local Time: ${localTimeStr} | Users: ${usersCount} | Pending Mentors: ${pendingM} | Pending Recruiters: ${pendingR} | Postings: ${(st.postedOpportunities || []).length}`;
       } else if (role === 'recruiter') {
-        autoContext = `Role: recruiter | Name: ${activeName} | Organization: ${st.recruiterProfile?.org || 'Partner Org'} | Domain: ${st.recruiterProfile?.domain || 'Tech'} | Applicants: ${(st.recruiterData?.applicants || []).length}`;
+        autoContext = `Role: recruiter | Name: ${activeName} | Local Time: ${localTimeStr} | Organization: ${st.recruiterProfile?.org || 'Partner Org'} | Domain: ${st.recruiterProfile?.domain || 'Tech'} | Applicants: ${(st.recruiterData?.applicants || []).length}`;
       } else if (role === 'mentor') {
-        autoContext = `Role: mentor | Candidate: ${activeName} | Domain: ${st.mentorProfile?.domain || 'Multi-Domain'} | Skills: ${(st.mentorProfile?.expertise || []).join(', ') || 'Mentoring'}`;
+        autoContext = `Role: mentor | Candidate: ${activeName} | Local Time: ${localTimeStr} | Domain: ${st.mentorProfile?.domain || 'Multi-Domain'} | Skills: ${(st.mentorProfile?.expertise || []).join(', ') || 'Mentoring'}`;
       } else {
         const verifiedNames = (st.profile.skills || []).filter((s) => s.verified).map((s) => s.name).join(', ') || 'None yet';
         const projNames = (st.profile.projects || []).slice(0, 3).map((p) => p.title).join(', ') || 'None yet';
@@ -3439,7 +3535,7 @@ ${gapLines}
           ? `${cal.timeline || '1_to_3m'}, ${cal.weekly_hours || st.profile.weeklyStudyHours || 10}h/week, blocker: ${cal.primary_blocker || 'projects_proof'}`
           : 'not calibrated yet';
         autoContext =
-          `Role: student | Candidate: ${activeName || st.profile.name} | Skills: ${(st.profile.skills || []).map((s) => `${s.name} (${s.level}%)`).join(', ') || 'None yet'} | ` +
+          `Role: student | Candidate: ${activeName || st.profile.name} | Local Time: ${localTimeStr} | Skills: ${(st.profile.skills || []).map((s) => `${s.name} (${s.level}%)`).join(', ') || 'None yet'} | ` +
           `Verified Badges: ${verifiedNames} | Projects: ${projNames} | Experience: ${expNames} | ` +
           `Target: ${readiness.hasTarget ? `${company.company} - ${company.role} (${readiness.overallPct}% fit, sector: ${company.sector || 'Tech'})` : 'Not selected yet'} | Calibration: ${calText}`;
       }
@@ -3816,7 +3912,7 @@ ${gapLines}
       }
     }
 
-    if (!actions.length) {
+    if (!actions.length && !_isGeneralChatPrompt(prompt)) {
       const fallbackTargets = !st.isAuthenticated
         ? ['signup', 'login']
         : st.authRole === 'admin'
@@ -3835,25 +3931,30 @@ ${gapLines}
   }
 
   function _buildSiteAssistantContext(st) {
+    const localTimeStr = _formatLocalDateTime(new Date());
     if (!st.isAuthenticated) {
-      return `Role: guest | Current Page: ${st.publicPage || 'landing'} | Has Account Options: Student (6-digit Email OTP on Signup + Resume + One-Time Quick Setup), Mentor, or Recruiter`;
+      return `Role: guest | Local Time: ${localTimeStr} | Current Page: ${st.publicPage || 'landing'} | Has Account Options: Student (6-digit Email OTP on Signup + Resume + One-Time Quick Setup), Mentor, or Recruiter`;
     }
     const { role, name } = _getActiveRoleProfile(st);
     if (role === 'admin') {
-      return `Role: admin | Current View: ${st.currentView || 'admin-dashboard'} | Name: ${name} | Users: ${(st.adminData?.users || []).length}`;
+      const pendingM = (st.adminData?.mentorApplications || []).filter((a) => a.status === 'Pending').length;
+      const pendingR = (st.adminData?.recruiterApplications || []).filter((a) => a.status === 'Pending').length;
+      return `Role: admin | Local Time: ${localTimeStr} | Current View: ${st.currentView || 'admin-dashboard'} | Name: ${name} | Users: ${(st.adminData?.users || []).length} | Pending Mentors: ${pendingM} | Pending Recruiters: ${pendingR}`;
     }
     if (role === 'recruiter') {
-      return `Role: recruiter | Current View: ${st.currentView || 'recruiter-dashboard'} | Name: ${name} | Org: ${st.recruiterProfile?.org || 'Company'}`;
+      return `Role: recruiter | Local Time: ${localTimeStr} | Current View: ${st.currentView || 'recruiter-dashboard'} | Name: ${name} | Org: ${st.recruiterProfile?.org || 'Company'} | Applicants: ${(st.recruiterData?.applicants || []).length}`;
     }
     if (role === 'mentor') {
-      return `Role: mentor | Current View: ${st.currentView || 'mentor-dashboard'} | Name: ${name} | Domain: ${st.mentorProfile?.domain || 'Multi-Domain'}`;
+      return `Role: mentor | Local Time: ${localTimeStr} | Current View: ${st.currentView || 'mentor-dashboard'} | Name: ${name} | Domain: ${st.mentorProfile?.domain || 'Multi-Domain'}`;
     }
     const company = S.getDreamCompany();
     const readiness = S.computeReadiness(company);
-    return `Role: student | Current View: ${st.currentView || 'dashboard'} | Name: ${name || 'Student'} | Skills: ${(st.profile?.skills || []).length} | Calibrated: ${Boolean(st.profile?.calibrationCompleted)} | Target: ${readiness.hasTarget ? `${company.company} (${readiness.overallPct}% fit)` : 'Not selected yet'}`;
+    return `Role: student | Local Time: ${localTimeStr} | Current View: ${st.currentView || 'dashboard'} | Name: ${name || 'Student'} | Skills: ${(st.profile?.skills || []).length} | Calibrated: ${Boolean(st.profile?.calibrationCompleted)} | Target: ${readiness.hasTarget ? `${company.company} (${readiness.overallPct}% fit)` : 'Not selected yet'}`;
   }
 
   function _buildOfflineSiteGuideReply(prompt, st) {
+    const generalHit = _buildGeneralAssistantReply(prompt, st, true);
+    if (generalHit) return generalHit;
     const low = (prompt || '').toLowerCase();
     if (st.isAuthenticated && st.authRole === 'admin') {
       return `### Admin Quick Guide\n1. **Admin Overview** tracks Student Conversion Funnel, Domain Pulse, Top Verified Talent, and pending Mentor/Recruiter approvals.\n2. **Users, Mentors & Team Admins** manages account access and lets you add teammates via **+ Add Team Admin**.\n3. **Jobs & Content** and **Announcements** moderate postings and broadcast platform notices.\n[[NAV:admin-dashboard|Admin Overview]] [[NAV:admin-users|Users & Team Admins]] [[NAV:admin-announcements|Announcements]]`;

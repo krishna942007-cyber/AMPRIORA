@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from datetime import datetime
 from typing import Optional
 
 import requests
@@ -243,12 +245,25 @@ def call_grok(
 
 
 def _parse_coach_context(context: str) -> dict:
-    info = {"candidate": "Student", "skills": [], "target": ""}
+    info = {
+        "role": "student",
+        "candidate": "there",
+        "skills": [],
+        "target": "",
+        "local_time": "",
+        "raw": str(context or ""),
+    }
     for part in str(context or "").split("|"):
         seg = part.strip()
         low = seg.lower()
-        if low.startswith("candidate:"):
-            info["candidate"] = seg.split(":", 1)[1].strip() or "Student"
+        if low.startswith("role:"):
+            info["role"] = seg.split(":", 1)[1].strip().lower() or "student"
+        elif low.startswith("candidate:") or low.startswith("name:"):
+            val = seg.split(":", 1)[1].strip()
+            if val:
+                info["candidate"] = val
+        elif low.startswith("local time:"):
+            info["local_time"] = seg.split(":", 1)[1].strip()
         elif low.startswith("skills:"):
             raw = seg.split(":", 1)[1].strip()
             if raw and raw.lower() != "none yet":
@@ -258,6 +273,41 @@ def _parse_coach_context(context: str) -> dict:
             if raw and "not selected" not in raw.lower() and "open target" not in raw.lower():
                 info["target"] = raw
     return info
+
+
+def _general_conversational_reply(clean_prompt: str, ctx: dict, is_site_guide: bool = False) -> Optional[str]:
+    """Handle greetings, casual chat, and time/date/status questions directly without dumping roadmaps."""
+    low = clean_prompt.strip().lower()
+    stripped = re.sub(r"[!?.,'\"`]+", " ", low).strip()
+    first_name = ctx["candidate"].split()[0] if ctx["candidate"] and ctx["candidate"] != "there" else ""
+    hi_name = f" {first_name}" if first_name else ""
+    role = ctx.get("role", "student")
+
+    greeting_exact = {
+        "hi", "hii", "hiii", "hello", "hey", "heyy", "hiya", "yo", "namaste",
+        "good morning", "good afternoon", "good evening", "gm", "ge",
+        "how are you", "how r u", "whats up", "what's up", "sup",
+    }
+    if stripped in greeting_exact or re.match(r"^(hi+|hello+|hey+|namaste)(\s+(there|ai|coach|guide|ampriora|bro|mate))?$", stripped):
+        if is_site_guide:
+            return f"Hi{hi_name}! I'm doing great — ask me anything or tell me what you'd like to find on AMPRIORA."
+        return f"Hi{hi_name}! How can I help you today? Feel free to ask any general, technical, career, or platform question."
+
+    if re.match(r"^(thanks|thank you|thx|ty|ok|okay|cool|nice|great|bye|goodbye)(\s+.*)?$", stripped) and len(stripped.split()) <= 4:
+        return f"You're welcome{hi_name}! Let me know anytime if you need help with something else."
+
+    if re.search(r"\b(what('?s| is)?\s+(the\s+)?(current\s+)?time|time\s+now|current\s+time|tell\s+me\s+the\s+time|today'?s?\s+date|what\s+(day|date)\s+is\s+(it|today))\b", low):
+        if ctx.get("local_time"):
+            return f"Right now your local time is **{ctx['local_time']}**."
+        now_str = datetime.now().strftime("%A, %d %b %Y, %I:%M %p")
+        return f"Current server time is **{now_str}**."
+
+    if re.search(r"\b(what('?s| is)\s+(happening|going\s+on)|live\s+status|current\s+status|where\s+am\s+i)\b", low):
+        raw_parts = [p.strip() for p in ctx.get("raw", "").split("|") if p.strip() and not p.strip().lower().startswith("local time:")]
+        snapshot = " · ".join(raw_parts) if raw_parts else f"Signed in as {role.title()}"
+        return f"Here is your live **{role.title()}** workspace snapshot:\n• {snapshot}"
+
+    return None
 
 
 def _clean_skill_names(skills: list[str]) -> list[str]:
@@ -273,12 +323,22 @@ def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = 
     clean_prompt = (prompt or "").strip()
     low = clean_prompt.lower()
     ctx = _parse_coach_context(context)
-    candidate = ctx["candidate"]
+    candidate = "Student" if ctx["candidate"] == "there" else ctx["candidate"]
     skills = _clean_skill_names(ctx["skills"])
     top_skills = ", ".join(skills[:3]) if skills else "your core technical & problem-solving skills"
     primary_skill = skills[0] if skills else "your primary domain skill"
     secondary_skill = skills[1] if len(skills) > 1 else "structured execution"
     target_text = ctx["target"] or "your target role"
+
+    # Handle greetings, casual chat, and time/date/status questions directly across ALL roles.
+    general_hit = _general_conversational_reply(clean_prompt, ctx, is_site_guide=(mode == "site_guide"))
+    if general_hit:
+        return {
+            "reply": general_hit,
+            "provider_used": "offline-fallback",
+            "model_used": "smart-local-coach-v2",
+            "errors": errors,
+        }
 
     if mode == "interview_hr":
         if any(k in low for k in ("about myself", "about yourself", "introduce yourself", "self intro", "tell me about me")):
@@ -417,6 +477,8 @@ def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = 
     elif mode == "site_guide":
         is_guest = "role: guest" in (context or "").lower()
         is_mentor = "role: mentor" in (context or "").lower()
+        is_recruiter = "role: recruiter" in (context or "").lower()
+        is_admin = "role: admin" in (context or "").lower()
         guide_rules = [
             (("calibration", "question", "questions", "first time", "existing", "returning"),
              "### One-Time Quick Setup Questions\n"
@@ -494,6 +556,22 @@ def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = 
                 "3. **Already registered?** Click **Log In** (Email/Password or Google Sign-In).\n"
                 "[[NAV:signup|Create Account]] [[NAV:login|Log In]]"
             )
+        elif is_admin:
+            reply = (
+                "### Admin Quick Navigation\n"
+                "1. **Admin Overview** shows your live Student Career Funnel, 4-Domain Pulse, Top Verified Talent, and Mentor/Recruiter approval queues.\n"
+                "2. **Users, Mentors & Team Admins** lets you manage accounts or invite teammates via **+ Add Team Admin**.\n"
+                "3. **Jobs & Content** and **Announcements** moderate postings and publish notices.\n"
+                "[[NAV:admin-dashboard|Admin Overview]] [[NAV:admin-users|Users & Team Admins]] [[NAV:admin-announcements|Announcements]]"
+            )
+        elif is_recruiter:
+            reply = (
+                "### Recruiter Quick Navigation\n"
+                "1. **My Job Postings** creates and manages your company roles labeled **Posted by Your Name (Recruiter)**.\n"
+                "2. **Applicant Pipeline** shows candidates who applied along with verified skills and QR portfolios.\n"
+                "3. **Talent Discovery** lets you scout verified students and message them directly.\n"
+                "[[NAV:recruiter-postings|My Job Postings]] [[NAV:recruiter-applicants|Applicant Pipeline]] [[NAV:recruiter-talent|Talent Discovery]]"
+            )
         elif is_mentor:
             reply = (
                 "### Mentor Quick Navigation\n"
@@ -511,12 +589,29 @@ def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = 
                 "[[NAV:dashboard|Open Dashboard]] [[NAV:dream-track|Career Goal]] [[NAV:portfolio|Portfolio & QR]]"
             )
     else:
-        reply = (
-            f"Actionable Guidance for \"{clean_prompt}\" ({target_text}):\n\n"
-            f"1. Leverage your active profile skills ({top_skills}) by pairing each with 1 verified assessment or project link.\n"
-            "2. Focus this week on closing your largest Dream Track gap + completing 1 48-Hour Proof Sprint.\n"
-            "3. Run 1 targeted Interview Suite round (HR or Domain Viva) to validate how clearly you explain your work."
-        )
+        role_label = ctx.get("role", "student")
+        if role_label == "admin":
+            reply = (
+                f"Here is how I can help with \"{clean_prompt}\" on your Admin dashboard:\n\n"
+                "• Use **Admin Overview** to review Mentor/Recruiter verifications, Funnel & Domain stats, and live system telemetry.\n"
+                "• Use **Users, Mentors & Team Admins** to add teammates or manage accounts, and **Announcements** to broadcast notices."
+            )
+        elif role_label == "recruiter":
+            reply = (
+                f"Here is how I can help with \"{clean_prompt}\" on your Recruiter hub:\n\n"
+                "• Publish openings in **My Job Postings**, inspect applied students in **Applicant Pipeline**, or scout candidates in **Talent Discovery**."
+            )
+        elif role_label == "mentor":
+            reply = (
+                f"Here is how I can help with \"{clean_prompt}\" on your Mentor workspace:\n\n"
+                "• Review pending 48h Mini Projects in **Submissions to Review**, manage **1-on-1 Sessions**, or message students in **Student Messages**."
+            )
+        else:
+            reply = (
+                f"Here is a concise starting point for \"{clean_prompt}\":\n\n"
+                f"• If this is a technical or career topic, ask a specific follow-up (e.g., an example, comparison, or step-by-step plan) and I'll break it down.\n"
+                f"• Related AMPRIORA tools for {target_text}: **Skill Tests**, **Mini Projects**, and **Interview & Speaking**."
+            )
 
     status_note = (
         f"\n\n---\nMode: Smart Local Coach (No Gemini/Groq API key set in backend/.env yet — run `python setup_env.py` in backend/ to enable Live Gemini/Groq AI.)"
