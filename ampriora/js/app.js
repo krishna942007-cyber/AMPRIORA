@@ -101,22 +101,71 @@ window.AMPRIORA_UI = (function () {
 
   let _otpCountdownTimers = {};
 
+  function playOtpVerificationAnimation(email = '') {
+    if (typeof document === 'undefined' || !document.body) return;
+    document.getElementById('amp-otp-fx-overlay')?.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'amp-otp-fx-overlay';
+    wrap.className = 'amp-otp-fx-overlay';
+    wrap.setAttribute('role', 'status');
+    wrap.setAttribute('aria-live', 'polite');
+
+    const sparkColors = ['#34d399', '#5eead4', '#38bdf8', '#a7f3d0', '#60a5fa', '#fbbf24'];
+    const sparksHtml = Array.from({ length: 12 }, (_, idx) => {
+      const angle = (Math.PI * 2 * idx) / 12;
+      const dist = 68 + (idx % 3) * 26;
+      const tx = Math.round(Math.cos(angle) * dist);
+      const ty = Math.round(Math.sin(angle) * dist) - 10;
+      const color = sparkColors[idx % sparkColors.length];
+      return `<span class="amp-otp-fx-spark" style="background:${color}; --tx:${tx}px; --ty:${ty}px; --rot:${idx * 35}deg;"></span>`;
+    }).join('');
+
+    const cleanTarget = email ? `Confirmed for ${esc(email)}` : '6-digit security code confirmed';
+    wrap.innerHTML = `
+      <div class="amp-otp-fx-card">
+        ${sparksHtml}
+        <div class="amp-otp-fx-emblem">
+          <div class="amp-otp-fx-pulse"></div>
+          <div class="amp-otp-fx-ring"></div>
+          <svg class="amp-otp-fx-check" viewBox="0 0 52 52" aria-hidden="true">
+            <circle class="amp-otp-fx-circle" cx="26" cy="26" r="24" />
+            <path class="amp-otp-fx-tick" d="M15 27l7 7 15-15" />
+          </svg>
+        </div>
+        <div class="amp-otp-fx-title">OTP Verified ✓</div>
+        <div class="amp-otp-fx-sub">${cleanTarget}</div>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+    setTimeout(() => wrap.classList.add('is-exiting'), 1080);
+    setTimeout(() => wrap.remove(), 1460);
+  }
+
   function renderEmailOtpBlock(prefix, verifiedEmail = '', currentEmail = '', isVerified = false) {
     const cleanCur = String(currentEmail || '').trim().toLowerCase();
     const verifiedNow = Boolean(isVerified && cleanCur && cleanCur === String(verifiedEmail || '').trim().toLowerCase());
     return `
-      <div id="${prefix}-otp-wrap" style="padding:10px 12px; border-radius:12px; border:1px solid rgba(94,234,212,0.22); background:rgba(15,23,42,0.45); display:flex; flex-direction:column; gap:8px;">
+      <div id="${prefix}-otp-wrap" class="otp-box-shell ${verifiedNow ? 'is-verified' : ''}">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span id="${prefix}-otp-hint" style="font-size:0.75rem; color:rgba(226,232,240,0.78);">
+          <span id="${prefix}-otp-hint" style="font-size:0.75rem; color:${verifiedNow ? '#6ee7b7' : 'rgba(226,232,240,0.78)'}; font-weight:${verifiedNow ? '600' : '400'};">
             ${verifiedNow ? '✓ Email verified via OTP' : 'Verify email with a 6-digit OTP'}
           </span>
           <button type="button" id="${prefix}-send-otp-btn" class="btn btn-outline btn-sm" style="padding:5px 11px; font-size:0.76rem; border-color:rgba(94,234,212,0.4); color:${verifiedNow ? '#6ee7b7' : '#5eead4'};" ${verifiedNow ? 'disabled' : ''}>
             ${verifiedNow ? '✓ Verified' : 'Send OTP'}
           </button>
         </div>
-        <div id="${prefix}-otp-row" style="display:none; gap:8px; align-items:center;">
-          <input class="input" id="${prefix}-otp-input" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit OTP" autocomplete="one-time-code" style="flex:1; letter-spacing:3px; font-family:var(--font-mono, monospace); text-align:center;" />
-          <button type="button" id="${prefix}-verify-otp-btn" class="btn btn-primary btn-sm" style="white-space:nowrap;">Verify OTP</button>
+        <div id="${prefix}-otp-row" style="display:none; flex-direction:column; gap:7px;">
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input class="input" id="${prefix}-otp-input" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit OTP" autocomplete="one-time-code" style="flex:1; letter-spacing:3px; font-family:var(--font-mono, monospace); text-align:center;" />
+            <button type="button" id="${prefix}-verify-otp-btn" class="btn btn-primary btn-sm" style="white-space:nowrap;">Verify OTP</button>
+          </div>
+          <div id="${prefix}-otp-dots" class="otp-digit-dots" aria-hidden="true">
+            ${[0, 1, 2, 3, 4, 5].map(() => '<span class="otp-digit-dot"></span>').join('')}
+          </div>
+        </div>
+        <div id="${prefix}-otp-stage" class="otp-verify-stage" style="display:none;">
+          <span class="otp-radar-spinner" aria-hidden="true"></span>
+          <span id="${prefix}-otp-stage-text">Verifying 6-digit security code…</span>
         </div>
         <div id="${prefix}-otp-status" style="display:none; font-size:0.76rem; line-height:1.4;"></div>
       </div>
@@ -125,10 +174,14 @@ window.AMPRIORA_UI = (function () {
 
   function wireEmailOtpBlock({ prefix, emailInputId, nameInputId, roleValue, purpose, onVerified, onReset }) {
     const emailEl = document.getElementById(emailInputId);
+    const wrapEl = document.getElementById(`${prefix}-otp-wrap`);
     const sendBtn = document.getElementById(`${prefix}-send-otp-btn`);
     const verifyRow = document.getElementById(`${prefix}-otp-row`);
     const otpInput = document.getElementById(`${prefix}-otp-input`);
+    const otpDots = document.getElementById(`${prefix}-otp-dots`);
     const verifyBtn = document.getElementById(`${prefix}-verify-otp-btn`);
+    const stageEl = document.getElementById(`${prefix}-otp-stage`);
+    const stageTextEl = document.getElementById(`${prefix}-otp-stage-text`);
     const statusEl = document.getElementById(`${prefix}-otp-status`);
     const hintEl = document.getElementById(`${prefix}-otp-hint`);
     if (!emailEl || !sendBtn) return;
@@ -138,6 +191,29 @@ window.AMPRIORA_UI = (function () {
         clearInterval(_otpCountdownTimers[prefix]);
         delete _otpCountdownTimers[prefix];
       }
+    };
+
+    const setWrapState = (stateName = '') => {
+      if (!wrapEl) return;
+      wrapEl.classList.remove('is-sending', 'is-verifying', 'is-verified', 'is-error');
+      if (stateName) {
+        void wrapEl.offsetWidth;
+        wrapEl.classList.add(stateName);
+      }
+    };
+
+    const syncDots = (val = '') => {
+      if (!otpDots) return;
+      const len = String(val || '').replace(/\D+/g, '').length;
+      otpDots.querySelectorAll('.otp-digit-dot').forEach((dot, idx) => {
+        dot.classList.toggle('is-filled', idx < len);
+      });
+    };
+
+    const setStage = (visible, msg = 'Verifying 6-digit security code…') => {
+      if (!stageEl) return;
+      stageEl.style.display = visible ? 'flex' : 'none';
+      if (stageTextEl && msg) stageTextEl.textContent = msg;
     };
 
     const setStatus = (msg, tone = 'info') => {
@@ -172,12 +248,21 @@ window.AMPRIORA_UI = (function () {
     emailEl.addEventListener('input', () => {
       clearTimer();
       if (onReset) onReset();
+      setWrapState('');
+      setStage(false);
       sendBtn.disabled = false;
       sendBtn.textContent = 'Send OTP';
       sendBtn.style.color = '#5eead4';
-      if (hintEl) hintEl.textContent = 'Verify email with a 6-digit OTP';
-      if (verifyRow) verifyRow.style.display = 'none';
+      if (hintEl) {
+        hintEl.textContent = 'Verify email with a 6-digit OTP';
+        hintEl.style.color = 'rgba(226,232,240,0.78)';
+      }
+      if (verifyRow) {
+        verifyRow.style.display = 'none';
+        verifyRow.classList.remove('otp-row-reveal');
+      }
       if (otpInput) otpInput.value = '';
+      syncDots('');
       setStatus('');
     });
 
@@ -185,11 +270,14 @@ window.AMPRIORA_UI = (function () {
       const email = (emailEl.value || '').trim();
       const name = nameInputId ? (document.getElementById(nameInputId)?.value || '').trim() : '';
       if (!email || !email.includes('@')) {
+        setWrapState('is-error');
         setStatus('Enter a valid email address above first.', 'error');
         emailEl.focus();
         return;
       }
       if (onReset) onReset();
+      setWrapState('is-sending');
+      setStage(true, `Sending 6-digit OTP to ${email}…`);
       sendBtn.disabled = true;
       sendBtn.textContent = 'Sending…';
       setStatus('');
@@ -199,12 +287,21 @@ window.AMPRIORA_UI = (function () {
         role: typeof roleValue === 'function' ? roleValue() : roleValue,
         name
       });
+      setStage(false);
       if (res && res.ok) {
-        if (verifyRow) verifyRow.style.display = 'flex';
+        setWrapState('');
+        if (verifyRow) {
+          verifyRow.style.display = 'flex';
+          verifyRow.classList.remove('otp-row-reveal');
+          void verifyRow.offsetWidth;
+          verifyRow.classList.add('otp-row-reveal');
+        }
+        syncDots(otpInput?.value || '');
         setStatus(res.message || `6-digit OTP sent to ${email}.`, 'info');
         startCooldown(res.cooldown_seconds || 45);
         if (otpInput) otpInput.focus();
       } else {
+        setWrapState('is-error');
         sendBtn.disabled = false;
         sendBtn.textContent = 'Send OTP';
         setStatus(res?.detail || 'Could not send OTP right now.', 'error');
@@ -215,27 +312,48 @@ window.AMPRIORA_UI = (function () {
       const email = (emailEl.value || '').trim();
       const otp = (otpInput?.value || '').trim();
       if (!verifyBtn) return;
+      if (otp.replace(/\D+/g, '').length < 6) {
+        setWrapState('is-error');
+        setStatus('Please enter all 6 digits of your OTP code.', 'error');
+        if (otpInput) otpInput.focus();
+        return;
+      }
+      setWrapState('is-verifying');
+      setStage(true, 'Verifying 6-digit security code…');
+      setStatus('');
       verifyBtn.disabled = true;
       verifyBtn.textContent = 'Checking…';
       const res = await S.verifyEmailOtp({ email, otp, purpose });
+      setStage(false);
       verifyBtn.disabled = false;
       verifyBtn.textContent = 'Verify OTP';
       if (res && res.ok && res.otp_token) {
         clearTimer();
+        setWrapState('is-verified');
         if (verifyRow) verifyRow.style.display = 'none';
         sendBtn.disabled = true;
         sendBtn.textContent = '✓ Verified';
         sendBtn.style.color = '#6ee7b7';
-        if (hintEl) hintEl.textContent = '✓ Email verified via OTP';
+        if (hintEl) {
+          hintEl.textContent = '✓ Email verified via OTP';
+          hintEl.style.color = '#6ee7b7';
+        }
         setStatus('Email verified! You can continue now.', 'success');
+        playOtpVerificationAnimation(res.email || email);
         if (onVerified) onVerified(res.otp_token, res.email || email.toLowerCase());
       } else {
+        setWrapState('is-error');
         setStatus(res?.detail || 'Invalid or expired OTP code.', 'error');
       }
     };
 
     if (verifyBtn) verifyBtn.onclick = runVerify;
     if (otpInput) {
+      otpInput.addEventListener('input', () => {
+        const cleanDigits = otpInput.value.replace(/\D+/g, '').slice(0, 6);
+        if (otpInput.value !== cleanDigits) otpInput.value = cleanDigits;
+        syncDots(cleanDigits);
+      });
       otpInput.addEventListener('keydown', (ev) => {
         if (ev.key === 'Enter') {
           ev.preventDefault();
@@ -4874,6 +4992,7 @@ ${gapLines}
       }
     },
     celebrate,
+    playOtpVerificationAnimation,
     openDeleteAccountModal,
     render
   };
