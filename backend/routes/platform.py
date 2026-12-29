@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from database import execute, fetch_all, fetch_one
-from security import get_current_user, get_optional_user, require_roles
+from security import get_current_user, get_optional_user, hash_password, require_roles
 
 router = APIRouter(prefix="/api", tags=["platform"])
 
@@ -158,6 +158,12 @@ class AnnouncementInput(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
     message: str = Field(..., min_length=1, max_length=3000)
     audience: str = "All Users"
+
+
+class TeamAdminCreateInput(BaseModel):
+    name: str = Field(..., min_length=2, max_length=160)
+    email: str = Field(..., min_length=3, max_length=190)
+    password: str = Field(..., min_length=6, max_length=128)
 
 
 def _infer_sector(sector: str, title: str, org: str, skills: list[str]) -> str:
@@ -1099,8 +1105,56 @@ def update_user_status(
     clean_status = payload.status.strip().lower()
     if clean_status not in ("active", "suspended"):
         raise HTTPException(status_code=400, detail="Status must be 'active' or 'suspended'.")
+    if int(target_user_id) == int(user["id"]) and clean_status == "suspended":
+        raise HTTPException(status_code=400, detail="You cannot suspend your own active Admin account.")
     execute("UPDATE users SET status = %s WHERE id = %s", (clean_status, target_user_id))
     return {"ok": True, "status": clean_status}
+
+
+@router.post("/admin/team-admins", status_code=status.HTTP_201_CREATED)
+def create_team_admin(
+    payload: TeamAdminCreateInput,
+    user: dict = Depends(require_roles("admin")),
+) -> dict:
+    clean_name = payload.name.strip()[:160]
+    clean_email = payload.email.strip().lower()[:190]
+    if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Please enter a valid teammate email address.")
+    existing = fetch_one("SELECT id, role FROM users WHERE LOWER(email) = %s", (clean_email,))
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"An account with {clean_email} already exists ({existing['role']}). Use a dedicated admin email.",
+        )
+    pw_hash = hash_password(payload.password)
+    new_uid = execute(
+        "INSERT INTO users (name, email, password_hash, role, status, email_verified) VALUES (%s, %s, %s, 'admin', 'active', 1)",
+        (clean_name, clean_email, pw_hash),
+    )
+    execute(
+        """
+        INSERT INTO student_profiles (user_id, handle, university, headline, bio, calibration_completed)
+        VALUES (%s, %s, %s, %s, %s, 1)
+        """,
+        (
+            new_uid,
+            f"admin-{new_uid}",
+            "AMPRIORA Operations HQ",
+            "Team Administrator",
+            f"Team Admin invited by {user['name']}.",
+        ),
+    )
+    return {
+        "ok": True,
+        "user": {
+            "id": int(new_uid),
+            "name": clean_name,
+            "email": clean_email,
+            "role": "admin",
+            "status": "active",
+            "created_at": "Just now",
+        },
+    }
 
 
 @router.get("/admin/announcements")

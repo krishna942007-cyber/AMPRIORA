@@ -1638,15 +1638,18 @@ window.AMPRIORA_ROLES = (function () {
     const postedJobs = st.postedOpportunities || [];
     const aptSections = D.interviewSuite?.aptitudeSections || [];
     const totalAptQs = aptSections.reduce((s, sec) => s + sec.topics.reduce((ts, t) => ts + t.questions.length, 0), 0);
+    const greeting = window.AMPRIORA_UI?.getTimeGreeting ? window.AMPRIORA_UI.getTimeGreeting() : 'Welcome back';
+    const adminFirst = String(ap.name || 'Admin').trim().split(/\s+/)[0] || 'Admin';
 
     return `
       <div class="view-header">
         <div>
           <span class="pill pill-coral">Admin Control Center</span>
-          <h1 style="margin-top:8px;">Admin Overview &amp; Reports</h1>
-          <p>${esc(ap.name)} · ${esc(ap.title)}</p>
+          <h1 style="margin-top:8px;">${esc(greeting)}, ${esc(adminFirst)}!</h1>
+          <p>Admin Overview &amp; Reports · ${esc(ap.name)} · ${esc(ap.title)}</p>
         </div>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openAddTeamAdminModal()">+ Add Team Admin</button>
           <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('admin-users')">Manage Users (${users.length})</button>
           <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('admin-announcements')">+ Broadcast Notice</button>
         </div>
@@ -1715,16 +1718,19 @@ window.AMPRIORA_ROLES = (function () {
       <div class="view-header">
         <div>
           <span class="pill pill-accent">Directory &amp; Access</span>
-          <h1 style="margin-top:8px;">Users &amp; Mentors</h1>
-          <p>Filter student, mentor, and recruiter accounts and toggle access status.</p>
+          <h1 style="margin-top:8px;">Users, Mentors &amp; Team Admins</h1>
+          <p>Filter student, mentor, recruiter, and admin accounts, or invite a teammate as Admin.</p>
         </div>
-        <input class="input" id="admin-user-search" value="${esc(adminUserQuery)}"
-          placeholder="Search name, college, or email..." style="max-width:300px;"
-          oninput="AMPRIORA_ROLES.setAdminUserQuery(this.value, this.selectionStart)" />
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <input class="input" id="admin-user-search" value="${esc(adminUserQuery)}"
+            placeholder="Search name, college, or email..." style="max-width:260px;"
+            oninput="AMPRIORA_ROLES.setAdminUserQuery(this.value, this.selectionStart)" />
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.openAddTeamAdminModal()">+ Add Team Admin</button>
+        </div>
       </div>
 
       <div class="tab-strip">
-        ${['All', 'Student', 'Mentor', 'Recruiter']
+        ${['All', 'Student', 'Mentor', 'Recruiter', 'Admin']
           .map(
             (r) => `
           <button class="tab-btn ${adminUserRoleFilter === r ? 'active' : ''}"
@@ -1737,7 +1743,10 @@ window.AMPRIORA_ROLES = (function () {
       <div style="display:flex; flex-direction:column; gap:12px;">
         ${list
           .map(
-            (u) => `
+            (u) => {
+              const myEmail = String(S.get().adminProfile?.email || '').toLowerCase();
+              const isSelfOrRoot = String(u.email || '').toLowerCase() === 'admin@ampriora.io' || (myEmail && String(u.email || '').toLowerCase() === myEmail);
+              return `
           <div class="card" style="padding:18px 22px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
             <div>
               <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
@@ -1747,12 +1756,17 @@ window.AMPRIORA_ROLES = (function () {
               </div>
               <div style="font-size:0.84rem; color:var(--ink-muted);">${esc(u.org)} · ${esc(u.email)} · ${esc(u.metric)}</div>
             </div>
-            <button class="btn ${u.status === 'Suspended' ? 'btn-lime' : 'btn-outline'} btn-sm"
-              onclick="AMPRIORA_ROLES.toggleUserStatus('${u.id}')">
-              ${u.status === 'Suspended' ? 'Restore Access' : 'Suspend Account'}
-            </button>
+            ${
+              isSelfOrRoot
+                ? `<span class="pill">Protected Admin</span>`
+                : `<button class="btn ${u.status === 'Suspended' ? 'btn-lime' : 'btn-outline'} btn-sm"
+                    onclick="AMPRIORA_ROLES.toggleUserStatus('${u.id}')">
+                    ${u.status === 'Suspended' ? 'Restore Access' : 'Suspend Account'}
+                  </button>`
+            }
           </div>
-        `
+        `;
+            }
           )
           .join('')}
       </div>
@@ -2185,6 +2199,77 @@ window.AMPRIORA_ROLES = (function () {
     toggleUserStatus: (id) => {
       S.toggleAdminUserStatus(id);
       window.AMPRIORA_UI.toast('User account status updated.');
+    },
+    openAddTeamAdminModal: () => {
+      window.AMPRIORA_UI.openModal(`
+        <div class="modal-card" style="max-width:500px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <div>
+              <span class="pill pill-coral">Team Admin Access</span>
+              <h2 style="font-size:1.3rem; margin-top:6px;">Add Teammate as Admin</h2>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+          </div>
+          <p style="font-size:0.84rem; color:var(--ink-muted); margin-bottom:14px; line-height:1.5;">
+            Create a personal Admin login for a teammate. They will sign in at <strong>/admin-login.html</strong> using their email, this password, and your Render <strong>ADMIN_ACCESS_KEY</strong>.
+          </p>
+          <form id="add-team-admin-form" style="display:flex; flex-direction:column; gap:12px;">
+            <div>
+              <label class="field-label">Teammate Full Name</label>
+              <input class="input" id="ta-name" placeholder="e.g. Riya Sonune" required />
+            </div>
+            <div>
+              <label class="field-label">Teammate Admin Email</label>
+              <input class="input" id="ta-email" type="email" placeholder="e.g. riya.admin@ampriora.io" required />
+            </div>
+            <div>
+              <label class="field-label">Temporary Password (min 6 chars)</label>
+              <input class="input" id="ta-pass" type="text" minlength="6" placeholder="e.g. AmprioraTeam#2026" required />
+            </div>
+            <div id="ta-error" style="display:none; font-size:0.82rem; color:var(--coral); font-weight:600;"></div>
+            <div id="ta-success" style="display:none; padding:12px; border-radius:10px; background:var(--emerald-soft); border:1px solid rgba(5,150,105,0.28); font-size:0.82rem; line-height:1.55;"></div>
+            <button type="submit" id="ta-submit" class="btn btn-primary" style="width:100%;">Create Team Admin Account →</button>
+          </form>
+        </div>
+      `);
+      const form = document.getElementById('add-team-admin-form');
+      if (form) {
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          const name = document.getElementById('ta-name').value.trim();
+          const email = document.getElementById('ta-email').value.trim();
+          const password = document.getElementById('ta-pass').value;
+          const errEl = document.getElementById('ta-error');
+          const okEl = document.getElementById('ta-success');
+          const btn = document.getElementById('ta-submit');
+          if (errEl) errEl.style.display = 'none';
+          if (btn) { btn.disabled = true; btn.textContent = 'Creating Admin Account…'; }
+          const res = await S.createTeamAdmin({ name, email, password });
+          if (btn) { btn.disabled = false; btn.textContent = 'Create Team Admin Account →'; }
+          if (!res || !res.ok) {
+            if (errEl) {
+              errEl.textContent = res?.detail || 'Could not create Team Admin.';
+              errEl.style.display = 'block';
+            }
+            return;
+          }
+          if (okEl) {
+            const loginUrl = (typeof window !== 'undefined' && window.location?.origin && /^https?:/i.test(window.location.origin))
+              ? `${window.location.origin}/admin-login.html`
+              : 'https://ampriora.onrender.com/admin-login.html';
+            okEl.innerHTML = `
+              <strong>✓ Team Admin Created for ${esc(name)}</strong><br />
+              Share these privately with your teammate:<br />
+              • <strong>Login URL:</strong> <span class="mono">${esc(loginUrl)}</span><br />
+              • <strong>Email:</strong> <span class="mono">${esc(email.toLowerCase())}</span><br />
+              • <strong>Password:</strong> <span class="mono">${esc(password)}</span><br />
+              • <strong>Access Key:</strong> your <span class="mono">ADMIN_ACCESS_KEY</span> from Render
+            `;
+            okEl.style.display = 'block';
+          }
+          window.AMPRIORA_UI.toast(`Team Admin added: ${name}`);
+        };
+      }
     },
     openMentorVerificationModal: () => {
       const mp = S.get().mentorProfile || {};

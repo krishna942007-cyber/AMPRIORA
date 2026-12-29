@@ -741,14 +741,14 @@ window.AMPRIORA_UI = (function () {
                 <span class="pill pill-coral" style="white-space:nowrap;">Private</span>
               </div>
 
-              <form id="page-admin-login-form" style="display:flex; flex-direction:column; gap:14px;" autocomplete="off" novalidate>
+              <form id="page-admin-login-form" style="display:flex; flex-direction:column; gap:14px;" novalidate>
                 <div>
                   <label class="field-label">Admin Email</label>
-                  <input class="input" id="admin-login-email" type="email" value="admin@ampriora.io" placeholder="admin@ampriora.io" autocomplete="off" required />
+                  <input class="input" id="admin-login-email" type="email" value="admin@ampriora.io" placeholder="admin@ampriora.io" autocomplete="username" required />
                 </div>
                 <div>
                   <label class="field-label">Admin Password</label>
-                  <input class="input" id="admin-login-password" type="password" placeholder="Enter admin password" autocomplete="new-password" required />
+                  <input class="input" id="admin-login-password" type="password" placeholder="Enter admin password" autocomplete="current-password" required />
                 </div>
                 <div>
                   <label class="field-label">Founder Admin Access Key</label>

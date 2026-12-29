@@ -4850,12 +4850,72 @@ window.AMPRIORA_STATE = (function () {
   function toggleAdminUserStatus(userId) {
     const u = (state.adminData?.users || []).find((x) => x.id === userId);
     if (!u) return;
+    if (String(u.email || '').toLowerCase() === String(state.adminProfile?.email || '').toLowerCase() && u.status !== 'Suspended') {
+      return;
+    }
     const nextSuspended = u.status !== 'Suspended';
     u.status = nextSuspended ? 'Suspended' : (u.role === 'Mentor' || u.role === 'Recruiter' ? 'Verified' : 'Active');
     if (u.dbUserId) {
       _apiPost(`/admin/users/${encodeURIComponent(u.dbUserId)}/status`, { status: nextSuspended ? 'suspended' : 'active' }, 'PATCH');
     }
     notify();
+  }
+
+  async function createTeamAdmin({ name, email, password }) {
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPass = String(password || '');
+    if (!cleanName || !cleanEmail || cleanPass.length < 6) {
+      return { ok: false, detail: 'Enter teammate name, email, and a password of at least 6 characters.' };
+    }
+    if (!API_BASE || typeof fetch !== 'function') {
+      const created = {
+        id: 'db-u-' + Date.now(),
+        name: cleanName,
+        role: 'Admin',
+        org: cleanEmail,
+        email: cleanEmail,
+        metric: 'Just now',
+        status: 'Active'
+      };
+      if (!state.adminData) state.adminData = { users: [] };
+      state.adminData.users.unshift(created);
+      state.activityLog.unshift({ text: `Added Team Admin: ${cleanName} (${cleanEmail})`, time: 'Just now', type: 'profile' });
+      notify();
+      return { ok: true, user: created };
+    }
+    try {
+      const tok = localStorage.getItem(TOKEN_KEY) || '';
+      const res = await fetch(`${API_BASE}/admin/team-admins`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(tok ? { Authorization: `Bearer ${tok}` } : {})
+        },
+        body: JSON.stringify({ name: cleanName, email: cleanEmail, password: cleanPass })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.user) {
+        return { ok: false, detail: data?.detail || 'Could not create Team Admin account.' };
+      }
+      const created = {
+        id: `db-u-${data.user.id}`,
+        dbUserId: Number(data.user.id),
+        name: data.user.name,
+        role: 'Admin',
+        org: data.user.email,
+        email: data.user.email,
+        metric: 'Just now',
+        status: 'Active'
+      };
+      if (!state.adminData) state.adminData = { users: [] };
+      state.adminData.users.unshift(created);
+      state.activityLog.unshift({ text: `Added Team Admin: ${created.name} (${created.email})`, time: 'Just now', type: 'profile' });
+      notify();
+      return { ok: true, user: created };
+    } catch (_) {
+      return { ok: false, detail: 'Server unreachable. Please try again.' };
+    }
   }
 
   function publishAdminAnnouncement({ title, audience, body }) {
@@ -5481,6 +5541,7 @@ window.AMPRIORA_STATE = (function () {
     approveMentorApplication,
     approveRecruiterApplication,
     toggleAdminUserStatus,
+    createTeamAdmin,
     publishAdminAnnouncement,
     askAI: (mode, prompt, context = '', provider = 'auto', history = []) =>
       _apiPost('/ai/coach', { mode, prompt, context, provider, history }),
