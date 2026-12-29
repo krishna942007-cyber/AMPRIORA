@@ -43,7 +43,7 @@ window.AMPRIORA_UI = (function () {
       label: 'Profile & Setup',
       title: 'Start with a resume or a 60-second guided form',
       desc: 'AMPRIORA extracts your skills, projects, and education automatically — turning a static CV into a living career graph.',
-      highlights: ['Resume AI extraction', 'LinkedIn-style student showcase', 'Live skill & project editing']
+      highlights: ['Resume AI extraction', 'Professional student profile showcase', 'Live skill & project editing']
     },
     {
       num: '02',
@@ -745,7 +745,7 @@ window.AMPRIORA_UI = (function () {
         <footer class="card" style="margin-top:20px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px; font-size:0.84rem;">
           <div style="display:flex; flex-direction:column; gap:4px;">
             <strong style="font-size:0.9rem;">AMPRIORA Trust, Safety &amp; Compliance</strong>
-            <span class="muted">DPDP Act 2023 aligned · Consumer Protection (E-Commerce) Amendment Rules 2026 · Roadmap Accountability &amp; No MNC Job Guarantee · Grievance Officer: <a href="mailto:grievance@ampriora.io" style="color:var(--primary); text-decoration:none; font-weight:600;">grievance@ampriora.io</a></span>
+            <span class="muted">Digital Personal Data Protection (DPDP Act, 2023) aligned · Transparent &amp; Fair Pricing · Roadmap Accountability &amp; No Job Guarantee · Grievance Officer: <a href="mailto:grievance@ampriora.io" style="color:var(--primary); text-decoration:none; font-weight:600;">grievance@ampriora.io</a></span>
           </div>
           <nav style="display:flex; flex-wrap:wrap; gap:14px; align-items:center;" aria-label="AMPRIORA policies">
             <a href="gallery.html" style="color:var(--primary); text-decoration:none; font-weight:600;">Group Gallery</a>

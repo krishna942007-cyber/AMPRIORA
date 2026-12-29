@@ -1831,8 +1831,8 @@ window.AMPRIORA_DATA = {
 
   faqs: [
     {
-      q: 'How is AMPRIORA different from regular job portals like Naukri or LinkedIn?',
-      a: 'Job portals show listings to students who may not yet qualify. AMPRIORA closes the gap first: it compares your current skills with target job requirements, builds an adaptive roadmap, verifies skills with proctored assessments, and matches you to company-posted roles and hackathon teams.'
+      q: 'How is AMPRIORA different from traditional job boards and listing platforms?',
+      a: 'Traditional job boards only display openings even when a candidate is not yet ready for the role. AMPRIORA closes the readiness gap first: it compares your current skills with target role requirements, builds an adaptive preparation roadmap, verifies skills with proctored assessments, and connects you with verified opportunities and peer teams.'
     },
     {
       q: 'Do companies post their own openings on AMPRIORA?',

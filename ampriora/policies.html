@@ -67,15 +67,15 @@
           id: 'privacy',
           num: '01',
           cat: 'platform',
-          badge: 'DPDP Act, 2023 & IT Act, 2000',
+          badge: 'Digital Personal Data Protection (DPDP Act, 2023)',
           title: 'Privacy & Data Protection Policy',
           summary: 'How AMPRIORA collects, secures, minimizes, and deletes personal, educational, and verification data.',
           points: [
             'Data Collected & Purpose: Account details (name, email, college/organization), uploaded resumes, skill scores, Dream Track targets, 48-hour Proof Sprint submissions, speech transcripts, and proctoring focus flags are used solely to deliver career tracking, verification, and mentorship.',
             'No Data Selling: Student resumes, test scores, and private contact details are never sold or rented to third-party advertisers or unauthorized brokers. Public QR Proof Passports only show items you choose to keep on your profile.',
-            'Sensitive Verification Cleanup: Documents submitted for Mentor identity/tenure verification (such as relieving letters or IDs) are deleted immediately after verification — only a verified boolean and non-sensitive audit hash are retained.',
-            'User Rights & Under-18 Consent: Users may edit, clear (Start Blank), or request account deletion anytime. Under India’s Digital Personal Data Protection (DPDP) Act, 2023, verifiable parental/guardian consent is required for users under 18.',
-            'DPDP Compliance Timeline: AMPRIORA aligns notice, consent, security safeguards, data principal rights, and breach reporting ahead of India’s scheduled Phase 3 DPDP enforcement on 13 May 2027.'
+            'Sensitive Verification Cleanup: Documents submitted for Mentor or Recruiter verification are deleted immediately after verification — only a verified status and non-sensitive audit hash are retained.',
+            'User Rights & Under-18 Consent: Users may edit, clear (Start Blank), or request account deletion anytime. Under India’s Digital Personal Data Protection (DPDP) Act, 2023, verifiable parental or guardian consent is required for users under 18.',
+            'Consent, Notice & Safeguards (DPDP Act, 2023): AMPRIORA follows India’s Digital Personal Data Protection (DPDP) Act, 2023 principles — clear user notice, explicit purpose-limited consent, reasonable security safeguards, data access/correction/erasure rights, and prompt breach notification.'
           ]
         },
         {
@@ -86,9 +86,9 @@
           title: 'Terms & Conditions of Use',
           summary: 'Eligibility, role boundaries, intellectual property rights, and domain-specific disclaimers.',
           points: [
-            'Strict Role Separation: Accounts are role-scoped into Student, Mentor, and database-provisioned Admin tiers. Users may only maintain one authentic account and may not probe, spoof, or bypass portal role restrictions.',
+            'Strict Role Separation: Accounts are role-scoped into Student, Mentor, Recruiter, and Admin tiers. Users may only maintain one authentic account and may not probe, spoof, or bypass portal role restrictions.',
             'User Intellectual Property: Students retain ownership of their own projects, code repositories, portfolios, and 48-hour Proof Sprint deliverables submitted on AMPRIORA.',
-            'Banking Domain Disclaimer: Finance, KYC, credit, and banking readiness modules on AMPRIORA are educational tools only and do not substitute for statutory certifications (such as NISM, RBI, or IBPS exams).',
+            'Banking Domain Disclaimer: Finance, KYC, credit, and banking readiness modules on AMPRIORA are educational preparation tools only and do not substitute for statutory banking, financial, or government licensing examinations.',
             'Sports & Dance Physical Safety Disclaimer: Athletic conditioning and dance choreography drills are performed at the participant’s own discretion with proper warm-up and qualified supervision; AMPRIORA is not liable for physical injury during offline practice.'
           ]
         },
@@ -96,12 +96,13 @@
           id: 'student-conduct',
           num: '03',
           cat: 'student',
-          badge: 'Student Policies & Integrity',
+          badge: 'Student Policies & 3-Strike Focus Shield',
           title: 'Student Code of Conduct & Proctored Integrity Policy',
-          summary: 'Expectations for registration accuracy, respectful conduct, proctored assessments, and Proof Sprints.',
+          summary: 'Expectations for registration accuracy, respectful conduct, proctored assessments (3-Strike Focus Shield), and Proof Sprints.',
           points: [
             'Accurate Registration: Students must provide accurate personal, academic, and skill details and must not fabricate degrees, internships, or projects.',
-            'Proctored Test Integrity: During timed skill assessments and adaptive Voice Viva, tab-switching (3-strike Focus Shield), copy-pasting answers, external AI assistance, or proxy test-taking is strictly prohibited.',
+            'Proctored Test Integrity: During timed Skill Tests, Aptitude rounds, and Voice Viva, tab-switching, leaving fullscreen, copy-pasting answers, external AI assistance, or proxy test-taking is strictly prohibited.',
+            'What the 3-Strike Focus Shield Means: Every timed assessment runs inside a fullscreen, focus-monitored window with copy protection enabled. Switching browser tabs, minimizing the window, or exiting fullscreen counts as a Focus Warning (Strike 1/3 and Strike 2/3 display live on-screen warnings). On the 3rd violation (Strike 3/3), Focus Shield automatically locks and submits your test, voids the score to 0%, denies the Verified Badge, and triggers a mandatory retake cooldown.',
             'Proof Sprint Originality & Badge Revocation: All 48-hour Proof Sprint submissions must be original work. Plagiarism or cheating invalidates the test/sprint, triggers a retake cooldown, and allows AMPRIORA to revoke Verified Badges.',
             'Session Etiquette & Feedback: Students must attend scheduled 1-on-1 mentoring sessions on time, cooperate respectfully, and submit honest mentor ratings/feedback.'
           ]
@@ -140,25 +141,25 @@
           cat: 'platform',
           badge: 'AI & Career Roadmap Governance',
           title: 'AI Transparency & Career Roadmap Policy',
-          summary: 'How Google Gemini and Groq/Grok assist users — and boundaries around accuracy and sensitive data.',
+          summary: 'How AMPRIORA AI assistants support users — and boundaries around accuracy and sensitive data.',
           points: [
-            'Clear AI Disclosure: Users are notified when AI Coach, JD Resume Optimizer, or AI Review Drafts use Google Gemini or Groq/Grok rather than a human mentor.',
+            'Clear AI Disclosure: Users are notified whenever AI Coach, AI Guide, JD Resume Optimizer, or AI Review Drafts generate automated coaching or suggestions rather than a human mentor.',
             'No Hallucinated Credentials: AI suggestions only organize and improve the candidate’s actual skills and projects and never fabricate employers, degrees, or metrics.',
             'Human Control & Right to Challenge: AI never makes final hiring, admission, or disciplinary decisions. Students may report or challenge inaccurate roadmaps, scores, or feedback.',
-            'Prompt Safety Warning: Users must never enter government ID numbers (Aadhaar/PAN), bank account credentials, or confidential corporate source code/secrets into AI Coach prompts.'
+            'Prompt Safety Warning: Users must never enter government ID numbers (such as Aadhaar/PAN), bank account credentials, or confidential corporate source code or secrets into AI prompts.'
           ]
         },
         {
           id: 'no-guarantee',
           num: '07',
           cat: 'student',
-          badge: 'Placement Accountability & Top-MNC Disclaimer',
-          title: 'Placement Responsibility, Branded-Company Disclaimer & Mentor Replacement Policy',
-          summary: 'Explains student accountability for following the AMPRIORA roadmap, excludes job guarantees at branded MNCs, and covers mentor replacement.',
+          badge: 'Placement Accountability & Employer Disclaimer',
+          title: 'Placement Responsibility, Employer Disclaimer & Mentor Replacement Policy',
+          summary: 'Explains student accountability for following the AMPRIORA roadmap, excludes external job guarantees, and covers mentor replacement.',
           points: [
-            'Student Roadmap Accountability (No Responsibility on Student Inaction): Once a student logs in, AMPRIORA provides a complete personalized roadmap, skill-gap diagnostics, 48-hour Proof Sprints, mock interviews, and mentorship. If the student does not take the roadmap seriously, skips practice/assessments, or fails to prepare consistently and consequently does not obtain a job or internship, AMPRIORA bears no responsibility for the missed outcome.',
-            'No Job Guarantee for Branded Companies: Registration or roadmap completion on AMPRIORA carries no job or internship guarantee at branded companies such as Google, Microsoft, Amazon, or any other global or domestic employer. Final shortlisting and offers depend solely on each company’s independent hiring bar and the candidate’s own interview performance.',
-            'No Misleading Placement Claims: Neither AMPRIORA nor Mentors may advertise false "100% placement guarantee" claims; AMPRIORA measures and verifies readiness rather than controlling external corporate hiring decisions.',
+            'Student Roadmap Accountability (No Responsibility on Student Inaction): Once a student logs in, AMPRIORA provides a complete personalized roadmap, skill-gap diagnostics, 48-hour Proof Sprints, mock interviews, and mentorship. If the student does not follow the roadmap seriously, skips practice or assessments, or fails to prepare consistently and consequently does not obtain a job or internship, AMPRIORA bears no responsibility for the missed outcome.',
+            'No Job Guarantee at External Employers: Registration or roadmap completion on AMPRIORA carries no job or internship guarantee at any domestic or multinational company, startup, or external organization. Final shortlisting and offers depend solely on each employer’s independent hiring standards and the candidate’s interview performance.',
+            'No Misleading Placement Claims: Neither AMPRIORA nor Mentors may advertise false "100% placement guarantee" claims; AMPRIORA measures and verifies readiness rather than controlling external hiring decisions.',
             'Mentor Replacement Policy: If an assigned mentor is unresponsive, misses confirmed sessions, or proves unsuitable, students may request a replacement via Grievance/Feedback. After review, AMPRIORA assigns an alternative mentor subject to availability.'
           ]
         },
@@ -179,13 +180,13 @@
           id: 'refunds',
           num: '09',
           cat: 'legal',
-          badge: 'Consumer Protection & 2026 E-Commerce Rules',
+          badge: 'Consumer Protection & Transparent Pricing',
           title: 'Refund, Cancellation & Transparent Pricing Policy',
           summary: 'Current free beta access, future refund rules, and dark-pattern-free pricing commitments.',
           points: [
             'Current Beta Access: Core Student and Mentor dashboard tools are currently provided free of charge during pilot/beta testing.',
-            'Paid Services & Refunds (Upon Launch): Any future paid mentorship plans, proctored vouchers, or certifications will display total fees, prior price comparisons (lowest 30-day prior price where discounted), cancellation windows, and pro-rata/unused-session refund eligibility before checkout.',
-            'No Dark Patterns Compliance: Under India’s Consumer Protection Act, 2019 and the Consumer Protection (E-Commerce) (Amendment) Rules, 2026 (notified 9 Sep 2026, effective 1 Jan 2027), AMPRIORA prohibits false urgency timers, hidden fees, pre-checked paid add-ons, and misleading search rankings.'
+            'Paid Services & Refunds (Upon Launch): Any future paid mentorship plans, proctored vouchers, or certifications will display total fees, prior price comparisons, cancellation windows, and pro-rata unused-session refund eligibility clearly before checkout.',
+            'No Dark Patterns Compliance: Under India’s Consumer Protection Act, 2019 and applicable E-Commerce guidelines, AMPRIORA prohibits false urgency timers, hidden fees, pre-checked paid add-ons, and misleading search rankings.'
           ]
         },
         {
@@ -194,11 +195,11 @@
           cat: 'legal',
           badge: 'Grievance Officer & Platform Security',
           title: 'Grievance Redressal & Platform Security Policy',
-          summary: 'Complaint timelines, Grievance Officer contact, NCH alignment, and technical security safeguards.',
+          summary: 'Complaint timelines, Grievance Officer contact, consumer escalation alignment, and security safeguards.',
           points: [
             'Grievance Officer Details: Complaints regarding data privacy, mentor misconduct, fake listings, refunds, or account suspension can be emailed to grievance@ampriora.io (AMPRIORA Grievance Redressal Desk).',
-            'Mandatory 48-Hour Acknowledgement & 30-Day Resolution: Complaints are acknowledged within 48 hours (with a written copy of the recorded complaint provided to the complainant) and resolved within 1 month (30 days) of receipt, aligned with National Consumer Helpline (NCH) escalation standards.',
-            'Technical Security Controls: Passwords are protected via PBKDF2-HMAC-SHA256 salted hashing, public Admin login/signup endpoints are disabled at the server layer, bearer session tokens are enforced against MySQL, and suspected breaches are investigated and notified promptly under IT Act, 2000 & DPDP requirements.'
+            'Mandatory 48-Hour Acknowledgement & 30-Day Resolution: Complaints are acknowledged within 48 hours (with a written copy of the recorded complaint provided to the user) and resolved within 30 days of receipt, aligned with National Consumer Helpline (NCH) standards.',
+            'Technical Security Controls: Passwords are protected via salted cryptographic hashing, public Admin login/signup endpoints are disabled at the server layer, bearer session tokens are validated server-side, and suspected breaches are investigated and notified promptly under IT Act, 2000 & DPDP Act, 2023 requirements.'
           ]
         }
       ];
