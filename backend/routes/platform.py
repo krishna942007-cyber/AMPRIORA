@@ -9,6 +9,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
+from config import settings
 from database import execute, fetch_all, fetch_one
 from security import get_current_user, get_optional_user, hash_password, require_roles
 
@@ -1056,10 +1057,198 @@ def admin_overview(user: dict = Depends(require_roles("admin"))) -> dict:
     opp_count = fetch_one("SELECT COUNT(*) AS cnt FROM opportunities") or {"cnt": 0}
     sprint_count = fetch_one("SELECT COUNT(*) AS cnt FROM sprint_submissions") or {"cnt": 0}
     ai_count = fetch_one("SELECT COUNT(*) AS cnt FROM ai_request_logs") or {"cnt": 0}
+
+    # 1. Career conversion funnel (Students)
+    stu_count_row = fetch_one("SELECT COUNT(*) AS cnt FROM users WHERE role = 'student'") or {"cnt": 0}
+    setup_row = fetch_one(
+        """
+        SELECT COUNT(*) AS cnt
+        FROM users u
+        JOIN student_profiles sp ON sp.user_id = u.id
+        WHERE u.role = 'student' AND sp.calibration_completed = 1
+        """
+    ) or {"cnt": 0}
+    ver_badge_row = fetch_one(
+        """
+        SELECT COUNT(DISTINCT us.user_id) AS cnt
+        FROM user_skills us
+        JOIN users u ON u.id = us.user_id
+        WHERE u.role = 'student' AND us.verified = 1
+        """
+    ) or {"cnt": 0}
+    applied_stu_row = fetch_one(
+        """
+        SELECT COUNT(DISTINCT oa.user_id) AS cnt
+        FROM opportunity_actions oa
+        JOIN users u ON u.id = oa.user_id
+        WHERE u.role = 'student' AND oa.applied = 1
+        """
+    ) or {"cnt": 0}
+
+    funnel = {
+        "registered_students": int(stu_count_row.get("cnt") or 0),
+        "setup_completed": int(setup_row.get("cnt") or 0),
+        "verified_badge_students": int(ver_badge_row.get("cnt") or 0),
+        "applied_students": int(applied_stu_row.get("cnt") or 0),
+    }
+
+    # 2. Domain breakdown across Tech, Banking, Sports, Dance & Arts
+    domain_counts = {"Tech": 0, "Banking": 0, "Sports": 0, "Dance & Arts": 0}
+    for row in fetch_all("SELECT sector, COUNT(*) AS cnt FROM opportunities GROUP BY sector"):
+        sec = row.get("sector") or "Tech"
+        if sec in domain_counts:
+            domain_counts[sec] += int(row.get("cnt") or 0)
+    for row in fetch_all("SELECT sector, COUNT(*) AS cnt FROM assessment_records GROUP BY sector"):
+        sec = row.get("sector") or "Tech"
+        if sec in domain_counts:
+            domain_counts[sec] += int(row.get("cnt") or 0)
+    for row in fetch_all("SELECT sector, COUNT(*) AS cnt FROM sprint_submissions GROUP BY sector"):
+        sec = row.get("sector") or "Tech"
+        if sec in domain_counts:
+            domain_counts[sec] += int(row.get("cnt") or 0)
+    domain_breakdown = [{"sector": sec, "count": cnt} for sec, cnt in domain_counts.items()]
+
+    # 3. Top verified placement-ready students leaderboard
+    top_talent_rows = fetch_all(
+        """
+        SELECT u.id, u.name, u.email, sp.handle, sp.university, sp.headline, sp.xp, sp.streak_days,
+               COALESCE(SUM(CASE WHEN us.verified = 1 THEN 1 ELSE 0 END), 0) AS verified_count
+        FROM users u
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
+        LEFT JOIN user_skills us ON us.user_id = u.id
+        WHERE u.role = 'student' AND u.status = 'active'
+        GROUP BY u.id, u.name, u.email, sp.handle, sp.university, sp.headline, sp.xp, sp.streak_days
+        ORDER BY verified_count DESC, sp.xp DESC, u.id DESC
+        LIMIT 8
+        """
+    )
+    top_talent = []
+    for tr in top_talent_rows:
+        sid = int(tr["id"])
+        clean_handle = str(tr.get("handle") or "").strip()
+        top_talent.append(
+            {
+                "id": sid,
+                "name": tr.get("name") or "Student",
+                "email": tr.get("email") or "",
+                "university": tr.get("university") or "AMPRIORA Student",
+                "headline": tr.get("headline") or "",
+                "xp": int(tr.get("xp") or 0),
+                "streak_days": int(tr.get("streak_days") or 1),
+                "verified_count": int(tr.get("verified_count") or 0),
+                "portfolio_slug": f"{clean_handle}-{sid}" if clean_handle else str(sid),
+            }
+        )
+
+    # 4. Hiring demand pulse (top opportunities by student applications)
+    hot_opp_rows = fetch_all(
+        """
+        SELECT o.id, o.title, o.org, o.opp_type, o.sector, o.posted_by_label,
+               COALESCE(SUM(CASE WHEN oa.applied = 1 THEN 1 ELSE 0 END), 0) AS applicant_count,
+               COALESCE(SUM(CASE WHEN oa.saved = 1 THEN 1 ELSE 0 END), 0) AS saved_count
+        FROM opportunities o
+        LEFT JOIN opportunity_actions oa ON oa.opportunity_id = o.id
+        GROUP BY o.id, o.title, o.org, o.opp_type, o.sector, o.posted_by_label, o.created_at
+        ORDER BY applicant_count DESC, o.created_at DESC
+        LIMIT 6
+        """
+    )
+    hot_opportunities = [
+        {
+            "id": r["id"],
+            "title": r["title"],
+            "org": r["org"],
+            "opp_type": r["opp_type"],
+            "sector": r["sector"],
+            "posted_by": r.get("posted_by_label") or r["org"],
+            "applicant_count": int(r.get("applicant_count") or 0),
+            "saved_count": int(r.get("saved_count") or 0),
+        }
+        for r in hot_opp_rows
+    ]
+
+    # 5. Live cross-platform audit feed
+    audit_events = []
+    for u in users[:6]:
+        audit_events.append(
+            {
+                "type": "Account",
+                "text": f"New {str(u.get('role') or 'student').title()} account: {u['name']} ({u['email']})",
+                "ts": str(u.get("created_at") or ""),
+            }
+        )
+    for op in fetch_all("SELECT title, org, posted_by_label, created_at FROM opportunities ORDER BY created_at DESC LIMIT 4"):
+        audit_events.append(
+            {
+                "type": "Job",
+                "text": f"Opportunity published: {op['title']} at {op['org']} ({op.get('posted_by_label') or 'Portal'})",
+                "ts": str(op.get("created_at") or ""),
+            }
+        )
+    for sb in fetch_all(
+        """
+        SELECT ss.title, ss.status, ss.submitted_at, u.name AS student_name
+        FROM sprint_submissions ss
+        JOIN users u ON u.id = ss.user_id
+        ORDER BY ss.submitted_at DESC LIMIT 4
+        """
+    ):
+        audit_events.append(
+            {
+                "type": "Sprint",
+                "text": f"48h Mini Project ({sb['status']}): {sb['student_name']} — {sb['title']}",
+                "ts": str(sb.get("submitted_at") or ""),
+            }
+        )
+    for ann in fetch_all("SELECT title, audience, created_at FROM admin_announcements ORDER BY created_at DESC LIMIT 3"):
+        audit_events.append(
+            {
+                "type": "Notice",
+                "text": f"Broadcast ({ann.get('audience') or 'All Users'}): {ann['title']}",
+                "ts": str(ann.get("created_at") or ""),
+            }
+        )
+    audit_events.sort(key=lambda ev: ev.get("ts") or "", reverse=True)
+    audit_feed = [
+        {"type": ev["type"], "text": ev["text"], "time": ev["ts"][:16].replace("T", " ") or "Recent"}
+        for ev in audit_events[:10]
+    ]
+
+    # 6. Exam security & AI / system telemetry
+    assess_stats = fetch_one(
+        """
+        SELECT COUNT(*) AS taken,
+               COALESCE(SUM(CASE WHEN passed = 1 THEN 1 ELSE 0 END), 0) AS passed,
+               COALESCE(SUM(violations), 0) AS violations
+        FROM assessment_records
+        """
+    ) or {"taken": 0, "passed": 0, "violations": 0}
+    assess_taken = int(assess_stats.get("taken") or 0)
+    assess_passed = int(assess_stats.get("passed") or 0)
+    telemetry = {
+        "db_connected": True,
+        "gemini_configured": bool(settings.GEMINI_API_KEY),
+        "grok_configured": bool(settings.GROK_API_KEY),
+        "grok_flavor": settings.grok_flavor,
+        "email_otp_enabled": settings.email_otp_enabled,
+        "email_provider": settings.email_provider,
+        "ai_requests_total": int(ai_count["cnt"]),
+        "assessments_taken": assess_taken,
+        "assessments_passed": assess_passed,
+        "assessment_pass_rate": round((assess_passed / assess_taken) * 100) if assess_taken else 0,
+        "proctor_violations": int(assess_stats.get("violations") or 0),
+    }
+
     return {
         "users": users,
         "mentor_applications": mentor_apps,
         "recruiter_applications": recruiter_apps,
+        "funnel": funnel,
+        "domain_breakdown": domain_breakdown,
+        "top_talent": top_talent,
+        "hot_opportunities": hot_opportunities,
+        "audit_feed": audit_feed,
+        "telemetry": telemetry,
         "metrics": {
             "total_users": len(users),
             "opportunities": int(opp_count["cnt"]),
@@ -1173,3 +1362,12 @@ def publish_announcement(
         (user["id"], payload.title.strip(), payload.message.strip(), payload.audience.strip()),
     )
     return {"ok": True, "id": ann_id}
+
+
+@router.delete("/admin/announcements/{ann_id}")
+def delete_announcement(
+    ann_id: int,
+    user: dict = Depends(require_roles("admin")),
+) -> dict:
+    execute("DELETE FROM admin_announcements WHERE id = %s", (ann_id,))
+    return {"ok": True}

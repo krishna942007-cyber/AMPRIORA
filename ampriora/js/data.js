@@ -3123,6 +3123,12 @@ window.AMPRIORA_DATA = {
     users: [],
     mentorApplications: [],
     recruiterApplications: [],
-    announcements: []
+    announcements: [],
+    funnel: { registered_students: 0, setup_completed: 0, verified_badge_students: 0, applied_students: 0 },
+    domainBreakdown: [],
+    topTalent: [],
+    hotOpportunities: [],
+    auditFeed: [],
+    telemetry: null
   }
 };

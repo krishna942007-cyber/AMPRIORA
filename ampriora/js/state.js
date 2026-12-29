@@ -424,6 +424,12 @@ window.AMPRIORA_STATE = (function () {
           if (Array.isArray(ov.recruiter_applications)) {
             state.adminData.recruiterApplications = mapAppRows(ov.recruiter_applications, 'db-ra', 'Partner Recruiter', 'Hiring Organization');
           }
+          if (ov.funnel) state.adminData.funnel = ov.funnel;
+          if (Array.isArray(ov.domain_breakdown)) state.adminData.domainBreakdown = ov.domain_breakdown;
+          if (Array.isArray(ov.top_talent)) state.adminData.topTalent = ov.top_talent;
+          if (Array.isArray(ov.hot_opportunities)) state.adminData.hotOpportunities = ov.hot_opportunities;
+          if (Array.isArray(ov.audit_feed)) state.adminData.auditFeed = ov.audit_feed;
+          if (ov.telemetry) state.adminData.telemetry = ov.telemetry;
           notify();
         });
       }
@@ -686,6 +692,7 @@ window.AMPRIORA_STATE = (function () {
       if (Array.isArray(data.announcements) && data.announcements.length && state.adminData) {
         state.adminData.announcements = data.announcements.map((a) => ({
           id: `db-ann-${a.id}`,
+          dbId: Number(a.id),
           title: a.title,
           audience: a.audience || 'All Users',
           date: String(a.created_at || '').slice(0, 10) || '2026',
@@ -4920,13 +4927,15 @@ window.AMPRIORA_STATE = (function () {
 
   function publishAdminAnnouncement({ title, audience, body }) {
     if (!state.adminData.announcements) state.adminData.announcements = [];
-    state.adminData.announcements.unshift({
+    const entry = {
       id: 'ann-' + Date.now(),
+      dbId: null,
       title: title.trim(),
       audience: audience || 'All Users',
       date: new Date().toISOString().slice(0, 10),
       body: body.trim()
-    });
+    };
+    state.adminData.announcements.unshift(entry);
     state.activityLog.unshift({
       text: `Admin published announcement: ${title.trim()}`,
       time: 'Just now',
@@ -4936,8 +4945,47 @@ window.AMPRIORA_STATE = (function () {
       title: title.trim(),
       message: body.trim(),
       audience: audience || 'All Users'
+    }).then((res) => {
+      if (res && res.id) {
+        entry.dbId = Number(res.id);
+        entry.id = `db-ann-${res.id}`;
+        notify();
+      }
     });
     notify();
+  }
+
+  function deleteAdminAnnouncement(annId) {
+    if (!state.adminData?.announcements) return;
+    const target = state.adminData.announcements.find((a) => a.id === annId);
+    if (!target) return;
+    state.adminData.announcements = state.adminData.announcements.filter((a) => a.id !== annId);
+    const dbNum = target.dbId || (/^db-ann-(\d+)$/.test(String(annId)) ? Number(String(annId).replace('db-ann-', '')) : null);
+    if (dbNum) {
+      _apiPost(`/admin/announcements/${encodeURIComponent(dbNum)}`, null, 'DELETE');
+    }
+    notify();
+  }
+
+  function buildAdminCsvReport(kind = 'users') {
+    const ad = state.adminData || {};
+    const csvCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    if (kind === 'talent') {
+      const rows = ad.topTalent || [];
+      const header = ['Name', 'Email', 'University', 'Headline', 'Verified Badges', 'XP', 'Streak Days', 'Portfolio Slug'];
+      const lines = [
+        header.map(csvCell).join(','),
+        ...rows.map((r) => [r.name, r.email, r.university, r.headline, r.verified_count, r.xp, r.streak_days, `/u/${r.portfolio_slug}`].map(csvCell).join(','))
+      ];
+      return { filename: 'ampriora-verified-talent.csv', csv: lines.join('\n') };
+    }
+    const users = ad.users || [];
+    const header = ['Name', 'Role', 'Email', 'Status', 'Joined'];
+    const lines = [
+      header.map(csvCell).join(','),
+      ...users.map((u) => [u.name, u.role, u.email, u.status, u.metric].map(csvCell).join(','))
+    ];
+    return { filename: 'ampriora-accounts-directory.csv', csv: lines.join('\n') };
   }
 
   function _decodePdfLiteral(raw) {
@@ -5543,6 +5591,8 @@ window.AMPRIORA_STATE = (function () {
     toggleAdminUserStatus,
     createTeamAdmin,
     publishAdminAnnouncement,
+    deleteAdminAnnouncement,
+    buildAdminCsvReport,
     askAI: (mode, prompt, context = '', provider = 'auto', history = []) =>
       _apiPost('/ai/coach', { mode, prompt, context, provider, history }),
     getAIStatus: () => _apiGet('/ai/status'),

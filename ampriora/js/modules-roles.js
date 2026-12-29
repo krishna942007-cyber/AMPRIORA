@@ -10,6 +10,7 @@ window.AMPRIORA_ROLES = (function () {
   let mentorSectorFilter = 'All';
   let adminUserRoleFilter = 'All';
   let adminUserQuery = '';
+  let adminVerifyPendingOnly = false;
   let recruiterOppFilter = 'All';
   let recruiterTalentQuery = '';
   let recruiterVerifiedOnly = false;
@@ -1584,28 +1585,34 @@ window.AMPRIORA_ROLES = (function () {
      ADMIN WORKSPACE (Platform KPIs, User/Mentor Governance, Content & Notices)
      ========================================================================== */
   function _renderVerificationQueueCard(title, apps, handlerName, emptyText) {
+    const visibleApps = adminVerifyPendingOnly ? apps.filter((a) => a.status === 'Pending') : apps;
     return `
       <div class="card" style="display:flex; flex-direction:column; gap:14px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <h2 style="font-size:1.25rem;">${title}</h2>
-          <span class="pill">${apps.length} Total</span>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <h2 style="font-size:1.2rem; margin:0;">${title}</h2>
+          <span class="pill">${visibleApps.length}${adminVerifyPendingOnly ? ' Pending' : ' Total'}</span>
         </div>
         <div style="display:flex; flex-direction:column; gap:12px;">
           ${
-            apps.length === 0
+            visibleApps.length === 0
               ? `<div style="padding:18px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.85rem; color:var(--ink-muted);">${emptyText}</div>`
-              : apps
+              : visibleApps
                   .map(
-                    (a) => `
+                    (a) => {
+                      const safeProof = /^https?:\/\//i.test(a.proofUrl || '') ? a.proofUrl : '';
+                      return `
                 <div style="padding:14px 16px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border);">
-                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
                     <strong>${esc(a.name)}</strong>
-                    <span class="pill ${a.status === 'Approved' ? 'pill-emerald' : a.status === 'Rejected' ? 'pill-coral' : 'pill-amber'}">${esc(a.status)}</span>
+                    <div style="display:flex; gap:6px; align-items:center;">
+                      ${safeProof ? `<a class="btn btn-ghost btn-sm" style="padding:2px 8px; font-size:0.74rem;" href="${esc(safeProof)}" target="_blank" rel="noopener">Open Proof ↗</a>` : ''}
+                      <span class="pill ${a.status === 'Approved' ? 'pill-emerald' : a.status === 'Rejected' ? 'pill-coral' : 'pill-amber'}">${esc(a.status)}</span>
+                    </div>
                   </div>
                   <div style="font-size:0.84rem; color:var(--ink-muted); margin-bottom:10px;">
                     ${esc(a.company)} · ${esc(a.experience)} · ${esc(a.track || a.specialty || 'Multi-Domain')}
                     ${a.emailDomainType ? ` · <span class="mono">${esc(a.emailDomainType)} email</span>` : ''}
-                    ${a.proofUrl ? ` · Proof: <span class="mono">${esc(a.proofUrl)}</span>` : ''}
+                    ${!safeProof && a.proofUrl ? ` · Proof: <span class="mono">${esc(a.proofUrl)}</span>` : ''}
                   </div>
                   ${
                     a.status === 'Pending'
@@ -1616,10 +1623,102 @@ window.AMPRIORA_ROLES = (function () {
                       : ''
                   }
                 </div>
-              `
+              `;
+                    }
                   )
                   .join('')
           }
+        </div>
+      </div>
+    `;
+  }
+
+  function _renderAdminFunnelSvg(funnel) {
+    const base = Math.max(1, Number(funnel.registered_students) || 0);
+    const stages = [
+      { label: 'Registered Students', count: Number(funnel.registered_students) || 0, color: '#3B82F6' },
+      { label: 'Setup / Resume Done', count: Number(funnel.setup_completed) || 0, color: '#0D9488' },
+      { label: 'Earned Verified Badge', count: Number(funnel.verified_badge_students) || 0, color: '#10B981' },
+      { label: 'Applied to Live Jobs', count: Number(funnel.applied_students) || 0, color: '#8B5CF6' }
+    ];
+    return `
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        ${stages
+          .map((st, idx) => {
+            const pct = Number(funnel.registered_students) ? Math.min(100, Math.round((st.count / base) * 100)) : 0;
+            const barW = Math.max(st.count > 0 ? 10 : 0, pct);
+            return `
+              <div>
+                <div style="display:flex; justify-content:space-between; font-size:0.82rem; margin-bottom:5px;">
+                  <span><strong class="mono" style="color:${st.color};">0${idx + 1}</strong> · ${esc(st.label)}</span>
+                  <span class="mono" style="font-weight:700;">${st.count} <span style="color:var(--ink-faint); font-weight:500;">(${pct}%)</span></span>
+                </div>
+                <div style="height:10px; border-radius:999px; background:var(--bg-subtle); border:1px solid var(--border); overflow:hidden;">
+                  <div style="height:100%; width:${barW}%; border-radius:999px; background:${st.color}; transition:width 0.5s ease;"></div>
+                </div>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+  }
+
+  function _renderAdminDomainDonutSvg(breakdown) {
+    const palette = {
+      Tech: '#3B82F6',
+      Banking: '#0D9488',
+      Sports: '#F59E0B',
+      'Dance & Arts': '#EC4899'
+    };
+    const rows = (Array.isArray(breakdown) && breakdown.length
+      ? breakdown
+      : [
+          { sector: 'Tech', count: 0 },
+          { sector: 'Banking', count: 0 },
+          { sector: 'Sports', count: 0 },
+          { sector: 'Dance & Arts', count: 0 }
+        ]
+    ).map((r) => ({ ...r, color: palette[r.sector] || '#6366F1' }));
+    const total = rows.reduce((s, r) => s + (Number(r.count) || 0), 0);
+    const radius = 44;
+    const circ = 2 * Math.PI * radius;
+    let offset = 0;
+    const segs = total
+      ? rows
+          .filter((r) => r.count > 0)
+          .map((r) => {
+            const len = (r.count / total) * circ;
+            const seg = `<circle cx="60" cy="60" r="${radius}" fill="none" stroke="${r.color}" stroke-width="14" stroke-dasharray="${len.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 60 60)" />`;
+            offset += len;
+            return seg;
+          })
+          .join('')
+      : '';
+
+    return `
+      <div style="display:flex; align-items:center; gap:20px; flex-wrap:wrap;">
+        <svg width="120" height="120" viewBox="0 0 120 120" aria-label="4-Domain Activity Breakdown">
+          <circle cx="60" cy="60" r="${radius}" fill="none" stroke="var(--bg-subtle)" stroke-width="14" />
+          ${segs}
+          <text x="60" y="57" text-anchor="middle" font-size="18" font-weight="800" fill="currentColor">${total}</text>
+          <text x="60" y="73" text-anchor="middle" font-size="9" font-weight="700" fill="var(--ink-muted)">SIGNALS</text>
+        </svg>
+        <div style="flex:1; min-width:170px; display:flex; flex-direction:column; gap:8px;">
+          ${rows
+            .map((r) => {
+              const pct = total ? Math.round((r.count / total) * 100) : 0;
+              return `
+                <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.82rem;">
+                  <span style="display:flex; align-items:center; gap:8px;">
+                    <span style="width:10px; height:10px; border-radius:999px; background:${r.color}; display:inline-block;"></span>
+                    <span>${esc(r.sector)}</span>
+                  </span>
+                  <span class="mono" style="font-weight:700;">${r.count} <span style="color:var(--ink-faint); font-weight:500;">(${pct}%)</span></span>
+                </div>
+              `;
+            })
+            .join('')}
         </div>
       </div>
     `;
@@ -1636,27 +1735,52 @@ window.AMPRIORA_ROLES = (function () {
     const pendingRecs = recApps.filter((a) => a.status === 'Pending');
     const totalPending = pendingApps.length + pendingRecs.length;
     const postedJobs = st.postedOpportunities || [];
-    const aptSections = D.interviewSuite?.aptitudeSections || [];
-    const totalAptQs = aptSections.reduce((s, sec) => s + sec.topics.reduce((ts, t) => ts + t.questions.length, 0), 0);
+    const funnel = ad.funnel || { registered_students: 0, setup_completed: 0, verified_badge_students: 0, applied_students: 0 };
+    const topTalent = ad.topTalent || [];
+    const hotOpps = ad.hotOpportunities || [];
+    const auditItems = (ad.auditFeed && ad.auditFeed.length ? ad.auditFeed : st.activityLog) || [];
+    const tel = ad.telemetry || null;
     const greeting = window.AMPRIORA_UI?.getTimeGreeting ? window.AMPRIORA_UI.getTimeGreeting() : 'Welcome back';
     const adminFirst = String(ap.name || 'Admin').trim().split(/\s+/)[0] || 'Admin';
+
+    const aiStatusLabel = tel
+      ? tel.gemini_configured && tel.grok_configured
+        ? 'Gemini + Groq Active'
+        : tel.gemini_configured
+        ? 'Gemini Active'
+        : tel.grok_configured
+        ? `${String(tel.grok_flavor || 'Groq').toUpperCase()} Active`
+        : 'Offline Fallback'
+      : 'Syncing Telemetry…';
 
     return `
       <div class="view-header">
         <div>
           <span class="pill pill-coral">Admin Control Center</span>
           <h1 style="margin-top:8px;">${esc(greeting)}, ${esc(adminFirst)}!</h1>
-          <p>Admin Overview &amp; Reports · ${esc(ap.name)} · ${esc(ap.title)}</p>
+          <p>Executive Overview · ${esc(ap.name)} · ${esc(ap.title)}</p>
         </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.exportCsv('talent')">↓ Export Talent CSV</button>
           <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openAddTeamAdminModal()">+ Add Team Admin</button>
           <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('admin-users')">Manage Users (${users.length})</button>
           <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('admin-announcements')">+ Broadcast Notice</button>
         </div>
       </div>
 
-      <div class="grid-4" style="margin-bottom:24px;">
-        <div class="card">
+      ${
+        tel
+          ? `<div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:20px;">
+              <span class="pill pill-emerald">● TiDB / MySQL Connected</span>
+              <span class="pill ${tel.gemini_configured || tel.grok_configured ? 'pill-accent' : 'pill-amber'}">✨ AI Coach: ${esc(aiStatusLabel)} · ${tel.ai_requests_total} reqs</span>
+              <span class="pill ${tel.email_otp_enabled ? 'pill-emerald' : 'pill-amber'}">✉ Email OTP: ${tel.email_otp_enabled ? esc(String(tel.email_provider).toUpperCase()) : 'Disabled'}</span>
+              <span class="pill ${tel.proctor_violations > 0 ? 'pill-amber' : 'pill-emerald'}">🛡 Exams: ${tel.assessment_pass_rate}% pass (${tel.assessments_taken} runs · ${tel.proctor_violations} proctor flags)</span>
+            </div>`
+          : ''
+      }
+
+      <div class="grid-4" style="margin-bottom:22px;">
+        <div class="card card-interactive" style="cursor:pointer;" onclick="AMPRIORA_STATE.setView('admin-users')">
           <div style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">REGISTERED ACCOUNTS</div>
           <div class="stat-value gradient-text" style="margin:8px 0 4px;">${users.length}</div>
           <div style="font-size:0.82rem; color:var(--ink-muted);">${users.filter((u) => u.role === 'Mentor').length} mentors · ${users.filter((u) => u.role === 'Recruiter').length} recruiters</div>
@@ -1666,40 +1790,112 @@ window.AMPRIORA_ROLES = (function () {
           <div class="stat-value" style="margin:8px 0 4px; color:${totalPending ? 'var(--amber)' : 'var(--emerald)'};">${totalPending}</div>
           <div style="font-size:0.82rem; color:var(--ink-muted);">${pendingApps.length} mentor · ${pendingRecs.length} recruiter</div>
         </div>
-        <div class="card">
+        <div class="card card-interactive" style="cursor:pointer;" onclick="AMPRIORA_STATE.setView('admin-content')">
           <div style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">COMPANY POSTINGS</div>
           <div class="stat-value" style="margin:8px 0 4px;">${postedJobs.length}</div>
           <div style="font-size:0.82rem; color:var(--ink-muted);">Live portal opportunities</div>
         </div>
         <div class="card">
-          <div style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">INTERVIEW QUESTION BANK</div>
-          <div class="stat-value" style="margin:8px 0 4px; color:var(--emerald);">${(D.interviewSuite?.hrQuestions || []).length + totalAptQs}</div>
-          <div style="font-size:0.82rem; color:var(--ink-muted);">${(D.interviewSuite?.hrQuestions || []).length} HR · ${aptSections.length} Aptitude Sections</div>
+          <div style="font-size:0.74rem; color:var(--ink-muted); font-weight:700;">VERIFIED STUDENTS</div>
+          <div class="stat-value" style="margin:8px 0 4px; color:var(--emerald);">${funnel.verified_badge_students || 0}</div>
+          <div style="font-size:0.82rem; color:var(--ink-muted);">${funnel.applied_students || 0} applied to openings</div>
         </div>
       </div>
 
       <div class="grid-2" style="margin-bottom:22px;">
-        ${_renderVerificationQueueCard('Mentor Verification Requests', apps, 'handleMentorApp', 'No mentor applications pending review.')}
-        ${_renderVerificationQueueCard('Recruiter Verification Requests', recApps, 'handleRecruiterApp', 'No recruiter registrations yet.')}
+        <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h2 style="font-size:1.2rem; margin:0;">Student Career Funnel</h2>
+            <span class="pill pill-accent">Live DB</span>
+          </div>
+          ${_renderAdminFunnelSvg(funnel)}
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h2 style="font-size:1.2rem; margin:0;">4-Domain Activity Pulse</h2>
+            <span class="pill pill-lime">All Sectors</span>
+          </div>
+          ${_renderAdminDomainDonutSvg(ad.domainBreakdown)}
+        </div>
       </div>
 
-      <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+      <div class="grid-2" style="margin-bottom:22px;">
+        <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <h2 style="font-size:1.2rem; margin:0;">Top Verified Talent</h2>
+            <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.exportCsv('talent')">↓ CSV</button>
+          </div>
+          ${
+            topTalent.length === 0
+              ? `<div style="padding:18px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.85rem; color:var(--ink-muted);">Student leaderboard populates as students join and verify skills.</div>`
+              : topTalent.slice(0, 5).map((t, i) => `
+                <div style="padding:11px 13px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                  <div>
+                    <strong>#${i + 1} ${esc(t.name)}</strong>
+                    <div style="font-size:0.78rem; color:var(--ink-muted);">${esc(t.university)} · ${t.verified_count} verified · <span class="mono">${t.xp} XP</span></div>
+                  </div>
+                  <a class="btn btn-outline btn-sm" href="${_portfolioHref(t.portfolio_slug)}" target="_blank" rel="noopener">QR Portfolio ↗</a>
+                </div>
+              `).join('')
+          }
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h2 style="font-size:1.2rem; margin:0;">Hiring Demand Pulse</h2>
+            <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.setView('admin-content')">Moderate Jobs →</button>
+          </div>
+          ${
+            hotOpps.length === 0
+              ? `<div style="padding:18px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.85rem; color:var(--ink-muted);">Company postings &amp; application demand will appear here once jobs are published.</div>`
+              : hotOpps.slice(0, 5).map((h) => `
+                <div style="padding:11px 13px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                  <div>
+                    <strong>${esc(h.title)}</strong>
+                    <div style="font-size:0.78rem; color:var(--ink-muted);">${esc(h.org)} · ${esc(h.sector)} · ${esc(h.posted_by)}</div>
+                  </div>
+                  <span class="pill ${h.applicant_count > 0 ? 'pill-emerald' : ''}">${h.applicant_count} applied · ${h.saved_count} saved</span>
+                </div>
+              `).join('')
+          }
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+        <h2 style="font-size:1.15rem; margin:0;">Verification Queues</h2>
+        <button type="button" class="btn btn-sm ${adminVerifyPendingOnly ? 'btn-primary' : 'btn-outline'}" onclick="AMPRIORA_ROLES.toggleAdminVerifyPendingOnly()">
+          ${adminVerifyPendingOnly ? '✓ Showing Pending Only' : 'Filter: Pending Only'}
+        </button>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:22px;">
+        ${_renderVerificationQueueCard('Mentor Verification Requests', apps, 'handleMentorApp', 'No mentor applications in this filter.')}
+        ${_renderVerificationQueueCard('Recruiter Verification Requests', recApps, 'handleRecruiterApp', 'No recruiter applications in this filter.')}
+      </div>
+
+      <div class="card" style="display:flex; flex-direction:column; gap:12px;">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <h2 style="font-size:1.25rem;">Recent Audit Log</h2>
+          <h2 style="font-size:1.2rem; margin:0;">Live Cross-Platform Audit Feed</h2>
           <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.setView('admin-content')">Moderate Content →</button>
         </div>
-        <div style="display:flex; flex-direction:column; gap:10px;">
-          ${(st.activityLog || [])
-            .slice(0, 6)
-            .map(
-              (log) => `
-            <div style="padding:11px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; gap:10px; font-size:0.84rem;">
-              <span>${esc(log.text)}</span>
-              <span class="mono" style="font-size:0.74rem; color:var(--ink-faint); white-space:nowrap;">${esc(log.time)}</span>
-            </div>
-          `
-            )
-            .join('')}
+        <div style="display:flex; flex-direction:column; gap:9px;">
+          ${
+            auditItems.length === 0
+              ? `<div style="padding:16px; border-radius:12px; background:var(--bg-subtle); font-size:0.85rem; color:var(--ink-muted);">Recent platform events will appear here automatically.</div>`
+              : auditItems.slice(0, 8).map((log) => {
+                  const badgeTone = log.type === 'Job' ? 'pill-lime' : log.type === 'Sprint' ? 'pill-emerald' : log.type === 'Notice' ? 'pill-coral' : 'pill-accent';
+                  return `
+                    <div style="padding:10px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:0.84rem; flex-wrap:wrap;">
+                      <span style="display:flex; align-items:center; gap:8px;">
+                        ${log.type ? `<span class="pill ${badgeTone}" style="font-size:0.68rem;">${esc(log.type)}</span>` : ''}
+                        <span>${esc(log.text)}</span>
+                      </span>
+                      <span class="mono" style="font-size:0.74rem; color:var(--ink-faint); white-space:nowrap;">${esc(log.time)}</span>
+                    </div>
+                  `;
+                }).join('')
+          }
         </div>
       </div>
     `;
@@ -1723,8 +1919,9 @@ window.AMPRIORA_ROLES = (function () {
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
           <input class="input" id="admin-user-search" value="${esc(adminUserQuery)}"
-            placeholder="Search name, college, or email..." style="max-width:260px;"
+            placeholder="Search name, college, or email..." style="max-width:240px;"
             oninput="AMPRIORA_ROLES.setAdminUserQuery(this.value, this.selectionStart)" />
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.exportCsv('users')">↓ Export CSV</button>
           <button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.openAddTeamAdminModal()">+ Add Team Admin</button>
         </div>
       </div>
@@ -1869,6 +2066,7 @@ window.AMPRIORA_ROLES = (function () {
                 <option>All Users</option>
                 <option>Students Only</option>
                 <option>Mentors Only</option>
+                <option>Recruiters Only</option>
               </select>
             </div>
             <div>
@@ -1881,20 +2079,27 @@ window.AMPRIORA_ROLES = (function () {
 
         <div class="card" style="display:flex; flex-direction:column; gap:12px;">
           <h2 style="font-size:1.25rem;">Published Notices (${list.length})</h2>
-          ${list
-            .map(
-              (a) => `
-            <div style="padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
-              <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
-                <span class="pill pill-accent">${esc(a.audience)}</span>
-                <span class="mono" style="font-size:0.75rem; color:var(--ink-faint);">${esc(a.date)}</span>
-              </div>
-              <div style="font-weight:700; margin-bottom:4px;">${esc(a.title)}</div>
-              <div style="font-size:0.85rem; color:var(--ink-muted);">${esc(a.body)}</div>
-            </div>
-          `
-            )
-            .join('')}
+          ${
+            list.length === 0
+              ? `<div style="padding:18px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.85rem; color:var(--ink-muted);">No notices published yet.</div>`
+              : list
+                  .map(
+                    (a) => `
+                  <div style="padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                      <span class="pill pill-accent">${esc(a.audience)}</span>
+                      <div style="display:flex; gap:8px; align-items:center;">
+                        <span class="mono" style="font-size:0.75rem; color:var(--ink-faint);">${esc(a.date)}</span>
+                        <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px; color:var(--coral);" onclick="AMPRIORA_ROLES.deleteAnnouncement('${esc(a.id)}')">Delete</button>
+                      </div>
+                    </div>
+                    <div style="font-weight:700; margin-bottom:4px;">${esc(a.title)}</div>
+                    <div style="font-size:0.85rem; color:var(--ink-muted);">${esc(a.body)}</div>
+                  </div>
+                `
+                  )
+                  .join('')
+          }
         </div>
       </div>
     `;
@@ -2199,6 +2404,30 @@ window.AMPRIORA_ROLES = (function () {
     toggleUserStatus: (id) => {
       S.toggleAdminUserStatus(id);
       window.AMPRIORA_UI.toast('User account status updated.');
+    },
+    toggleAdminVerifyPendingOnly: () => {
+      adminVerifyPendingOnly = !adminVerifyPendingOnly;
+      window.AMPRIORA_UI.render();
+    },
+    deleteAnnouncement: (id) => {
+      S.deleteAdminAnnouncement(id);
+      window.AMPRIORA_UI.toast('Announcement removed.');
+    },
+    exportCsv: (kind = 'users') => {
+      if (typeof S.buildAdminCsvReport !== 'function') return;
+      const { filename, csv } = S.buildAdminCsvReport(kind);
+      if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof document !== 'undefined') {
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      window.AMPRIORA_UI.toast(`Downloaded ${filename}`);
     },
     openAddTeamAdminModal: () => {
       window.AMPRIORA_UI.openModal(`
