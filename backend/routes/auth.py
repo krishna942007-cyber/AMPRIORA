@@ -37,6 +37,12 @@ class LoginRequest(BaseModel):
     role: str = "student"
 
 
+class AdminLoginRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=190)
+    password: str = Field(..., min_length=1, max_length=128)
+    access_key: str = Field(..., min_length=1, max_length=128)
+
+
 class SignupRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=160)
     email: str = Field(..., min_length=3, max_length=190)
@@ -505,6 +511,54 @@ def login(payload: LoginRequest) -> dict:
             "email": user["email"],
             "role": user["role"],
             "calibration_completed": cal_done,
+        },
+    }
+
+
+@router.post("/admin-login")
+def admin_login(payload: AdminLoginRequest) -> dict:
+    """Private founder-only login guarded by server ADMIN_ACCESS_KEY + SQL admin credentials."""
+    if not settings.ADMIN_ACCESS_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ADMIN_ACCESS_KEY is not set on the server yet. Add it in Render Environment Variables.",
+        )
+    if not hmac.compare_digest(payload.access_key.strip(), settings.ADMIN_ACCESS_KEY):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid Admin Access Key.",
+        )
+
+    clean_email = payload.email.strip().lower()
+    user = fetch_one(
+        "SELECT id, name, email, password_hash, role, status FROM users WHERE LOWER(email) = %s AND role = 'admin'",
+        (clean_email,),
+    )
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No admin account found with that email.",
+        )
+    if user["status"] != "active":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This admin account is inactive.",
+        )
+    if not verify_password(payload.password, user["password_hash"]):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect admin password.",
+        )
+
+    token = create_session_token(int(user["id"]), "admin")
+    return {
+        "token": token,
+        "user": {
+            "id": int(user["id"]),
+            "name": user["name"],
+            "email": user["email"],
+            "role": "admin",
+            "calibration_completed": True,
         },
     }
 

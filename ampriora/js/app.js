@@ -696,6 +696,130 @@ window.AMPRIORA_UI = (function () {
     `;
   }
 
+  function renderAdminLoginPage() {
+    return `
+      <div class="aurora-auth-page">
+        <canvas id="auth-aurora-canvas" class="aurora-bg-canvas"></canvas>
+        ${renderAuroraTopbar('Founder &amp; Admin Portal · Key Protected')}
+
+        <main class="aurora-stage">
+          <div class="aurora-hero-caption">
+            <h2>AMPRIORA <span class="gradient-text">Founder Admin Control.</span></h2>
+            <p>Private console to verify mentor applications, manage accounts, and publish platform notices.</p>
+          </div>
+
+          <div class="aurora-card-wrap">
+            <div id="aurora-auth-card" class="aurora-card ${animateAuthRise ? 'is-rising' : ''}">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:14px;">
+                <div>
+                  <h1 style="font-size:1.6rem; margin-bottom:4px;">Admin Sign In</h1>
+                  <p style="color:rgba(226,232,240,0.74); font-size:0.84rem;">Requires your admin account credentials plus the server Admin Access Key.</p>
+                </div>
+                <span class="pill pill-coral" style="white-space:nowrap;">Private</span>
+              </div>
+
+              <form id="page-admin-login-form" style="display:flex; flex-direction:column; gap:14px;" autocomplete="off" novalidate>
+                <div>
+                  <label class="field-label">Admin Email</label>
+                  <input class="input" id="admin-login-email" type="email" value="admin@ampriora.io" placeholder="admin@ampriora.io" autocomplete="off" required />
+                </div>
+                <div>
+                  <label class="field-label">Admin Password</label>
+                  <input class="input" id="admin-login-password" type="password" placeholder="Enter admin password" autocomplete="new-password" required />
+                </div>
+                <div>
+                  <label class="field-label">Founder Admin Access Key</label>
+                  <input class="input" id="admin-access-key" type="password" placeholder="ADMIN_ACCESS_KEY from Render" autocomplete="off" required />
+                </div>
+
+                <div id="aurora-admin-error" class="aurora-error-banner hidden" role="alert">
+                  <span id="aurora-admin-error-text">Invalid admin credentials.</span>
+                </div>
+
+                <button type="submit" id="admin-login-submit-btn" class="btn btn-primary" style="width:100%;">Unlock Admin Dashboard →</button>
+              </form>
+            </div>
+
+            ${renderAuroraWelcomeReveal(
+              'Admin Verified',
+              'Loading your dashboard...',
+              'Opening AMPRIORA Admin Overview, mentor approvals & user controls…',
+              'aurora-welcome-badge'
+            )}
+          </div>
+        </main>
+
+        ${renderAuroraFooter()}
+      </div>
+    `;
+  }
+
+  function wireAdminLoginListeners() {
+    animateAuthRise = false;
+    const form = document.getElementById('page-admin-login-form');
+    if (!form) return;
+    const errBox = document.getElementById('aurora-admin-error');
+    const errText = document.getElementById('aurora-admin-error-text');
+    const card = document.getElementById('aurora-auth-card');
+    const showErr = (msg) => {
+      if (errText) errText.textContent = msg;
+      if (errBox) errBox.classList.remove('hidden');
+      if (card) {
+        card.classList.remove('is-rising', 'is-error');
+        void card.offsetWidth;
+        card.classList.add('is-error');
+      }
+      window.AMPRIORA_3D?.triggerAuroraState('error', card);
+    };
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (errBox) errBox.classList.add('hidden');
+      const email = (document.getElementById('admin-login-email')?.value || '').trim();
+      const password = (document.getElementById('admin-login-password')?.value || '').trim();
+      const accessKey = (document.getElementById('admin-access-key')?.value || '').trim();
+      if (!email || !password || !accessKey) {
+        showErr('Please enter your admin email, password, and Founder Admin Access Key.');
+        return;
+      }
+      const btn = document.getElementById('admin-login-submit-btn');
+      const prev = btn ? btn.textContent : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Verifying Admin Access…';
+      }
+      const res = typeof S.authenticateAdminWithBackend === 'function'
+        ? await S.authenticateAdminWithBackend(email, password, accessKey)
+        : { ok: null };
+
+      if (res && res.ok === true) {
+        triggerAuroraSuccess(
+          'Admin',
+          'Access verified — opening AMPRIORA Admin Overview…',
+          () => {
+            if (typeof window !== 'undefined' && window.location && /^https?:/i.test(window.location.protocol)) {
+              window.location.href = 'dashboard.html';
+            } else {
+              S.signInDemo('admin');
+            }
+          },
+          180,
+          'Loading your dashboard...'
+        );
+        return;
+      }
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = prev;
+      }
+      if (res && res.ok === false) {
+        showErr(res.detail || 'Admin verification failed.');
+        return;
+      }
+      showErr('Server unreachable. Start backend server or open https://ampriora.onrender.com/admin-login.html');
+    };
+  }
+
   function renderLoginPage() {
     const safeRole = loginRole === 'mentor' ? 'mentor' : 'student';
     const roleMeta = {
@@ -4225,6 +4349,12 @@ ${gapLines}
       } else if (st.currentView === 'dashboard' && dashTab === 'gaps') {
         window.AMPRIORA_3D?.initSkillPolyhedron('dash-3d-canvas', st.profile.skills);
       }
+    } else if (st.publicPage === 'admin-login') {
+      if (lastPublicRendered !== 'admin-login') animateAuthRise = true;
+      lastPublicRendered = 'admin-login';
+      app.innerHTML = renderAdminLoginPage();
+      wireAdminLoginListeners();
+      window.AMPRIORA_3D?.initAuroraAuth('auth-aurora-canvas', { role: 'mentor', mode: 'login' });
     } else if (st.publicPage === 'login') {
       if (lastPublicRendered !== 'login') animateAuthRise = true;
       lastPublicRendered = 'login';

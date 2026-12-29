@@ -362,6 +362,9 @@ window.AMPRIORA_STATE = (function () {
         }
         if (state.currentView === 'dashboard') state.currentView = 'mentor-dashboard';
       } else if (state.authRole === 'admin') {
+        if (!state.adminProfile) state.adminProfile = {};
+        state.adminProfile.name = data.user.name || state.adminProfile.name || 'Platform Administrator';
+        state.adminProfile.email = data.user.email || state.adminProfile.email || '';
         if (state.currentView === 'dashboard') state.currentView = 'admin-dashboard';
         _apiGet('/admin/overview').then((ov) => {
           if (!ov || !state.adminData) return;
@@ -907,6 +910,33 @@ window.AMPRIORA_STATE = (function () {
         ok: false,
         status: res.status,
         detail: data?.detail || 'Invalid email or password.'
+      };
+    } catch (_) {
+      return { ok: null };
+    }
+  }
+
+  async function authenticateAdminWithBackend(email, password, accessKey) {
+    if (!API_BASE || typeof fetch !== 'function') {
+      return { ok: null };
+    }
+    try {
+      const res = await fetch(`${API_BASE}/auth/admin-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, access_key: accessKey })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data && data.token) {
+        try {
+          localStorage.setItem(TOKEN_KEY, data.token);
+        } catch (_) {}
+        return { ok: true, user: data.user || null, token: data.token };
+      }
+      return {
+        ok: false,
+        status: res.status,
+        detail: data?.detail || 'Invalid admin credentials.'
       };
     } catch (_) {
       return { ok: null };
@@ -5239,6 +5269,7 @@ window.AMPRIORA_STATE = (function () {
     getAIStatus: () => _apiGet('/ai/status'),
     rateAICoach: (payload) => _apiPost('/ai/coach-feedback', payload),
     registerWithBackend,
+    authenticateAdminWithBackend,
     fetchOtpConfig,
     sendEmailOtp,
     verifyEmailOtp,

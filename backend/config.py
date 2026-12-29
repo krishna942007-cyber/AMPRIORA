@@ -72,6 +72,7 @@ class Settings:
         self.GROK_MODEL: str = _clean_env("GROK_MODEL")
 
         self.GOOGLE_CLIENT_ID: str = _clean_env("GOOGLE_CLIENT_ID", DEFAULT_GOOGLE_CLIENT_ID) or DEFAULT_GOOGLE_CLIENT_ID
+        self.ADMIN_ACCESS_KEY: str = _clean_env("ADMIN_ACCESS_KEY")
 
         # Email OTP delivery providers (Google Apps Script Gmail relay, Brevo API, Resend API, or SMTP)
         self.APPS_SCRIPT_EMAIL_URL: str = _clean_env("APPS_SCRIPT_EMAIL_URL")

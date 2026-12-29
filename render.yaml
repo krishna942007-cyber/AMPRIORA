@@ -35,3 +35,5 @@ services:
         sync: false
       - key: APPS_SCRIPT_EMAIL_SECRET
         sync: false
+      - key: ADMIN_ACCESS_KEY
+        sync: false
