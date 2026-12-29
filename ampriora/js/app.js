@@ -720,45 +720,6 @@ window.AMPRIORA_UI = (function () {
               .join('')}
           </div>
 
-          ${(() => {
-            const G = window.AMPRIORA_GALLERY || { STARTER_SLOTS: [] };
-            const cards = (G.STARTER_SLOTS || []).slice(0, 4);
-            return `
-              <div class="amp-gallery-preview-wrap" id="group-gallery">
-                <div class="amp-gallery-preview-head">
-                  <div>
-                    <span class="pill pill-accent">Behind AMPRIORA</span>
-                    <h2 style="font-size:1.85rem; margin-top:10px; margin-bottom:4px;">Our Group Gallery &amp; Moments</h2>
-                    <p style="font-size:0.9rem; color:var(--ink-muted); margin:0;">
-                      Meet the crew, campus pitches, hackathon sprints, and candid memories building AMPRIORA.
-                    </p>
-                  </div>
-                  <a href="gallery.html" class="btn btn-primary btn-sm" style="text-decoration:none;">
-                    Open Group Gallery →
-                  </a>
-                </div>
-                <div class="amp-gallery-preview-grid ${cards.length === 4 ? 'mosaic-4' : ''}">
-                  ${cards
-                    .map((item) => {
-                      const catParam = encodeURIComponent(item.category || 'All');
-                      return `
-                        <a href="gallery.html?cat=${catParam}" class="amp-gallery-tile" style="background:${esc(item.accent || 'var(--grad-primary)')};">
-                          <div class="amp-gallery-tile-overlay" style="background:linear-gradient(180deg, rgba(15,23,42,0.06) 10%, rgba(15,23,42,0.58) 100%);">
-                            <span class="amp-gallery-tile-badge">${esc(item.category || 'Group')}</span>
-                            <div>
-                              <div class="amp-gallery-tile-title">${esc(item.title)}</div>
-                              <div class="amp-gallery-tile-sub">${esc(item.caption)}</div>
-                            </div>
-                          </div>
-                        </a>
-                      `;
-                    })
-                    .join('')}
-                </div>
-              </div>
-            `;
-          })()}
-
           <div style="text-align:center; margin-bottom:22px;">
             <span class="pill pill-accent">Frequently Asked</span>
             <h2 style="font-size:1.8rem; margin-top:10px;">Questions &amp; Answers</h2>
