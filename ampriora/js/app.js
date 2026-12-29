@@ -28,36 +28,6 @@ window.AMPRIORA_UI = (function () {
   let siteAssistantOpen = false;
   let siteAssistantBusy = false;
   const siteAssistantTurns = [];
-  let galleryPreviewState = { loaded: false, loading: false, photos: [] };
-
-  function ensureGalleryPreviewLoaded() {
-    if (galleryPreviewState.loaded || galleryPreviewState.loading) return;
-    galleryPreviewState.loading = true;
-    fetch('/api/gallery', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        const G = window.AMPRIORA_GALLERY || { CAPTIONS: {} };
-        const raw = Array.isArray(data && data.photos) ? data.photos : [];
-        galleryPreviewState.photos = raw.map((p) => {
-          const ov = (G.CAPTIONS && G.CAPTIONS[p.file]) || {};
-          return {
-            ...p,
-            title: ov.title || p.title,
-            category: ov.category || p.category || 'Team & Builders',
-            caption: ov.caption || p.caption || '',
-          };
-        });
-        galleryPreviewState.loaded = true;
-        galleryPreviewState.loading = false;
-        if (!S.get().currentUser && S.get().publicPage === 'landing') {
-          render();
-        }
-      })
-      .catch(() => {
-        galleryPreviewState.loaded = true;
-        galleryPreviewState.loading = false;
-      });
-  }
   let loginRole = (() => {
     try {
       const r = new URLSearchParams(window.location.search).get('role');
@@ -751,12 +721,8 @@ window.AMPRIORA_UI = (function () {
           </div>
 
           ${(() => {
-            ensureGalleryPreviewLoaded();
             const G = window.AMPRIORA_GALLERY || { STARTER_SLOTS: [] };
-            const realPhotos = galleryPreviewState.photos || [];
-            const cards = (realPhotos.length ? realPhotos : (G.STARTER_SLOTS || [])).slice(0, 6);
-            const hasReal = realPhotos.length > 0;
-            const mosaicClass = cards.length >= 6 ? 'mosaic-6' : (cards.length === 4 ? 'mosaic-4' : '');
+            const cards = (G.STARTER_SLOTS || []).slice(0, 4);
             return `
               <div class="amp-gallery-preview-wrap" id="group-gallery">
                 <div class="amp-gallery-preview-head">
@@ -768,34 +734,20 @@ window.AMPRIORA_UI = (function () {
                     </p>
                   </div>
                   <a href="gallery.html" class="btn btn-primary btn-sm" style="text-decoration:none;">
-                    ${hasReal ? `Explore All ${realPhotos.length} Photos →` : 'Open Group Gallery →'}
+                    Open Group Gallery →
                   </a>
                 </div>
-                <div class="amp-gallery-preview-grid ${mosaicClass}">
+                <div class="amp-gallery-preview-grid ${cards.length === 4 ? 'mosaic-4' : ''}">
                   ${cards
                     .map((item) => {
-                      if (!hasReal) {
-                        return `
-                          <a href="gallery.html" class="amp-gallery-tile" style="background:${esc(item.accent || 'var(--grad-primary)')};">
-                            <div class="amp-gallery-tile-overlay" style="background:linear-gradient(180deg, rgba(15,23,42,0.05) 10%, rgba(15,23,42,0.56) 100%);">
-                              <span class="amp-gallery-tile-badge">${esc(item.category || 'Group')}</span>
-                              <div>
-                                <div class="amp-gallery-tile-title">${esc(item.title)}</div>
-                                <div class="amp-gallery-tile-sub">${esc(item.caption)}</div>
-                              </div>
-                            </div>
-                          </a>
-                        `;
-                      }
-                      const photoHash = encodeURIComponent(item.file || '');
+                      const catParam = encodeURIComponent(item.category || 'All');
                       return `
-                        <a href="gallery.html#photo=${photoHash}" class="amp-gallery-tile">
-                          <img src="${esc(item.src)}" alt="${esc(item.title)}" loading="lazy" />
-                          <div class="amp-gallery-tile-overlay">
-                            <span class="amp-gallery-tile-badge">${esc(item.category || 'Team & Builders')}</span>
+                        <a href="gallery.html?cat=${catParam}" class="amp-gallery-tile" style="background:${esc(item.accent || 'var(--grad-primary)')};">
+                          <div class="amp-gallery-tile-overlay" style="background:linear-gradient(180deg, rgba(15,23,42,0.06) 10%, rgba(15,23,42,0.58) 100%);">
+                            <span class="amp-gallery-tile-badge">${esc(item.category || 'Group')}</span>
                             <div>
                               <div class="amp-gallery-tile-title">${esc(item.title)}</div>
-                              <div class="amp-gallery-tile-sub">${esc(item.date || '')}${item.location ? ` · ${esc(item.location)}` : ''}</div>
+                              <div class="amp-gallery-tile-sub">${esc(item.caption)}</div>
                             </div>
                           </div>
                         </a>
