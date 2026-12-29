@@ -408,7 +408,7 @@ def login_with_otp(payload: LoginOtpRequest) -> dict:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin portal login is disabled publicly. Admin access is provisioned directly via SQL.",
         )
-    if clean_role not in ("student", "mentor"):
+    if clean_role not in ("student", "mentor", "recruiter"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid role.")
 
     clean_email = _validate_email_address(payload.email)
@@ -467,7 +467,7 @@ def login(payload: LoginRequest) -> dict:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin portal login is disabled publicly. Admin access is provisioned directly via SQL.",
         )
-    if clean_role not in ("student", "mentor"):
+    if clean_role not in ("student", "mentor", "recruiter"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid role.")
 
     clean_email = payload.email.strip().lower()
@@ -669,7 +669,7 @@ def google_login(payload: GoogleAuthRequest) -> dict:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin portal login is disabled publicly. Admin access is provisioned directly via SQL.",
         )
-    if clean_role not in ("student", "mentor"):
+    if clean_role not in ("student", "mentor", "recruiter"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid role.")
 
     if not settings.GOOGLE_CLIENT_ID:
@@ -724,13 +724,20 @@ def google_login(payload: GoogleAuthRequest) -> dict:
         links_seed: dict = {}
         if avatar_url:
             links_seed["avatar"] = avatar_url
-        if clean_role == "mentor":
+        if clean_role in ("mentor", "recruiter"):
             links_seed.update(
                 {
                     "verification_status": "pending",
                     "email_domain_type": _email_domain_type(clean_email),
                 }
             )
+        default_headline = (
+            "Mentor · Pending Verification"
+            if clean_role == "mentor"
+            else "Recruiter · Pending Verification"
+            if clean_role == "recruiter"
+            else "Student · AMPRIORA Member"
+        )
         execute(
             """
             INSERT INTO student_profiles
@@ -741,7 +748,7 @@ def google_login(payload: GoogleAuthRequest) -> dict:
                 user_id,
                 handle,
                 "",
-                "Mentor · Pending Verification" if clean_role == "mentor" else "Student · AMPRIORA Member",
+                default_headline,
                 "",
                 "",
                 10,
@@ -775,7 +782,7 @@ def signup(payload: SignupRequest) -> dict:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin signup is disabled. Admin accounts must be provisioned directly in SQL.",
         )
-    if clean_role not in ("student", "mentor"):
+    if clean_role not in ("student", "mentor", "recruiter"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid role.")
 
     clean_email = _validate_email_address(payload.email)
@@ -800,14 +807,15 @@ def signup(payload: SignupRequest) -> dict:
     handle = _slugify(payload.name)
     links_seed: dict = {}
     mentor_ver_status = "verified"
-    if clean_role == "mentor":
+    if clean_role in ("mentor", "recruiter"):
         domain_type = _email_domain_type(clean_email)
-        # Newly registered mentors start in pending_verification until Admin approves proof.
+        # Newly registered mentors & recruiters stay pending until Admin approves proof.
         mentor_ver_status = "pending"
         links_seed.update(
             {
                 "verification_status": mentor_ver_status,
                 "email_domain_type": domain_type,
+                "org": payload.university.strip()[:160],
                 "proof_url": payload.proof_url.strip()[:300],
                 "years_exp": payload.years_exp.strip()[:60],
                 "verification_note": payload.verification_note.strip()[:500],
@@ -870,7 +878,7 @@ def signup(payload: SignupRequest) -> dict:
             "name": payload.name.strip(),
             "email": clean_email,
             "role": clean_role,
-            "verification_status": mentor_ver_status if clean_role == "mentor" else "verified",
+            "verification_status": mentor_ver_status if clean_role in ("mentor", "recruiter") else "verified",
             "calibration_completed": bool(initial_cal_done),
         },
     }
@@ -884,7 +892,7 @@ def reset_password(payload: ResetPasswordRequest) -> dict:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin passwords cannot be reset through the public portal.",
         )
-    if clean_role not in ("student", "mentor"):
+    if clean_role not in ("student", "mentor", "recruiter"):
         raise HTTPException(status_code=400, detail="Invalid role.")
 
     clean_email = payload.email.strip().lower()

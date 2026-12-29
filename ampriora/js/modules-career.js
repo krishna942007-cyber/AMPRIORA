@@ -1798,14 +1798,14 @@ window.AMPRIORA_CAREER = (function () {
   /* ---------------- MODULE 5: OPPORTUNITIES (COMPANY POSTED) & TEAM FINDER ---------------- */
   function renderOpportunities() {
     const st = S.get();
-    const isMentorOrAdmin = st.authRole === 'mentor' || st.authRole === 'admin';
+    const isPublisher = st.authRole === 'mentor' || st.authRole === 'recruiter' || st.authRole === 'admin';
     const allOpps = st.postedOpportunities || [];
-    const activeTab = isMentorOrAdmin ? 'opportunities' : oppTab;
+    const activeTab = isPublisher ? 'opportunities' : oppTab;
     const filteredOpps = allOpps
       .filter((o) => oppFilter === 'All' || o.type === oppFilter)
       .map((o) => ({ ...o, match: S.computeOpportunityMatch(o) }));
 
-    const filteredTeams = isMentorOrAdmin
+    const filteredTeams = isPublisher
       ? []
       : D.teammates.filter((tm) => {
           if (!teamFilter.trim()) return true;
@@ -1817,24 +1817,43 @@ window.AMPRIORA_CAREER = (function () {
           );
         });
 
-    const filterOptions = isMentorOrAdmin
+    const filterOptions = isPublisher
       ? ['All', 'Job', 'Internship', 'Competition']
       : ['All', 'Job', 'Internship', 'Hackathon', 'Competition'];
+
+    const publisherBadge =
+      st.authRole === 'recruiter'
+        ? 'Recruiter Hiring Publisher'
+        : st.authRole === 'admin'
+        ? 'Admin Opportunity Publisher'
+        : 'Mentor Opportunity Publisher';
+    const homeView =
+      st.authRole === 'recruiter'
+        ? 'recruiter-dashboard'
+        : st.authRole === 'admin'
+        ? 'admin-dashboard'
+        : 'mentor-dashboard';
+    const homeLabel =
+      st.authRole === 'recruiter'
+        ? '← Back to Recruiter Home'
+        : st.authRole === 'admin'
+        ? '← Back to Admin Overview'
+        : '← Back to Mentor Home';
 
     return `
       <div class="view-header">
         <div>
-          <span class="pill pill-accent">${isMentorOrAdmin ? 'Mentor Opportunity Publisher' : 'Verified Job Feed &amp; Squads'}</span>
-          <h1 style="margin-top:8px;">${isMentorOrAdmin ? 'Jobs &amp; Opportunities Publisher' : 'Opportunities &amp; Team Finder'}</h1>
+          <span class="pill pill-accent">${isPublisher ? publisherBadge : 'Verified Job Feed &amp; Squads'}</span>
+          <h1 style="margin-top:8px;">${isPublisher ? 'Jobs &amp; Opportunities Publisher' : 'Opportunities &amp; Team Finder'}</h1>
           <p>${
-            isMentorOrAdmin
+            isPublisher
               ? 'Publish and manage live jobs, internships, and openings — every posting syncs directly to Students’ Opportunities &amp; Career Goal.'
               : 'Apply to live company &amp; mentor-posted jobs matched to your profile, or find hackathon teammates.'
           }</p>
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
           ${
-            isMentorOrAdmin
+            isPublisher
               ? `<button class="btn btn-primary btn-sm" onclick="AMPRIORA_CAREER.openPostJobModal()">+ Post Job / Opportunity</button>`
               : `<div class="tab-strip" style="margin-bottom:0;">
                   <button class="tab-btn ${activeTab === 'opportunities' ? 'active' : ''}"
@@ -1865,19 +1884,19 @@ window.AMPRIORA_CAREER = (function () {
             ? `
           <div class="card" style="text-align:center; padding:52px 28px;">
             <span class="pill pill-accent" style="margin-bottom:14px;">Live Company &amp; Mentor Feed</span>
-            <h2 style="font-size:1.65rem; margin-bottom:10px;">${isMentorOrAdmin ? 'No opportunities published yet' : 'No jobs posted yet'}</h2>
+            <h2 style="font-size:1.65rem; margin-bottom:10px;">${isPublisher ? 'No opportunities published yet' : 'No jobs posted yet'}</h2>
             <p style="color:var(--ink-muted); max-width:52ch; margin:0 auto 24px;">
               ${
-                isMentorOrAdmin
+                isPublisher
                   ? 'Publish live jobs, internships, or domain roles here. Everything you post becomes visible to students immediately across Opportunities and Career Goal.'
                   : 'Verified company &amp; mentor openings will appear here as soon as recruiters publish them. Meanwhile, sharpen your Career Goal fit or form a squad with peers.'
               }
             </p>
             <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
               ${
-                isMentorOrAdmin
+                isPublisher
                   ? `<button class="btn btn-primary" onclick="AMPRIORA_CAREER.openPostJobModal()">+ Publish Your First Job / Internship →</button>
-                     <button class="btn btn-outline" onclick="AMPRIORA_STATE.setView('mentor-dashboard')">← Back to Mentor Home</button>`
+                     <button class="btn btn-outline" onclick="AMPRIORA_STATE.setView('${homeView}')">${homeLabel}</button>`
                   : `<button class="btn btn-primary" onclick="AMPRIORA_CAREER.setOppTab('teams')">Find Hackathon Teammates →</button>
                      <button class="btn btn-outline" onclick="AMPRIORA_STATE.setView('dream-track')">Open Career Goal →</button>`
               }
@@ -1900,7 +1919,7 @@ window.AMPRIORA_CAREER = (function () {
                 <div class="card card-interactive" style="display:flex; flex-direction:column; gap:14px;">
                   <div style="display:flex; justify-content:space-between; align-items:center;">
                     <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                      ${isMentorOrAdmin ? `<span class="pill pill-lime">${esc(o.sector || 'Tech')}</span>` : `<span class="pill pill-emerald">${o.match}% Match</span>`}
+                      ${isPublisher ? `<span class="pill pill-lime">${esc(o.sector || 'Tech')}</span>` : `<span class="pill pill-emerald">${o.match}% Match</span>`}
                       <span class="pill pill-accent">${esc(o.type)}</span>
                     </div>
                     <span class="mono" style="font-size:0.78rem; color:var(--ink-faint);">${esc(o.deadline)}</span>
@@ -1918,7 +1937,7 @@ window.AMPRIORA_CAREER = (function () {
                   </div>
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:auto; padding-top:10px; border-top:1px solid var(--border);">
                     ${
-                      isMentorOrAdmin
+                      isPublisher
                         ? `<span style="font-size:0.78rem; color:var(--emerald); font-weight:600;">✓ Synced to Student Career Goal</span>
                            <button class="btn btn-outline btn-sm" style="color:var(--coral);" onclick="AMPRIORA_STATE.removePostedJob('${o.id}'); AMPRIORA_UI.toast('Opportunity removed.');">Remove Posting</button>`
                         : `<div style="display:flex; gap:6px;">
@@ -2540,21 +2559,33 @@ window.AMPRIORA_CAREER = (function () {
   function openPostJobModal() {
     const st = S.get();
     const role = st.authRole;
-    if (role !== 'mentor' && role !== 'admin') {
-      window.AMPRIORA_UI.toast('Only Mentors and Admins can post company opportunities.');
+    if (role !== 'mentor' && role !== 'recruiter' && role !== 'admin') {
+      window.AMPRIORA_UI.toast('Only verified Recruiters, Mentors, and Admins can post company opportunities.');
       return;
     }
-    const verStat = String(st.mentorProfile?.verificationStatus || 'verified').toLowerCase();
-    if (role === 'mentor' && (verStat === 'pending' || verStat === 'rejected')) {
-      window.AMPRIORA_UI.toast('Submit verification proof & wait for Admin approval before posting student jobs.');
-      window.AMPRIORA_ROLES?.openMentorVerificationModal?.();
-      return;
+    if (role === 'mentor') {
+      const verStat = String(st.mentorProfile?.verificationStatus || 'verified').toLowerCase();
+      if (verStat === 'pending' || verStat === 'rejected') {
+        window.AMPRIORA_UI.toast('Submit verification proof & wait for Admin approval before posting student jobs.');
+        window.AMPRIORA_ROLES?.openMentorVerificationModal?.();
+        return;
+      }
     }
+    if (role === 'recruiter') {
+      const recStat = String(st.recruiterProfile?.verificationStatus || 'pending').toLowerCase();
+      if (recStat === 'pending' || recStat === 'rejected') {
+        window.AMPRIORA_UI.toast('Verify your company recruiter account with Admin before posting live jobs.');
+        window.AMPRIORA_ROLES?.openRecruiterVerificationModal?.();
+        return;
+      }
+    }
+    const defaultOrg = role === 'recruiter' ? (st.recruiterProfile?.org || '') : '';
+    const defaultLoc = role === 'recruiter' ? (st.recruiterProfile?.location || '') : '';
     window.AMPRIORA_UI.openModal(`
       <div class="modal-card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
           <div>
-            <span class="pill pill-lime" style="margin-bottom:6px;">Employer / Recruiter Portal</span>
+            <span class="pill pill-lime" style="margin-bottom:6px;">${role === 'recruiter' ? 'Verified Recruiter Portal' : 'Employer / Recruiter Portal'}</span>
             <h2>Post a Job or Opportunity</h2>
           </div>
           <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
@@ -2563,7 +2594,7 @@ window.AMPRIORA_CAREER = (function () {
           <div class="grid-3" style="gap:13px;">
             <div>
               <label class="field-label">Company / Organization Name</label>
-              <input class="input" id="pj-org" placeholder="e.g. Razorpay, HDFC, SAI" required />
+              <input class="input" id="pj-org" value="${esc(defaultOrg)}" placeholder="e.g. Razorpay, HDFC, SAI" required />
             </div>
             <div>
               <label class="field-label">Opportunity Type</label>
@@ -2591,7 +2622,7 @@ window.AMPRIORA_CAREER = (function () {
             <input class="input" id="pj-title" placeholder="e.g. Backend Software Engineer (Early Career)" required />
           </div>
           <div class="grid-3" style="gap:12px;">
-            <div><label class="field-label">Location</label><input class="input" id="pj-loc" placeholder="Bengaluru / Remote" required /></div>
+            <div><label class="field-label">Location</label><input class="input" id="pj-loc" value="${esc(defaultLoc)}" placeholder="Bengaluru / Remote" required /></div>
             <div><label class="field-label">CTC / Stipend</label><input class="input" id="pj-stipend" placeholder="₹24L CTC or ₹60k/mo" required /></div>
             <div><label class="field-label">Deadline</label><input class="input" id="pj-deadline" placeholder="Closes Dec 25" required /></div>
           </div>

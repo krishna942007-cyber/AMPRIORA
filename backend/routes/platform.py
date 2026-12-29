@@ -116,6 +116,18 @@ class MentorProfileUpdate(BaseModel):
     accepting_students: bool = True
 
 
+class RecruiterProfileUpdate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=160)
+    title: str = ""
+    org: str = ""
+    domain: str = "Tech"
+    bio: str = ""
+    location: str = ""
+    website: str = ""
+    hiring_focus: list[str] = Field(default_factory=list)
+    proof_url: str = ""
+
+
 class MentorMenteeInput(BaseModel):
     id: str = ""
     student_name: str = Field(..., min_length=1, max_length=160)
@@ -206,17 +218,18 @@ def create_opportunity(
     if user and user["role"] == "student":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only verified Mentors or Company/Admin portals can publish opportunities.",
+            detail="Only verified Recruiters, Mentors, or Admins can publish opportunities.",
         )
-    if user and user["role"] == "mentor":
+    if user and user["role"] in ("mentor", "recruiter"):
         try:
             sp = fetch_one("SELECT links_json FROM student_profiles WHERE user_id = %s", (user["id"],))
             links = _parse_json_dict((sp or {}).get("links_json"))
             vstat = str(links.get("verification_status") or "").strip().lower()
             if vstat in ("pending", "rejected"):
+                role_label = "Recruiter" if user["role"] == "recruiter" else "Mentor"
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Mentor account is pending Admin verification. Submit verification proof and wait for Admin approval before posting student jobs.",
+                    detail=f"{role_label} account is pending Admin verification. Submit verification proof and wait for Admin approval before posting student jobs.",
                 )
         except HTTPException:
             raise
@@ -251,15 +264,21 @@ def create_opportunity(
             payload.apply_url.strip(),
         ),
     )
-    return {"ok": True, "id": opp_id, "sector": inferred_sector}
+    return {"ok": True, "id": opp_id, "sector": inferred_sector, "posted_by_label": poster_label}
 
 
 @router.delete("/opportunities/{opp_id}")
 def delete_opportunity(
     opp_id: str,
-    user: dict = Depends(require_roles("mentor", "admin")),
+    user: dict = Depends(require_roles("mentor", "recruiter", "admin")),
 ) -> dict:
-    execute("DELETE FROM opportunities WHERE id = %s", (opp_id,))
+    if user["role"] == "admin":
+        execute("DELETE FROM opportunities WHERE id = %s", (opp_id,))
+    else:
+        execute(
+            "DELETE FROM opportunities WHERE id = %s AND (posted_by_user_id = %s OR posted_by_user_id IS NULL)",
+            (opp_id, user["id"]),
+        )
     return {"ok": True}
 
 
@@ -561,11 +580,7 @@ def update_mentor_profile(
     return {"ok": True}
 
 
-@router.post("/mentor/verification-proof")
-def submit_mentor_verification_proof(
-    payload: MentorProofInput,
-    user: dict = Depends(require_roles("mentor")),
-) -> dict:
+def _save_verification_proof(user: dict, payload: MentorProofInput, handle_prefix: str) -> dict:
     sp = fetch_one("SELECT user_id, links_json FROM student_profiles WHERE user_id = %s", (user["id"],))
     links = _parse_json_dict((sp or {}).get("links_json"))
     cur_stat = str(links.get("verification_status") or "pending").lower()
@@ -583,9 +598,212 @@ def submit_mentor_verification_proof(
     else:
         execute(
             "INSERT INTO student_profiles (user_id, handle, links_json) VALUES (%s, %s, %s)",
-            (user["id"], f"mentor-{user['id']}", json.dumps(links)),
+            (user["id"], f"{handle_prefix}-{user['id']}", json.dumps(links)),
         )
     return {"ok": True, "verification_status": next_stat}
+
+
+@router.post("/mentor/verification-proof")
+def submit_mentor_verification_proof(
+    payload: MentorProofInput,
+    user: dict = Depends(require_roles("mentor")),
+) -> dict:
+    return _save_verification_proof(user, payload, "mentor")
+
+
+@router.put("/recruiter/profile")
+def update_recruiter_profile(
+    payload: RecruiterProfileUpdate,
+    user: dict = Depends(require_roles("recruiter")),
+) -> dict:
+    execute("UPDATE users SET name = %s WHERE id = %s", (payload.name.strip()[:160], user["id"]))
+    existing = fetch_one("SELECT user_id, links_json FROM student_profiles WHERE user_id = %s", (user["id"],))
+    old_links = _parse_json_dict((existing or {}).get("links_json"))
+    merged_links = {
+        **old_links,
+        "org": payload.org.strip()[:160],
+        "location": payload.location.strip()[:160],
+        "website": payload.website.strip()[:300],
+        "hiring_focus": payload.hiring_focus,
+        "proof_url": payload.proof_url.strip()[:300] or old_links.get("proof_url", ""),
+    }
+    meta_links = json.dumps(merged_links)
+    if existing:
+        execute(
+            """
+            UPDATE student_profiles
+            SET university = %s, headline = %s, bio = %s, links_json = %s
+            WHERE user_id = %s
+            """,
+            (
+                payload.domain.strip()[:200],
+                payload.title.strip()[:255],
+                payload.bio.strip(),
+                meta_links,
+                user["id"],
+            ),
+        )
+    else:
+        execute(
+            """
+            INSERT INTO student_profiles (user_id, handle, university, headline, bio, links_json)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            (
+                user["id"],
+                f"recruiter-{user['id']}",
+                payload.domain.strip()[:200],
+                payload.title.strip()[:255],
+                payload.bio.strip(),
+                meta_links,
+            ),
+        )
+    return {"ok": True}
+
+
+@router.post("/recruiter/verification-proof")
+def submit_recruiter_verification_proof(
+    payload: MentorProofInput,
+    user: dict = Depends(require_roles("recruiter")),
+) -> dict:
+    return _save_verification_proof(user, payload, "recruiter")
+
+
+def fetch_recruiter_applicants_and_talent(user: dict) -> tuple[list[dict], list[dict]]:
+    """Return applicants to this recruiter's openings plus active student talent pool with skills."""
+    uid = int(user["id"])
+    students = fetch_all(
+        """
+        SELECT u.id, u.name, u.email, sp.handle, sp.university, sp.headline,
+               sp.target_company_id, sp.xp, sp.streak_days
+        FROM users u
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
+        WHERE u.role = 'student' AND u.status = 'active'
+        ORDER BY sp.xp DESC, u.created_at DESC
+        LIMIT 80
+        """
+    )
+    student_ids = [int(s["id"]) for s in students if s.get("id")]
+    skills_by_uid: dict[int, list[dict]] = {}
+    if student_ids:
+        placeholders = ", ".join(["%s"] * len(student_ids))
+        skill_rows = fetch_all(
+            f"""
+            SELECT user_id, name, level, verified
+            FROM user_skills
+            WHERE user_id IN ({placeholders})
+            ORDER BY verified DESC, level DESC
+            """,
+            tuple(student_ids),
+        )
+        for sr in skill_rows:
+            skills_by_uid.setdefault(int(sr["user_id"]), []).append(
+                {
+                    "name": sr["name"],
+                    "level": int(sr.get("level") or 60),
+                    "verified": bool(sr.get("verified")),
+                }
+            )
+
+    talent_pool = []
+    for st_row in students:
+        sid = int(st_row["id"])
+        sks = skills_by_uid.get(sid, [])
+        clean_handle = (st_row.get("handle") or "").strip()
+        portfolio_slug = f"{clean_handle}-{sid}" if clean_handle else str(sid)
+        talent_pool.append(
+            {
+                "id": sid,
+                "name": st_row.get("name") or "Student",
+                "email": st_row.get("email") or "",
+                "handle": clean_handle,
+                "portfolio_slug": portfolio_slug,
+                "university": st_row.get("university") or "AMPRIORA Student",
+                "headline": st_row.get("headline") or "",
+                "target_company_id": st_row.get("target_company_id") or "",
+                "xp": int(st_row.get("xp") or 0),
+                "streak_days": int(st_row.get("streak_days") or 1),
+                "verified_count": sum(1 for sk in sks if sk["verified"]),
+                "skills": sks[:10],
+            }
+        )
+
+    if user["role"] == "admin":
+        app_rows = fetch_all(
+            """
+            SELECT oa.user_id AS student_id, oa.opportunity_id, oa.updated_at,
+                   o.title AS opp_title, o.org AS opp_org, o.opp_type, o.sector, o.req_skills_json,
+                   u.name AS student_name, u.email AS student_email,
+                   sp.handle, sp.university, sp.headline, sp.xp
+            FROM opportunity_actions oa
+            JOIN opportunities o ON o.id = oa.opportunity_id
+            JOIN users u ON u.id = oa.user_id
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            WHERE oa.applied = 1 AND u.status = 'active'
+            ORDER BY oa.updated_at DESC
+            LIMIT 120
+            """
+        )
+    else:
+        app_rows = fetch_all(
+            """
+            SELECT oa.user_id AS student_id, oa.opportunity_id, oa.updated_at,
+                   o.title AS opp_title, o.org AS opp_org, o.opp_type, o.sector, o.req_skills_json,
+                   u.name AS student_name, u.email AS student_email,
+                   sp.handle, sp.university, sp.headline, sp.xp
+            FROM opportunity_actions oa
+            JOIN opportunities o ON o.id = oa.opportunity_id
+            JOIN users u ON u.id = oa.user_id
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            WHERE oa.applied = 1 AND o.posted_by_user_id = %s AND u.status = 'active'
+            ORDER BY oa.updated_at DESC
+            LIMIT 120
+            """,
+            (uid,),
+        )
+
+    applicants = []
+    for ar in app_rows:
+        sid = int(ar["student_id"])
+        sks = skills_by_uid.get(sid, [])
+        clean_handle = (ar.get("handle") or "").strip()
+        portfolio_slug = f"{clean_handle}-{sid}" if clean_handle else str(sid)
+        raw_req = ar.get("req_skills_json")
+        if isinstance(raw_req, str):
+            try:
+                raw_req = json.loads(raw_req)
+            except Exception:
+                raw_req = []
+        req_skills = raw_req if isinstance(raw_req, list) else []
+        applicants.append(
+            {
+                "student_id": sid,
+                "student_name": ar.get("student_name") or "Student",
+                "student_email": ar.get("student_email") or "",
+                "portfolio_slug": portfolio_slug,
+                "university": ar.get("university") or "AMPRIORA Student",
+                "headline": ar.get("headline") or "",
+                "xp": int(ar.get("xp") or 0),
+                "opportunity_id": ar["opportunity_id"],
+                "opp_title": ar.get("opp_title") or "Opening",
+                "opp_org": ar.get("opp_org") or "",
+                "opp_type": ar.get("opp_type") or "Job",
+                "sector": ar.get("sector") or "Tech",
+                "req_skills": req_skills,
+                "applied_at": str(ar.get("updated_at") or "")[:10],
+                "verified_count": sum(1 for sk in sks if sk["verified"]),
+                "skills": sks[:8],
+            }
+        )
+    return applicants, talent_pool
+
+
+@router.get("/recruiter/candidates")
+def list_recruiter_candidates(
+    user: dict = Depends(require_roles("recruiter", "admin")),
+) -> dict:
+    applicants, talent = fetch_recruiter_applicants_and_talent(user)
+    return {"applicants": applicants, "talent_pool": talent}
 
 
 @router.get("/mentor/mentees")
@@ -782,6 +1000,28 @@ def delete_custom_sprint_route(
     return {"ok": True}
 
 
+def _format_verification_applicants(rows: list[dict], default_headline: str, default_domain: str) -> list[dict]:
+    apps = []
+    for m in rows:
+        links = _parse_json_dict(m.get("links_json"))
+        apps.append(
+            {
+                "id": int(m["id"]),
+                "name": m["name"],
+                "email": m["email"],
+                "org": links.get("org") or m.get("university") or "",
+                "domain": m.get("university") or default_domain,
+                "headline": m.get("headline") or default_headline,
+                "verification_status": links.get("verification_status") or "verified",
+                "email_domain_type": links.get("email_domain_type") or "corporate",
+                "proof_url": links.get("proof_url") or "",
+                "years_exp": links.get("years_exp") or "",
+                "verification_note": links.get("verification_note") or "",
+            }
+        )
+    return apps
+
+
 @router.get("/admin/overview")
 def admin_overview(user: dict = Depends(require_roles("admin"))) -> dict:
     users = fetch_all(
@@ -796,40 +1036,37 @@ def admin_overview(user: dict = Depends(require_roles("admin"))) -> dict:
         ORDER BY u.created_at DESC
         """
     )
-    mentor_apps = []
-    for m in mentor_rows:
-        links = _parse_json_dict(m.get("links_json"))
-        mentor_apps.append(
-            {
-                "id": int(m["id"]),
-                "name": m["name"],
-                "email": m["email"],
-                "domain": m.get("university") or "Multi-Domain",
-                "headline": m.get("headline") or "Mentor Applicant",
-                "verification_status": links.get("verification_status") or "verified",
-                "email_domain_type": links.get("email_domain_type") or "corporate",
-                "proof_url": links.get("proof_url") or "",
-                "years_exp": links.get("years_exp") or "",
-                "verification_note": links.get("verification_note") or "",
-            }
-        )
+    recruiter_rows = fetch_all(
+        """
+        SELECT u.id, u.name, u.email, u.status, u.created_at, sp.headline, sp.university, sp.links_json
+        FROM users u
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
+        WHERE u.role = 'recruiter'
+        ORDER BY u.created_at DESC
+        """
+    )
+    mentor_apps = _format_verification_applicants(mentor_rows, "Mentor Applicant", "Multi-Domain")
+    recruiter_apps = _format_verification_applicants(recruiter_rows, "Recruiter Applicant", "Tech")
     opp_count = fetch_one("SELECT COUNT(*) AS cnt FROM opportunities") or {"cnt": 0}
     sprint_count = fetch_one("SELECT COUNT(*) AS cnt FROM sprint_submissions") or {"cnt": 0}
     ai_count = fetch_one("SELECT COUNT(*) AS cnt FROM ai_request_logs") or {"cnt": 0}
     return {
         "users": users,
         "mentor_applications": mentor_apps,
+        "recruiter_applications": recruiter_apps,
         "metrics": {
             "total_users": len(users),
             "opportunities": int(opp_count["cnt"]),
             "sprint_submissions": int(sprint_count["cnt"]),
             "ai_requests": int(ai_count["cnt"]),
             "pending_mentors": sum(1 for a in mentor_apps if a["verification_status"] == "pending"),
+            "pending_recruiters": sum(1 for a in recruiter_apps if a["verification_status"] == "pending"),
         },
     }
 
 
 @router.patch("/admin/mentors/{target_user_id}/verify")
+@router.patch("/admin/recruiters/{target_user_id}/verify")
 def verify_mentor_account(
     target_user_id: int,
     payload: MentorVerifyPatch,
@@ -838,6 +1075,8 @@ def verify_mentor_account(
     clean = payload.verification_status.strip().lower()
     if clean not in ("verified", "rejected", "pending"):
         raise HTTPException(status_code=400, detail="verification_status must be 'verified', 'rejected', or 'pending'.")
+    target_u = fetch_one("SELECT role FROM users WHERE id = %s", (target_user_id,))
+    handle_prefix = "recruiter" if (target_u or {}).get("role") == "recruiter" else "mentor"
     sp = fetch_one("SELECT user_id, links_json FROM student_profiles WHERE user_id = %s", (target_user_id,))
     links = _parse_json_dict((sp or {}).get("links_json"))
     links["verification_status"] = clean
@@ -846,7 +1085,7 @@ def verify_mentor_account(
     else:
         execute(
             "INSERT INTO student_profiles (user_id, handle, links_json) VALUES (%s, %s, %s)",
-            (target_user_id, f"mentor-{target_user_id}", json.dumps(links)),
+            (target_user_id, f"{handle_prefix}-{target_user_id}", json.dumps(links)),
         )
     return {"ok": True, "verification_status": clean}
 

@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS users (
     name VARCHAR(160) NOT NULL,
     email VARCHAR(190) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    role ENUM('student', 'mentor', 'admin') NOT NULL DEFAULT 'student',
+    role ENUM('student', 'mentor', 'recruiter', 'admin') NOT NULL DEFAULT 'student',
     status ENUM('active', 'suspended') NOT NULL DEFAULT 'active',
     email_verified TINYINT(1) NOT NULL DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS auth_sessions (
     token VARCHAR(128) PRIMARY KEY,
     user_id BIGINT UNSIGNED NOT NULL,
-    role ENUM('student', 'mentor', 'admin') NOT NULL,
+    role ENUM('student', 'mentor', 'recruiter', 'admin') NOT NULL,
     expires_at DATETIME NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_sessions_user (user_id),

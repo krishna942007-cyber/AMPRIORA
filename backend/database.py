@@ -297,6 +297,8 @@ def _ensure_schema_upgrades() -> None:
         "ALTER TABLE mentor_sessions ADD COLUMN mentor_notes TEXT",
         "ALTER TABLE mentor_sessions MODIFY COLUMN status ENUM('Pending', 'Upcoming', 'Confirmed', 'Completed') NOT NULL DEFAULT 'Upcoming'",
         "ALTER TABLE direct_messages ADD COLUMN recipient_user_id BIGINT UNSIGNED NULL",
+        "ALTER TABLE users MODIFY COLUMN role ENUM('student', 'mentor', 'recruiter', 'admin') NOT NULL DEFAULT 'student'",
+        "ALTER TABLE auth_sessions MODIFY COLUMN role ENUM('student', 'mentor', 'recruiter', 'admin') NOT NULL",
     ]
     with db_cursor() as cur:
         for ddl in upgrades:

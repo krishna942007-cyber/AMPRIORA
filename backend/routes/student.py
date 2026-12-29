@@ -749,6 +749,7 @@ def bootstrap_state(user: dict = Depends(get_current_user)) -> dict:
     mentor_mentees = []
     mentor_assignments = []
     registered_students = []
+    recruiter_applicants = []
     student_sessions = []
     mentors_directory = []
     custom_sprints = []
@@ -844,6 +845,13 @@ def bootstrap_state(user: dict = Depends(get_current_user)) -> dict:
             LIMIT 60
             """
         )
+    elif user["role"] == "recruiter":
+        try:
+            from routes.platform import fetch_recruiter_applicants_and_talent
+
+            recruiter_applicants, registered_students = fetch_recruiter_applicants_and_talent(user)
+        except Exception:
+            recruiter_applicants, registered_students = [], []
     else:
         mentor_assignments = fetch_all(
             "SELECT * FROM mentor_assignments WHERE LOWER(student_name) = %s ORDER BY created_at DESC",
@@ -888,6 +896,7 @@ def bootstrap_state(user: dict = Depends(get_current_user)) -> dict:
         "mentor_mentees": mentor_mentees,
         "mentor_assignments": mentor_assignments,
         "registered_students": registered_students,
+        "recruiter_applicants": recruiter_applicants,
     }
 
 

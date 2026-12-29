@@ -152,6 +152,7 @@ window.AMPRIORA_STATE = (function () {
       eligibility: o.eligibility || '',
       reqSkills: Array.isArray(reqSkills) ? reqSkills : [],
       applyUrl: o.apply_url || 'https://ampriora.io/apply',
+      postedByUserId: o.posted_by_user_id ? Number(o.posted_by_user_id) : null,
       postedBy: o.posted_by_label || o.org,
       postedAt: 'Live DB'
     };
@@ -361,6 +362,24 @@ window.AMPRIORA_STATE = (function () {
           state.mentorData.assignments = [];
         }
         if (state.currentView === 'dashboard') state.currentView = 'mentor-dashboard';
+      } else if (state.authRole === 'recruiter') {
+        if (!state.recruiterProfile) state.recruiterProfile = {};
+        if (data.user.id) state.recruiterProfile.userId = Number(data.user.id);
+        state.recruiterProfile.name = data.user.name || '';
+        state.recruiterProfile.email = data.user.email || '';
+        state.recruiterProfile.title = data.profile?.headline || 'Talent Acquisition Lead';
+        state.recruiterProfile.domain = data.profile?.university || 'Tech';
+        state.recruiterProfile.bio = data.profile?.bio || '';
+        const links = (data.profile?.links && typeof data.profile.links === 'object') ? data.profile.links : {};
+        state.recruiterProfile.org = links.org || '';
+        state.recruiterProfile.location = links.location || '';
+        state.recruiterProfile.website = links.website || '';
+        state.recruiterProfile.hiringFocus = Array.isArray(links.hiring_focus) ? links.hiring_focus : [];
+        state.recruiterProfile.verificationStatus = links.verification_status || 'pending';
+        state.recruiterProfile.emailDomainType = links.email_domain_type || 'corporate';
+        state.recruiterProfile.proofUrl = links.proof_url || '';
+        state.recruiterProfile.verificationNote = links.verification_note || '';
+        if (state.currentView === 'dashboard') state.currentView = 'recruiter-dashboard';
       } else if (state.authRole === 'admin') {
         if (!state.adminProfile) state.adminProfile = {};
         state.adminProfile.name = data.user.name || state.adminProfile.name || 'Platform Administrator';
@@ -380,13 +399,14 @@ window.AMPRIORA_STATE = (function () {
               status: u.status === 'suspended' ? 'Suspended' : 'Active'
             }));
           }
-          if (Array.isArray(ov.mentor_applications)) {
-            state.adminData.mentorApplications = ov.mentor_applications.map((m) => ({
-              id: `db-ma-${m.id}`,
+          const mapAppRows = (rows, prefix, fallbackHeadline, fallbackOrg) =>
+            (rows || []).map((m) => ({
+              id: `${prefix}-${m.id}`,
               dbUserId: Number(m.id),
               name: m.name,
               email: m.email,
-              company: m.headline || 'Independent Mentor',
+              company: m.org ? `${m.org}${m.headline ? ` · ${m.headline}` : ''}` : (m.headline || fallbackHeadline),
+              org: m.org || fallbackOrg,
               experience: m.years_exp || 'Verified Claim',
               proofUrl: m.proof_url || '',
               emailDomainType: m.email_domain_type || 'corporate',
@@ -398,6 +418,11 @@ window.AMPRIORA_STATE = (function () {
                   ? 'Rejected'
                   : 'Pending'
             }));
+          if (Array.isArray(ov.mentor_applications)) {
+            state.adminData.mentorApplications = mapAppRows(ov.mentor_applications, 'db-ma', 'Independent Mentor', '');
+          }
+          if (Array.isArray(ov.recruiter_applications)) {
+            state.adminData.recruiterApplications = mapAppRows(ov.recruiter_applications, 'db-ra', 'Partner Recruiter', 'Hiring Organization');
           }
           notify();
         });
@@ -524,6 +549,44 @@ window.AMPRIORA_STATE = (function () {
           xp: Number(rs.xp) || 0,
           streakDays: Number(rs.streak_days) || 0
         }));
+      }
+      if (state.authRole === 'recruiter') {
+        if (!state.recruiterData) state.recruiterData = { applicants: [], talentDirectory: [] };
+        state.recruiterData.applicants = Array.isArray(data.recruiter_applicants)
+          ? data.recruiter_applicants.map((ap) => ({
+              studentId: Number(ap.student_id),
+              studentName: ap.student_name || 'Student',
+              studentEmail: ap.student_email || '',
+              portfolioSlug: ap.portfolio_slug || String(ap.student_id),
+              university: ap.university || 'AMPRIORA Student',
+              headline: ap.headline || '',
+              xp: Number(ap.xp) || 0,
+              opportunityId: ap.opportunity_id,
+              oppTitle: ap.opp_title || 'Opening',
+              oppOrg: ap.opp_org || '',
+              oppType: ap.opp_type || 'Job',
+              sector: ap.sector || 'Tech',
+              reqSkills: Array.isArray(ap.req_skills) ? ap.req_skills : [],
+              appliedAt: ap.applied_at || '',
+              verifiedCount: Number(ap.verified_count) || 0,
+              skills: Array.isArray(ap.skills) ? ap.skills : []
+            }))
+          : [];
+        state.recruiterData.talentDirectory = Array.isArray(data.registered_students)
+          ? data.registered_students.map((rs) => ({
+              id: Number(rs.id),
+              name: rs.name || 'Student',
+              email: rs.email || '',
+              portfolioSlug: rs.portfolio_slug || String(rs.id),
+              university: rs.university || 'AMPRIORA Student',
+              headline: rs.headline || '',
+              targetCompanyId: rs.target_company_id || '',
+              xp: Number(rs.xp) || 0,
+              streakDays: Number(rs.streak_days) || 1,
+              verifiedCount: Number(rs.verified_count) || 0,
+              skills: Array.isArray(rs.skills) ? rs.skills : []
+            }))
+          : [];
       }
       if (Array.isArray(data.custom_sprints) && data.custom_sprints.length) {
         const dbIds = new Set(data.custom_sprints.map((cs) => cs.id));
@@ -690,6 +753,7 @@ window.AMPRIORA_STATE = (function () {
     return {
       profile: clone(state.profile),
       mentorProfile: clone(state.mentorProfile),
+      recruiterProfile: clone(state.recruiterProfile),
       adminProfile: clone(state.adminProfile),
       customTracks: clone(state.customTracks || []),
       completedRoadmapTasks: clone(state.completedRoadmapTasks || []),
@@ -713,6 +777,7 @@ window.AMPRIORA_STATE = (function () {
     if (!ws || typeof ws !== 'object') return;
     if (ws.profile) state.profile = { ...state.profile, ...clone(ws.profile) };
     if (ws.mentorProfile) state.mentorProfile = { ...state.mentorProfile, ...clone(ws.mentorProfile) };
+    if (ws.recruiterProfile) state.recruiterProfile = { ...state.recruiterProfile, ...clone(ws.recruiterProfile) };
     if (ws.adminProfile) state.adminProfile = { ...state.adminProfile, ...clone(ws.adminProfile) };
     if (Array.isArray(ws.customTracks)) state.customTracks = clone(ws.customTracks);
     if (Array.isArray(ws.completedRoadmapTasks)) state.completedRoadmapTasks = clone(ws.completedRoadmapTasks);
@@ -735,6 +800,7 @@ window.AMPRIORA_STATE = (function () {
     const fresh = createInitialState();
     state.profile = fresh.profile;
     state.mentorProfile = fresh.mentorProfile;
+    state.recruiterProfile = fresh.recruiterProfile;
     state.adminProfile = fresh.adminProfile;
     state.customTracks = [];
     state.completedRoadmapTasks = cleanPersonal ? [] : fresh.completedRoadmapTasks;
@@ -803,19 +869,47 @@ window.AMPRIORA_STATE = (function () {
         assignments: [],
         registeredStudents: []
       };
+      state.recruiterProfile = {
+        ...state.recruiterProfile,
+        name: '',
+        email: '',
+        title: '',
+        org: '',
+        domain: 'Tech',
+        bio: '',
+        location: '',
+        website: '',
+        hiringFocus: [],
+        proofUrl: '',
+        verificationNote: ''
+      };
+      state.recruiterData = { applicants: [], talentDirectory: [] };
       state.studentSessions = [];
     }
   }
 
+  function _roleEmail(role = state?.authRole) {
+    if (role === 'mentor') return state.mentorProfile?.email || '';
+    if (role === 'recruiter') return state.recruiterProfile?.email || '';
+    if (role === 'admin') return state.adminProfile?.email || '';
+    return state.profile?.email || '';
+  }
+
+  function _roleName(role = state?.authRole) {
+    if (role === 'mentor') return state.mentorProfile?.name || '';
+    if (role === 'recruiter') return state.recruiterProfile?.name || '';
+    if (role === 'admin') return state.adminProfile?.name || '';
+    return state.profile?.name || '';
+  }
+
   function _persistActiveUserWorkspace() {
-    if (!state || !state.isAuthenticated || (state.authRole !== 'student' && state.authRole !== 'mentor')) return;
-    const rawEmail = state.authRole === 'mentor' ? state.mentorProfile?.email : state.profile?.email;
-    const cleanEmail = String(rawEmail || '').trim().toLowerCase();
+    if (!state || !state.isAuthenticated || !['student', 'mentor', 'recruiter'].includes(state.authRole)) return;
+    const cleanEmail = String(_roleEmail(state.authRole)).trim().toLowerCase();
     if (!cleanEmail) return;
     const key = `${state.authRole}:${cleanEmail}`;
     const map = _loadLocalAccounts();
     if (!map[key]) return;
-    map[key].name = (state.authRole === 'mentor' ? state.mentorProfile?.name : state.profile?.name) || map[key].name;
+    map[key].name = _roleName(state.authRole) || map[key].name;
     map[key].workspaceSnapshot = _captureUserWorkspace();
     map[key].updatedAt = new Date().toISOString();
     try {
@@ -823,9 +917,9 @@ window.AMPRIORA_STATE = (function () {
     } catch (_) {}
   }
 
-  function _saveLocalAccount({ email, password, role = 'student', name = '', profileSnapshot = null, mentorProfileSnapshot = null, workspaceSnapshot = null }) {
+  function _saveLocalAccount({ email, password, role = 'student', name = '', profileSnapshot = null, mentorProfileSnapshot = null, recruiterProfileSnapshot = null, workspaceSnapshot = null }) {
     const cleanEmail = String(email || '').trim().toLowerCase();
-    const cleanRole = role === 'mentor' ? 'mentor' : 'student';
+    const cleanRole = role === 'mentor' || role === 'recruiter' ? role : 'student';
     if (!cleanEmail || !password) return;
     const key = `${cleanRole}:${cleanEmail}`;
     const map = _loadLocalAccounts();
@@ -836,6 +930,7 @@ window.AMPRIORA_STATE = (function () {
       passHash: _hashLocalPass(cleanEmail, password),
       profileSnapshot: profileSnapshot ? clone(profileSnapshot) : (map[key]?.profileSnapshot || null),
       mentorProfileSnapshot: mentorProfileSnapshot ? clone(mentorProfileSnapshot) : (map[key]?.mentorProfileSnapshot || null),
+      recruiterProfileSnapshot: recruiterProfileSnapshot ? clone(recruiterProfileSnapshot) : (map[key]?.recruiterProfileSnapshot || null),
       workspaceSnapshot: workspaceSnapshot ? clone(workspaceSnapshot) : (map[key]?.workspaceSnapshot || null),
       updatedAt: new Date().toISOString()
     };
@@ -846,7 +941,7 @@ window.AMPRIORA_STATE = (function () {
 
   function verifyLocalAccount(email, password, role = 'student') {
     const cleanEmail = String(email || '').trim().toLowerCase();
-    const cleanRole = role === 'mentor' ? 'mentor' : 'student';
+    const cleanRole = role === 'mentor' || role === 'recruiter' ? role : 'student';
     if (!cleanEmail || !password) return { ok: false, reason: 'missing' };
     const map = _loadLocalAccounts();
     const acc = map[`${cleanRole}:${cleanEmail}`];
@@ -1146,8 +1241,10 @@ window.AMPRIORA_STATE = (function () {
         weeklyStudyHours: 10
       },
       mentorProfile: clone(data.mentorProfile),
+      recruiterProfile: clone(data.recruiterProfile),
       adminProfile: clone(data.adminProfile),
       mentorData: clone(data.mentorSuite),
+      recruiterData: clone(data.recruiterSuite),
       adminData: clone(data.adminSuite),
       completedRoadmapTasks: ['g-1'],
       assessmentResults: {
@@ -1203,7 +1300,7 @@ window.AMPRIORA_STATE = (function () {
   const listeners = new Set();
   const resumeUndoStack = [];
   const bootPublic = window.AMPRIORA_BOOT?.publicPage;
-  if (bootPublic !== 'login' && bootPublic !== 'signup') {
+  if (bootPublic !== 'login' && bootPublic !== 'signup' && bootPublic !== 'admin-login') {
     hydrateFromBackend();
   }
 
@@ -1224,8 +1321,10 @@ window.AMPRIORA_STATE = (function () {
             )
           },
           mentorProfile: { ...base.mentorProfile, ...(parsed.mentorProfile || {}) },
+          recruiterProfile: { ...base.recruiterProfile, ...(parsed.recruiterProfile || {}) },
           adminProfile: { ...base.adminProfile, ...(parsed.adminProfile || {}) },
           mentorData: { ...base.mentorData, ...(parsed.mentorData || {}) },
+          recruiterData: { ...base.recruiterData, ...(parsed.recruiterData || {}) },
           adminData: { ...base.adminData, ...(parsed.adminData || {}) },
           sprintSubmissions: { ...base.sprintSubmissions, ...(parsed.sprintSubmissions || {}) },
           activeSprintTimers: { ...base.activeSprintTimers, ...(parsed.activeSprintTimers || {}) },
@@ -1323,6 +1422,7 @@ window.AMPRIORA_STATE = (function () {
 
   function defaultViewForRole(role) {
     if (role === 'mentor') return 'mentor-dashboard';
+    if (role === 'recruiter') return 'recruiter-dashboard';
     if (role === 'admin') return 'admin-dashboard';
     return 'dashboard';
   }
@@ -1331,12 +1431,7 @@ window.AMPRIORA_STATE = (function () {
     state.authRole = role || 'student';
     state.isAuthenticated = true;
     state.currentView = defaultViewForRole(state.authRole);
-    const demoEmail =
-      state.authRole === 'mentor'
-        ? state.mentorProfile.email
-        : state.authRole === 'admin'
-        ? state.adminProfile.email
-        : state.profile.email;
+    const demoEmail = _roleEmail(state.authRole);
     _syncSessionLogin(demoEmail, state.authRole);
     notify();
   }
@@ -1345,7 +1440,7 @@ window.AMPRIORA_STATE = (function () {
     _persistActiveUserWorkspace();
     const nextRole = role || 'student';
     const clean = (email || '').trim();
-    const prevEmail = (state.authRole === 'mentor' ? state.mentorProfile?.email : state.profile?.email || '').trim().toLowerCase();
+    const prevEmail = String(_roleEmail(state.authRole)).trim().toLowerCase();
     if (skipBackendSync || !clean || clean.toLowerCase() !== prevEmail || state.authRole !== nextRole) {
       _resetUserWorkspace({ cleanPersonal: Boolean(skipBackendSync) });
     }
@@ -1356,10 +1451,12 @@ window.AMPRIORA_STATE = (function () {
     const cleanName = (resolvedName || '').trim();
     if (cleanName) {
       if (state.authRole === 'mentor') state.mentorProfile.name = cleanName;
+      else if (state.authRole === 'recruiter') state.recruiterProfile.name = cleanName;
       else if (state.authRole === 'student') state.profile.name = cleanName;
     }
     if (clean) {
       if (state.authRole === 'mentor') state.mentorProfile.email = clean;
+      else if (state.authRole === 'recruiter') state.recruiterProfile.email = clean;
       else if (state.authRole === 'admin') state.adminProfile.email = clean;
       else state.profile.email = clean;
 
@@ -1374,12 +1471,15 @@ window.AMPRIORA_STATE = (function () {
             }
             if (state.authRole === 'mentor' && savedAcc.mentorProfileSnapshot) {
               state.mentorProfile = { ...state.mentorProfile, ...clone(savedAcc.mentorProfileSnapshot), email: clean };
+            } else if (state.authRole === 'recruiter' && savedAcc.recruiterProfileSnapshot) {
+              state.recruiterProfile = { ...state.recruiterProfile, ...clone(savedAcc.recruiterProfileSnapshot), email: clean };
             } else if (state.authRole === 'student' && savedAcc.profileSnapshot) {
               state.profile = { ...state.profile, ...clone(savedAcc.profileSnapshot), email: clean };
             }
           }
           if (savedAcc.name) {
             if (state.authRole === 'mentor') state.mentorProfile.name = state.mentorProfile.name || savedAcc.name;
+            else if (state.authRole === 'recruiter') state.recruiterProfile.name = state.recruiterProfile.name || savedAcc.name;
             else state.profile.name = state.profile.name || savedAcc.name;
           }
         }
@@ -1387,12 +1487,7 @@ window.AMPRIORA_STATE = (function () {
     }
     state.isAuthenticated = true;
     state.currentView = defaultViewForRole(state.authRole);
-    const activeEmail =
-      state.authRole === 'mentor'
-        ? state.mentorProfile.email
-        : state.authRole === 'admin'
-        ? state.adminProfile.email
-        : state.profile.email;
+    const activeEmail = _roleEmail(state.authRole);
     let hydratePromise = Promise.resolve(false);
     if (!skipBackendSync) {
       _syncSessionLogin(activeEmail, state.authRole, password || 'ampriora2026');
@@ -3637,7 +3732,9 @@ window.AMPRIORA_STATE = (function () {
     const inferredSector = _inferTrackSector({ ...job, reqSkills });
     const posterName =
       job.postedBy ||
-      (state.authRole === 'mentor'
+      (state.authRole === 'recruiter'
+        ? `${state.recruiterProfile?.name || 'Verified Recruiter'} (Recruiter)`
+        : state.authRole === 'mentor'
         ? `${state.mentorProfile?.name || 'Verified Mentor'} (Mentor)`
         : 'Company / Admin Portal');
     const created = {
@@ -3652,6 +3749,7 @@ window.AMPRIORA_STATE = (function () {
       eligibility: (job.eligibility || 'Open to eligible students & graduates').trim(),
       reqSkills: reqSkills.length ? reqSkills : ['Python', 'Data Structures & Algorithms'],
       applyUrl: (job.applyUrl || 'https://ampriora.io/apply').trim(),
+      postedByUserId: state.authRole === 'recruiter' ? (state.recruiterProfile?.userId || null) : null,
       postedBy: posterName,
       postedAt: 'Just now'
     };
@@ -3771,7 +3869,7 @@ window.AMPRIORA_STATE = (function () {
   function addComment(postId, text) {
     const p = state.posts.find((x) => x.id === postId);
     if (!p || !text.trim()) return;
-    const author = state.authRole === 'mentor' ? (state.mentorProfile?.name || state.profile.name) : state.profile.name;
+    const author = _roleName(state.authRole) || state.profile.name;
     p.comments.push({ author, text: text.trim() });
     if (/^\d+$/.test(String(postId))) {
       _apiPost(`/community/posts/${encodeURIComponent(postId)}/comment`, { comment_text: text.trim() });
@@ -3916,6 +4014,59 @@ window.AMPRIORA_STATE = (function () {
       }
       notify();
       return { ok: true, resumeNameMismatch: false, extractedName: '', accountName: state.mentorProfile.name };
+    }
+    if (mode === 'recruiter' && form) {
+      state.authRole = 'recruiter';
+      state.recruiterProfile.name = (form.name || state.recruiterProfile.name || 'Recruiter').trim();
+      state.recruiterProfile.email = (form.email || state.recruiterProfile.email).trim();
+      state.recruiterProfile.org = (form.org || state.recruiterProfile.org || 'Partner Organization').trim();
+      state.recruiterProfile.title = (form.headline || 'Talent Acquisition Lead').trim();
+      state.recruiterProfile.domain = (form.domain || 'Tech').trim();
+      state.recruiterProfile.location = (form.location || 'India / Remote').trim();
+      state.recruiterProfile.website = (form.website || '').trim();
+      state.recruiterProfile.bio = (form.bio || '').trim();
+      state.recruiterProfile.hiringFocus = (form.skillsCsv || form.domain || 'Hiring & Talent')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      state.recruiterProfile.verificationStatus = 'pending';
+      state.recruiterProfile.proofUrl = (form.proofUrl || '').trim();
+      state.isAuthenticated = true;
+      state.currentView = 'recruiter-dashboard';
+      _saveLocalAccount({
+        email: state.recruiterProfile.email,
+        password: form.password || 'ampriora2026',
+        role: 'recruiter',
+        name: state.recruiterProfile.name,
+        recruiterProfileSnapshot: state.recruiterProfile,
+        workspaceSnapshot: _captureUserWorkspace()
+      });
+      if (form.email && !skipBackendSignup) {
+        _apiPost('/auth/signup', {
+          name: state.recruiterProfile.name,
+          email: state.recruiterProfile.email,
+          password: form.password || 'ampriora2026',
+          role: 'recruiter',
+          university: state.recruiterProfile.org,
+          headline: state.recruiterProfile.title,
+          bio: state.recruiterProfile.bio,
+          proof_url: state.recruiterProfile.proofUrl,
+          years_exp: state.recruiterProfile.domain,
+          skills: state.recruiterProfile.hiringFocus,
+          otp_token: form.otpToken || ''
+        }).then((res) => {
+          if (res && res.token) {
+            try {
+              localStorage.setItem(TOKEN_KEY, res.token);
+            } catch (_) {}
+            hydrateFromBackend();
+          }
+        });
+      } else if (skipBackendSignup) {
+        hydrateFromBackend();
+      }
+      notify();
+      return { ok: true, resumeNameMismatch: false, extractedName: '', accountName: state.recruiterProfile.name };
     }
     state.authRole = 'student';
     let resumeNameMismatch = false;
@@ -4473,8 +4624,8 @@ window.AMPRIORA_STATE = (function () {
     notify();
   }
 
-  function approveMentorApplication(appId, approved) {
-    const appItem = (state.adminData?.mentorApplications || []).find((a) => a.id === appId);
+  function _approveRoleApplication(listKey, roleLabel, defaultMetric, defaultStatus, appId, approved) {
+    const appItem = (state.adminData?.[listKey] || []).find((a) => a.id === appId);
     if (!appItem) return;
     appItem.status = approved ? 'Approved' : 'Rejected';
     if (appItem.dbUserId) {
@@ -4485,48 +4636,109 @@ window.AMPRIORA_STATE = (function () {
       );
     }
     if (approved) {
-      state.adminData.users.unshift({
-        id: 'u-' + Date.now(),
-        name: appItem.name,
-        role: 'Mentor',
-        org: appItem.company,
-        email: appItem.email || appItem.name.toLowerCase().replace(/[^a-z]+/g, '.') + '@ampriora.edu',
-        metric: `${appItem.experience} · Verified Mentor`,
-        status: 'Verified'
-      });
+      const existingUser = (state.adminData.users || []).find(
+        (u) => (appItem.dbUserId && Number(u.dbUserId) === Number(appItem.dbUserId)) || (u.email && appItem.email && u.email.toLowerCase() === appItem.email.toLowerCase())
+      );
+      if (existingUser) {
+        existingUser.status = defaultStatus;
+      } else {
+        state.adminData.users.unshift({
+          id: 'u-' + Date.now(),
+          name: appItem.name,
+          role: roleLabel,
+          org: appItem.org || appItem.company,
+          email: appItem.email || appItem.name.toLowerCase().replace(/[^a-z]+/g, '.') + '@ampriora.edu',
+          metric: `${appItem.experience} · ${defaultMetric}`,
+          status: defaultStatus
+        });
+      }
     }
     state.activityLog.unshift({
-      text: `Admin ${approved ? 'approved' : 'declined'} mentor application: ${appItem.name}`,
+      text: `Admin ${approved ? 'approved' : 'declined'} ${roleLabel.toLowerCase()} application: ${appItem.name}`,
       time: 'Just now',
       type: 'profile'
     });
     notify();
   }
 
-  function submitMentorVerificationProof({ proofUrl, yearsExp, verificationNote }) {
+  function approveMentorApplication(appId, approved) {
+    _approveRoleApplication('mentorApplications', 'Mentor', 'Verified Mentor', 'Verified', appId, approved);
+  }
+
+  function approveRecruiterApplication(appId, approved) {
+    _approveRoleApplication('recruiterApplications', 'Recruiter', 'Verified Recruiter', 'Verified', appId, approved);
+  }
+
+  function updateRecruiterProfile(patch = {}) {
+    if (!state.recruiterProfile) state.recruiterProfile = {};
+    const focusArr = Array.isArray(patch.hiringFocus)
+      ? patch.hiringFocus
+      : String(patch.hiringFocusCsv ?? (state.recruiterProfile.hiringFocus || []).join(', '))
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+    state.recruiterProfile = {
+      ...state.recruiterProfile,
+      name: (patch.name ?? state.recruiterProfile.name ?? '').trim(),
+      title: (patch.title ?? state.recruiterProfile.title ?? '').trim(),
+      org: (patch.org ?? state.recruiterProfile.org ?? '').trim(),
+      domain: (patch.domain ?? state.recruiterProfile.domain ?? 'Tech').trim(),
+      bio: (patch.bio ?? state.recruiterProfile.bio ?? '').trim(),
+      location: (patch.location ?? state.recruiterProfile.location ?? '').trim(),
+      website: (patch.website ?? state.recruiterProfile.website ?? '').trim(),
+      proofUrl: (patch.proofUrl ?? state.recruiterProfile.proofUrl ?? '').trim(),
+      hiringFocus: focusArr
+    };
+    _apiPost(
+      '/recruiter/profile',
+      {
+        name: state.recruiterProfile.name || 'Recruiter',
+        title: state.recruiterProfile.title,
+        org: state.recruiterProfile.org,
+        domain: state.recruiterProfile.domain,
+        bio: state.recruiterProfile.bio,
+        location: state.recruiterProfile.location,
+        website: state.recruiterProfile.website,
+        hiring_focus: state.recruiterProfile.hiringFocus,
+        proof_url: state.recruiterProfile.proofUrl
+      },
+      'PUT'
+    );
+    notify();
+  }
+
+  function _submitRoleVerificationProof(profileObj, endpoint, { proofUrl, yearsExp, verificationNote }) {
     const url = String(proofUrl || '').trim();
-    if (!url) return Promise.resolve({ ok: false, detail: 'Please provide a LinkedIn, GitHub, or official profile URL.' });
-    state.mentorProfile.proofUrl = url;
-    state.mentorProfile.yearsExp = String(yearsExp || '').trim();
-    state.mentorProfile.verificationNote = String(verificationNote || '').trim();
-    if (state.mentorProfile.verificationStatus !== 'verified') {
-      state.mentorProfile.verificationStatus = 'pending';
+    if (!url) return Promise.resolve({ ok: false, detail: 'Please provide a LinkedIn, company career page, or official profile URL.' });
+    profileObj.proofUrl = url;
+    profileObj.yearsExp = String(yearsExp || '').trim();
+    profileObj.verificationNote = String(verificationNote || '').trim();
+    if (profileObj.verificationStatus !== 'verified') {
+      profileObj.verificationStatus = 'pending';
     }
     notify();
     if (!API_BASE || typeof fetch !== 'function') {
-      return Promise.resolve({ ok: true, verification_status: state.mentorProfile.verificationStatus });
+      return Promise.resolve({ ok: true, verification_status: profileObj.verificationStatus });
     }
-    return _apiPost('/mentor/verification-proof', {
+    return _apiPost(endpoint, {
       proof_url: url,
-      years_exp: state.mentorProfile.yearsExp,
-      verification_note: state.mentorProfile.verificationNote
-    }).then((res) => res || { ok: true, verification_status: state.mentorProfile.verificationStatus });
+      years_exp: profileObj.yearsExp,
+      verification_note: profileObj.verificationNote
+    }).then((res) => res || { ok: true, verification_status: profileObj.verificationStatus });
+  }
+
+  function submitMentorVerificationProof(payload) {
+    return _submitRoleVerificationProof(state.mentorProfile, '/mentor/verification-proof', payload);
+  }
+
+  function submitRecruiterVerificationProof(payload) {
+    return _submitRoleVerificationProof(state.recruiterProfile, '/recruiter/verification-proof', payload);
   }
 
   async function resetPassword({ email, registeredName = '', role = 'student', newPassword, otpToken = '' }) {
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanName = String(registeredName || '').trim();
-    const cleanRole = role === 'mentor' ? 'mentor' : 'student';
+    const cleanRole = role === 'mentor' || role === 'recruiter' ? role : 'student';
     const cleanOtpToken = String(otpToken || '').trim();
     if (!cleanEmail || (!cleanName && !cleanOtpToken) || !newPassword || newPassword.length < 6) {
       return { ok: false, detail: 'Verify your email OTP (or enter registered name) and set a new password (min 6 characters).' };
@@ -4582,7 +4794,7 @@ window.AMPRIORA_STATE = (function () {
         return { ok: false, detail: 'Current password is incorrect or session expired.' };
       }
     }
-    const email = state.authRole === 'mentor' ? state.mentorProfile?.email : state.profile?.email;
+    const email = _roleEmail(state.authRole);
     const cleanEmail = String(email || '').trim().toLowerCase();
     const map = _loadLocalAccounts();
     const key = `${state.authRole}:${cleanEmail}`;
@@ -4600,8 +4812,8 @@ window.AMPRIORA_STATE = (function () {
     if (state.authRole === 'admin') {
       return { ok: false, detail: 'Admin accounts cannot be deleted from the UI.' };
     }
-    const role = state.authRole === 'mentor' ? 'mentor' : 'student';
-    const rawEmail = role === 'mentor' ? state.mentorProfile?.email : state.profile?.email;
+    const role = state.authRole === 'mentor' || state.authRole === 'recruiter' ? state.authRole : 'student';
+    const rawEmail = _roleEmail(role);
     const cleanEmail = String(rawEmail || '').trim().toLowerCase();
 
     if (API_BASE && typeof fetch === 'function') {
@@ -4638,7 +4850,11 @@ window.AMPRIORA_STATE = (function () {
   function toggleAdminUserStatus(userId) {
     const u = (state.adminData?.users || []).find((x) => x.id === userId);
     if (!u) return;
-    u.status = u.status === 'Suspended' ? (u.role === 'Mentor' ? 'Verified' : 'Active') : 'Suspended';
+    const nextSuspended = u.status !== 'Suspended';
+    u.status = nextSuspended ? 'Suspended' : (u.role === 'Mentor' || u.role === 'Recruiter' ? 'Verified' : 'Active');
+    if (u.dbUserId) {
+      _apiPost(`/admin/users/${encodeURIComponent(u.dbUserId)}/status`, { status: nextSuspended ? 'suspended' : 'active' }, 'PATCH');
+    }
     notify();
   }
 
@@ -5257,11 +5473,13 @@ window.AMPRIORA_STATE = (function () {
     bookStudentSession,
     fetchStudentProgressForMentor,
     updateMentorProfile,
+    updateRecruiterProfile,
     addMentee,
     removeMentee,
     assignTaskToMentee,
     toggleMentorAssignment,
     approveMentorApplication,
+    approveRecruiterApplication,
     toggleAdminUserStatus,
     publishAdminAnnouncement,
     askAI: (mode, prompt, context = '', provider = 'auto', history = []) =>
@@ -5281,6 +5499,7 @@ window.AMPRIORA_STATE = (function () {
     changePassword,
     deleteOwnAccount,
     submitMentorVerificationProof,
+    submitRecruiterVerificationProof,
     hydrateFromBackend,
     getCareerRank,
     getDailyChallengeStatus,

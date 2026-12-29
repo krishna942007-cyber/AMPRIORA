@@ -31,7 +31,7 @@ window.AMPRIORA_UI = (function () {
   let loginRole = (() => {
     try {
       const r = new URLSearchParams(window.location.search).get('role');
-      return r === 'mentor' ? 'mentor' : 'student';
+      return r === 'mentor' || r === 'recruiter' ? r : 'student';
     } catch (_) {
       return 'student';
     }
@@ -91,6 +91,9 @@ window.AMPRIORA_UI = (function () {
     resumeFileName: '',
     mentorDomain: 'Tech',
     mentorBio: '',
+    org: '',
+    location: '',
+    website: '',
     otpToken: '',
     otpVerifiedEmail: '',
     otpRequired: false
@@ -291,6 +294,26 @@ window.AMPRIORA_UI = (function () {
       items: [
         { id: 'opportunities', label: 'Live Opportunities', icon: 'briefcase', badgeKey: 'opps' },
         { id: 'community', label: 'Student Messages', icon: 'chat', badgeKey: 'chats' }
+      ]
+    }
+  ];
+
+  const RECRUITER_NAV_SECTIONS = [
+    {
+      label: 'Recruiter Workspace',
+      items: [
+        { id: 'recruiter-dashboard', label: 'Recruiter Home', icon: 'home' },
+        { id: 'recruiter-postings', label: 'My Job Postings', icon: 'briefcase', badgeKey: 'recruiterJobs' },
+        { id: 'recruiter-applicants', label: 'Applicant Pipeline', icon: 'clipboard', badgeKey: 'applicants' },
+        { id: 'recruiter-talent', label: 'Talent Discovery', icon: 'users' },
+        { id: 'recruiter-profile', label: 'Company Profile', icon: 'user' }
+      ]
+    },
+    {
+      label: 'Connect',
+      items: [
+        { id: 'opportunities', label: 'All Live Jobs', icon: 'target', badgeKey: 'opps' },
+        { id: 'community', label: 'Candidate Messages', icon: 'chat', badgeKey: 'chats' }
       ]
     }
   ];
@@ -821,7 +844,7 @@ window.AMPRIORA_UI = (function () {
   }
 
   function renderLoginPage() {
-    const safeRole = loginRole === 'mentor' ? 'mentor' : 'student';
+    const safeRole = loginRole === 'mentor' || loginRole === 'recruiter' ? loginRole : 'student';
     const roleMeta = {
       student: {
         label: 'Student',
@@ -838,6 +861,14 @@ window.AMPRIORA_UI = (function () {
         emailPlaceholder: 'mentor@organization.com',
         headline: 'Guide students in your <span class="gradient-text">Mentor Home.</span>',
         subline: 'Review student resumes, verify 48h mini projects, and run 1-on-1 coaching sessions.'
+      },
+      recruiter: {
+        label: 'Recruiter',
+        badge: 'Recruiter Hiring Hub · Post Jobs & Discover Verified Talent',
+        emailLabel: 'Work / Recruiter Email',
+        emailPlaceholder: 'talent@company.com',
+        headline: 'Hire verified builders in your <span class="gradient-text">Recruiter Hub.</span>',
+        subline: 'Publish jobs & internships, inspect applicants’ verified skill badges, and scout QR portfolios.'
       }
     }[safeRole];
 
@@ -862,13 +893,13 @@ window.AMPRIORA_UI = (function () {
                 <span class="pill pill-emerald" style="white-space:nowrap;">${roleMeta.label}</span>
               </div>
 
-              <div class="tab-strip" style="width:100%; display:grid; grid-template-columns:repeat(2,1fr); margin-bottom:16px;">
-                ${['student', 'mentor']
+              <div class="tab-strip" style="width:100%; display:grid; grid-template-columns:repeat(3,1fr); margin-bottom:16px;">
+                ${['student', 'mentor', 'recruiter']
                   .map(
                     (r) => `
                   <button type="button" class="tab-btn ${safeRole === r ? 'active' : ''}"
                     onclick="AMPRIORA_UI.setLoginRole('${r}')">
-                    ${r === 'student' ? 'Student' : 'Mentor'}
+                    ${r === 'student' ? 'Student' : r === 'mentor' ? 'Mentor' : 'Recruiter'}
                   </button>
                 `
                   )
@@ -936,7 +967,7 @@ window.AMPRIORA_UI = (function () {
   }
 
   function renderSignupPage() {
-    const safeSignupRole = signupDraft.role === 'mentor' ? 'mentor' : 'student';
+    const safeSignupRole = signupDraft.role === 'mentor' || signupDraft.role === 'recruiter' ? signupDraft.role : 'student';
     const tracks = S.getAllTracks();
     const companiesOpts = tracks.length
       ? tracks
@@ -948,13 +979,13 @@ window.AMPRIORA_UI = (function () {
     const pwStrength = pwLen === 0 ? '' : pwLen < 6 ? 'Weak' : pwLen < 10 ? 'Good' : 'Strong';
 
     const roleSwitcher = `
-      <div class="tab-strip" style="width:100%; display:grid; grid-template-columns:repeat(2,1fr); margin-bottom:16px;">
-        ${['student', 'mentor']
+      <div class="tab-strip" style="width:100%; display:grid; grid-template-columns:repeat(3,1fr); margin-bottom:16px;">
+        ${['student', 'mentor', 'recruiter']
           .map(
             (r) => `
           <button type="button" class="tab-btn ${safeSignupRole === r ? 'active' : ''}"
             onclick="AMPRIORA_UI.setSignupRole('${r}')">
-            ${r === 'student' ? 'Student Account' : 'Mentor Account'}
+            ${r === 'student' ? 'Student' : r === 'mentor' ? 'Mentor' : 'Recruiter'}
           </button>
         `
           )
@@ -963,7 +994,78 @@ window.AMPRIORA_UI = (function () {
     `;
 
     let stepBody = '';
-    if (safeSignupRole === 'mentor') {
+    if (safeSignupRole === 'recruiter') {
+      stepBody = `
+        <span class="pill pill-accent" style="margin-bottom:10px;">Recruiter Registration</span>
+        <h1 style="font-size:1.68rem; margin-bottom:6px;">Create your Recruiter account</h1>
+        <p style="color:rgba(226,232,240,0.75); font-size:0.88rem; margin-bottom:16px;">Publish verified jobs &amp; internships, inspect applicants’ verified badges, and scout AMPRIORA talent.</p>
+
+        <form id="recruiter-signup-form" style="display:flex; flex-direction:column; gap:13px;" autocomplete="off">
+          <div class="grid-2" style="gap:12px;">
+            <div>
+              <label class="field-label">Your Full Name</label>
+              <input class="input" id="rsu-name" value="${esc(signupDraft.name)}" placeholder="e.g. Priya Sharma" required
+                oninput="AMPRIORA_UI.updateDraftField('name', this.value)" />
+            </div>
+            <div>
+              <label class="field-label">Company / Organization</label>
+              <input class="input" id="rsu-org" value="${esc(signupDraft.org)}" placeholder="e.g. FinPulse Labs" required
+                oninput="AMPRIORA_UI.updateDraftField('org', this.value)" />
+            </div>
+          </div>
+          <div class="grid-2" style="gap:12px;">
+            <div>
+              <label class="field-label">Role / Designation</label>
+              <input class="input" id="rsu-title" value="${esc(signupDraft.headline)}" placeholder="e.g. Talent Acquisition Lead" required
+                oninput="AMPRIORA_UI.updateDraftField('headline', this.value)" />
+            </div>
+            <div>
+              <label class="field-label">Primary Hiring Sector</label>
+              <select class="select" id="rsu-domain" onchange="AMPRIORA_UI.updateDraftField('mentorDomain', this.value)">
+                ${['Tech', 'Banking', 'Sports', 'Dance & Arts', 'Multi-Domain']
+                  .map((d) => `<option value="${d}" ${signupDraft.mentorDomain === d ? 'selected' : ''}>${d}</option>`)
+                  .join('')}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="field-label">Official / Work Email</label>
+            <input class="input" id="rsu-email" type="email" value="${esc(signupDraft.email)}" placeholder="talent@company.com" autocomplete="off" required
+              oninput="AMPRIORA_UI.updateDraftField('email', this.value)" />
+          </div>
+          ${renderEmailOtpBlock('rsu', signupDraft.otpVerifiedEmail, signupDraft.email, Boolean(signupDraft.otpToken))}
+          <div>
+            <label class="field-label">Roles &amp; Skills Hiring For (comma-separated)</label>
+            <input class="input" id="rsu-skills" value="${esc(signupDraft.skillsCsv)}" placeholder="e.g. Python, React, Data Analytics, Product Interns" required
+              oninput="AMPRIORA_UI.updateDraftField('skillsCsv', this.value)" />
+          </div>
+          <div class="grid-2" style="gap:12px;">
+            <div>
+              <label class="field-label">Company Website / LinkedIn Proof URL</label>
+              <input class="input" id="rsu-proof" placeholder="https://linkedin.com/company/your-org" required />
+            </div>
+            <div>
+              <label class="field-label">HQ / Hiring Location</label>
+              <input class="input" id="rsu-location" value="${esc(signupDraft.location)}" placeholder="e.g. Bengaluru / Remote"
+                oninput="AMPRIORA_UI.updateDraftField('location', this.value)" />
+            </div>
+          </div>
+          <div>
+            <div style="display:flex; justify-content:space-between;">
+              <label class="field-label">Password</label>
+              <span class="mono" style="font-size:0.72rem; color:#6ee7b7;">${pwStrength}</span>
+            </div>
+            <input class="input" id="rsu-pass" type="password" value="${esc(signupDraft.password)}" placeholder="Minimum 6 characters" minlength="6" autocomplete="new-password" required
+              oninput="AMPRIORA_UI.updateDraftField('password', this.value)" />
+          </div>
+          <label style="display:flex; align-items:flex-start; gap:9px; font-size:0.78rem; line-height:1.45; color:rgba(226,232,240,0.82); cursor:pointer;">
+            <input type="checkbox" id="rsu-consent" required style="margin-top:3px; accent-color:#5eead4;" />
+            <span>I accept AMPRIORA's <a href="policies.html#terms" target="_blank" rel="noopener" style="color:#5eead4; text-decoration:underline;">Terms</a> &amp; <a href="policies.html#privacy" target="_blank" rel="noopener" style="color:#5eead4; text-decoration:underline;">Privacy Policy</a> and confirm all posted jobs are genuine with zero candidate fees.</span>
+          </label>
+          <button type="submit" class="btn btn-primary" style="width:100%; margin-top:4px;">Create Recruiter Account &amp; Open Hub →</button>
+        </form>
+      `;
+    } else if (safeSignupRole === 'mentor') {
       stepBody = `
         <span class="pill pill-lime" style="margin-bottom:10px;">Mentor Registration</span>
         <h1 style="font-size:1.68rem; margin-bottom:6px;">Create your Mentor account</h1>
@@ -1160,7 +1262,7 @@ window.AMPRIORA_UI = (function () {
             <div id="aurora-auth-card" class="aurora-card ${animateAuthRise ? 'is-rising' : ''}">
               <div class="step-indicator">
                 <div class="step-pill active"></div>
-                <div class="step-pill ${safeSignupRole === 'mentor' || signupDraft.step === 2 ? 'active' : ''}"></div>
+                <div class="step-pill ${safeSignupRole === 'mentor' || safeSignupRole === 'recruiter' || signupDraft.step === 2 ? 'active' : ''}"></div>
               </div>
               ${roleSwitcher}
               <div id="aurora-signup-error" class="aurora-error-banner hidden" style="margin-bottom:12px;">
@@ -1688,7 +1790,7 @@ window.AMPRIORA_UI = (function () {
 
       const completeLogin = (emailVal, passVal, safeRole, resolvedName = '', skipSync = false, initialCalDone = null) => {
         loginEmailDraft = '';
-        const label = safeRole === 'mentor' ? 'Mentor' : 'Student';
+        const label = safeRole === 'mentor' ? 'Mentor' : safeRole === 'recruiter' ? 'Recruiter' : 'Student';
         const rawLocal = emailVal.split('@')[0].split(/[._-]/)[0] || label;
         const firstName =
           (resolvedName && resolvedName.trim().split(/\s+/)[0]) ||
@@ -1725,7 +1827,7 @@ window.AMPRIORA_UI = (function () {
       loginForm.onsubmit = (e) => {
         e.preventDefault();
         const emailVal = (emailEl?.value || '').trim();
-        const safeRole = loginRole === 'mentor' ? 'mentor' : 'student';
+        const safeRole = loginRole === 'mentor' || loginRole === 'recruiter' ? loginRole : 'student';
         const hasLiveFetch =
           typeof fetch === 'function' &&
           typeof window !== 'undefined' &&
@@ -1793,7 +1895,7 @@ window.AMPRIORA_UI = (function () {
 
       const gSlot = document.getElementById('aurora-google-slot');
       const gFallbackBtn = document.getElementById('aurora-google-fallback-btn');
-      const safeLoginRole = loginRole === 'mentor' ? 'mentor' : 'student';
+      const safeLoginRole = loginRole === 'mentor' || loginRole === 'recruiter' ? loginRole : 'student';
       const handleGoogleToken = async (credential) => {
         clearErr();
         if (!credential || typeof S.authenticateWithGoogle !== 'function') {
@@ -1967,6 +2069,85 @@ window.AMPRIORA_UI = (function () {
       }
       triggerAuroraSuccess(firstName, welcomeSub, () => applyFn(false));
     };
+
+    const recruiterSignupForm = document.getElementById('recruiter-signup-form');
+    if (recruiterSignupForm) {
+      wireEmailOtpBlock({
+        prefix: 'rsu',
+        emailInputId: 'rsu-email',
+        nameInputId: 'rsu-name',
+        roleValue: 'recruiter',
+        purpose: 'signup',
+        onVerified: (tok, verifiedEmail) => {
+          signupDraft.otpToken = tok;
+          signupDraft.otpVerifiedEmail = verifiedEmail;
+          signupDraft.email = verifiedEmail;
+          clearSignupErr();
+        },
+        onReset: () => {
+          signupDraft.otpToken = '';
+          signupDraft.otpVerifiedEmail = '';
+        }
+      });
+      if (typeof S.fetchOtpConfig === 'function') {
+        S.fetchOtpConfig().then((cfg) => {
+          signupDraft.otpRequired = Boolean(cfg?.email_otp_enabled);
+          const hintEl = document.getElementById('rsu-otp-hint');
+          if (hintEl && !signupDraft.otpToken) {
+            hintEl.textContent = signupDraft.otpRequired
+              ? 'Required: verify work email with a 6-digit OTP'
+              : 'Optional: verify email via OTP (enable BREVO_API_KEY / SMTP on server)';
+          }
+        });
+      }
+      recruiterSignupForm.onsubmit = (e) => {
+        e.preventDefault();
+        const formPayload = {
+          role: 'recruiter',
+          name: document.getElementById('rsu-name').value.trim(),
+          org: document.getElementById('rsu-org').value.trim(),
+          headline: document.getElementById('rsu-title').value.trim(),
+          domain: document.getElementById('rsu-domain').value,
+          email: document.getElementById('rsu-email').value.trim(),
+          skillsCsv: document.getElementById('rsu-skills').value.trim(),
+          proofUrl: document.getElementById('rsu-proof')?.value.trim() || '',
+          location: document.getElementById('rsu-location')?.value.trim() || 'India / Remote',
+          password: document.getElementById('rsu-pass').value,
+          otpToken: signupDraft.otpToken || ''
+        };
+        if (!formPayload.name || !formPayload.org || !formPayload.email || !formPayload.password) return;
+        if (signupDraft.otpRequired && (!signupDraft.otpToken || signupDraft.otpVerifiedEmail !== formPayload.email.toLowerCase())) {
+          showSignupError('Please click Send OTP and verify your email address before creating your account.');
+          return;
+        }
+        const firstName = formPayload.name.split(' ')[0];
+        runSignupWithVerification(
+          recruiterSignupForm,
+          {
+            name: formPayload.name,
+            email: formPayload.email,
+            password: formPayload.password,
+            role: 'recruiter',
+            university: formPayload.org,
+            headline: formPayload.headline || `Recruiter · ${formPayload.org}`,
+            bio: `Hiring across ${formPayload.domain || 'Tech'} at ${formPayload.org}.`,
+            proof_url: formPayload.proofUrl,
+            years_exp: formPayload.domain || 'Tech',
+            otp_token: formPayload.otpToken,
+            skills: (formPayload.skillsCsv || formPayload.domain || 'Hiring')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          },
+          firstName,
+          'Launching your AMPRIORA Recruiter Hiring Hub…',
+          (skipBackendSignup) => {
+            S.applyOnboarding({ mode: 'recruiter', form: formPayload, skipBackendSignup });
+            toast('Recruiter account created! Submit/confirm proof for Admin approval.');
+          }
+        );
+      };
+    }
 
     const mentorSignupForm = document.getElementById('mentor-signup-form');
     if (mentorSignupForm) {
@@ -3728,7 +3909,7 @@ ${gapLines}
   }
 
   function openForgotPasswordModal() {
-    const preRole = loginRole === 'mentor' ? 'mentor' : 'student';
+    const preRole = loginRole === 'mentor' || loginRole === 'recruiter' ? loginRole : 'student';
     openModal(`
       <div class="modal-card" style="max-width:480px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
@@ -3745,6 +3926,7 @@ ${gapLines}
             <select class="select" id="fp-role">
               <option value="student" ${preRole === 'student' ? 'selected' : ''}>Student</option>
               <option value="mentor" ${preRole === 'mentor' ? 'selected' : ''}>Mentor</option>
+              <option value="recruiter" ${preRole === 'recruiter' ? 'selected' : ''}>Recruiter</option>
             </select>
           </div>
           <div>
@@ -3872,8 +4054,13 @@ ${gapLines}
 
   function openDeleteAccountModal() {
     const st = S.get();
-    const role = st.authRole === 'mentor' ? 'mentor' : 'student';
-    const email = role === 'mentor' ? st.mentorProfile?.email : st.profile?.email;
+    const role = st.authRole === 'mentor' || st.authRole === 'recruiter' ? st.authRole : 'student';
+    const email =
+      role === 'mentor'
+        ? st.mentorProfile?.email
+        : role === 'recruiter'
+        ? st.recruiterProfile?.email
+        : st.profile?.email;
     openModal(`
       <div class="modal-card" style="max-width:460px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
@@ -3937,6 +4124,16 @@ ${gapLines}
         { label: 'Student Messages', run: () => S.setView('community') },
         { label: 'Schedule New 1-on-1 Session', run: () => window.AMPRIORA_ROLES?.openNewSessionModal() },
         { label: 'Post Referral / Company Opportunity', run: () => window.AMPRIORA_CAREER?.openPostJobModal() }
+      ];
+    } else if (role === 'recruiter') {
+      actions = [
+        { label: 'Recruiter Home Overview', run: () => S.setView('recruiter-dashboard') },
+        { label: 'My Job Postings', run: () => S.setView('recruiter-postings') },
+        { label: 'Applicant Pipeline', run: () => S.setView('recruiter-applicants') },
+        { label: 'Talent Discovery', run: () => S.setView('recruiter-talent') },
+        { label: 'Company Profile', run: () => S.setView('recruiter-profile') },
+        { label: 'Candidate Messages', run: () => S.setView('community') },
+        { label: '+ Post Job / Internship', run: () => window.AMPRIORA_CAREER?.openPostJobModal() }
       ];
     } else if (role === 'admin') {
       actions = [
@@ -4024,7 +4221,19 @@ ${gapLines}
     const verifiedCount = st.profile.skills.filter((s) => s.verified).length;
     const unreadChats = st.chats.reduce((acc, c) => acc + (c.unread || 0), 0);
     const pendingReviews = (st.mentorData?.reviewQueue || []).filter((r) => r.status === 'Pending').length;
-    const pendingApps = (st.adminData?.mentorApplications || []).filter((a) => a.status === 'Pending').length;
+    const pendingApps =
+      (st.adminData?.mentorApplications || []).filter((a) => a.status === 'Pending').length +
+      (st.adminData?.recruiterApplications || []).filter((a) => a.status === 'Pending').length;
+    const myRecruiterUid = Number(st.recruiterProfile?.userId || 0);
+    const myRecruiterName = String(st.recruiterProfile?.name || '').trim().toLowerCase();
+    const myRecruiterOrg = String(st.recruiterProfile?.org || '').trim().toLowerCase();
+    const recruiterJobsCount = (st.postedOpportunities || []).filter(
+      (o) =>
+        (myRecruiterUid && Number(o.postedByUserId) === myRecruiterUid) ||
+        (myRecruiterName && String(o.postedBy || '').toLowerCase().includes(myRecruiterName)) ||
+        (myRecruiterOrg && String(o.org || '').toLowerCase() === myRecruiterOrg)
+    ).length;
+    const applicantsCount = (st.recruiterData?.applicants || []).length;
 
     const badgeValues = {
       readiness: readiness.hasTarget ? readiness.overallPct + '%' : 'Set Goal',
@@ -4033,6 +4242,8 @@ ${gapLines}
       chats: unreadChats || '',
       mentees: (st.mentorData?.mentees || []).length,
       pendingReviews: pendingReviews || '',
+      recruiterJobs: recruiterJobsCount,
+      applicants: applicantsCount || '',
       usersCount: (st.adminData?.users || []).length
     };
 
@@ -4057,27 +4268,49 @@ ${gapLines}
       'mentor-mentees': window.AMPRIORA_ROLES.renderMentorMentees,
       'mentor-reviews': window.AMPRIORA_ROLES.renderMentorReviews,
       'mentor-sessions': window.AMPRIORA_ROLES.renderMentorSessions,
+      'recruiter-dashboard': window.AMPRIORA_ROLES.renderRecruiterDashboard,
+      'recruiter-postings': window.AMPRIORA_ROLES.renderRecruiterPostings,
+      'recruiter-applicants': window.AMPRIORA_ROLES.renderRecruiterApplicants,
+      'recruiter-talent': window.AMPRIORA_ROLES.renderRecruiterTalent,
+      'recruiter-profile': window.AMPRIORA_ROLES.renderRecruiterProfile,
       'admin-dashboard': window.AMPRIORA_ROLES.renderAdminDashboard,
       'admin-users': window.AMPRIORA_ROLES.renderAdminUsers,
       'admin-content': window.AMPRIORA_ROLES.renderAdminContent,
       'admin-announcements': window.AMPRIORA_ROLES.renderAdminAnnouncements
     };
 
-    const defaultView = role === 'mentor' ? 'mentor-dashboard' : role === 'admin' ? 'admin-dashboard' : 'dashboard';
+    const defaultView =
+      role === 'mentor'
+        ? 'mentor-dashboard'
+        : role === 'recruiter'
+        ? 'recruiter-dashboard'
+        : role === 'admin'
+        ? 'admin-dashboard'
+        : 'dashboard';
     const mentorAllowed = new Set(['mentor-dashboard', 'mentor-profile', 'mentor-mentees', 'mentor-reviews', 'mentor-sessions', 'opportunities', 'community']);
+    const recruiterAllowed = new Set(['recruiter-dashboard', 'recruiter-postings', 'recruiter-applicants', 'recruiter-talent', 'recruiter-profile', 'opportunities', 'community']);
     const adminAllowed = new Set(['admin-dashboard', 'admin-users', 'admin-content', 'admin-announcements', 'opportunities']);
     let resolvedView = st.currentView;
     if (role === 'mentor' && !mentorAllowed.has(resolvedView)) resolvedView = 'mentor-dashboard';
+    else if (role === 'recruiter' && !recruiterAllowed.has(resolvedView)) resolvedView = 'recruiter-dashboard';
     else if (role === 'admin' && !adminAllowed.has(resolvedView)) resolvedView = 'admin-dashboard';
-    else if (role === 'student' && (resolvedView.startsWith('mentor-') || resolvedView.startsWith('admin-'))) resolvedView = 'dashboard';
+    else if (role === 'student' && (resolvedView.startsWith('mentor-') || resolvedView.startsWith('recruiter-') || resolvedView.startsWith('admin-'))) resolvedView = 'dashboard';
     const viewFn = viewMap[resolvedView] || viewMap[defaultView] || renderDashboard;
 
     const navSections =
-      role === 'mentor' ? MENTOR_NAV_SECTIONS : role === 'admin' ? ADMIN_NAV_SECTIONS : NAV_SECTIONS;
+      role === 'mentor'
+        ? MENTOR_NAV_SECTIONS
+        : role === 'recruiter'
+        ? RECRUITER_NAV_SECTIONS
+        : role === 'admin'
+        ? ADMIN_NAV_SECTIONS
+        : NAV_SECTIONS;
 
     const activeUser =
       role === 'mentor'
         ? st.mentorProfile || D.mentorProfile
+        : role === 'recruiter'
+        ? st.recruiterProfile || D.recruiterProfile
         : role === 'admin'
           ? st.adminProfile || D.adminProfile
           : st.profile;
@@ -4094,6 +4327,17 @@ ${gapLines}
             <div style="font-size:0.76rem; color:var(--ink-muted); margin-top:4px;">${pendingReviews} pending review${pendingReviews === 1 ? '' : 's'}</div>
           </div>
         `
+        : role === 'recruiter'
+        ? `
+          <div class="rail-readiness-box">
+            <div style="display:flex; justify-content:space-between; font-size:0.72rem; color:var(--ink-muted); margin-bottom:4px; font-weight:600;">
+              <span>RECRUITER HUB</span>
+              <span class="mono" style="color:${(st.recruiterProfile?.verificationStatus || 'pending') === 'verified' ? 'var(--emerald)' : 'var(--amber)'}; font-weight:700;">${(st.recruiterProfile?.verificationStatus || 'pending') === 'verified' ? 'VERIFIED' : 'PENDING'}</span>
+            </div>
+            <div style="font-weight:700; font-size:0.92rem;">${esc(st.recruiterProfile?.org || 'Partner Company')}</div>
+            <div style="font-size:0.76rem; color:var(--ink-muted); margin-top:4px;">${recruiterJobsCount} posting${recruiterJobsCount === 1 ? '' : 's'} · ${applicantsCount} applicant${applicantsCount === 1 ? '' : 's'}</div>
+          </div>
+        `
         : role === 'admin'
           ? `
           <div class="rail-readiness-box">
@@ -4102,7 +4346,7 @@ ${gapLines}
               <span class="mono" style="color:var(--coral); font-weight:700;">LIVE</span>
             </div>
             <div style="font-weight:700; font-size:0.92rem;">${(st.adminData?.users || []).length} Active Accounts</div>
-            <div style="font-size:0.76rem; color:var(--ink-muted); margin-top:4px;">${pendingApps} mentor approval${pendingApps === 1 ? '' : 's'}</div>
+            <div style="font-size:0.76rem; color:var(--ink-muted); margin-top:4px;">${pendingApps} approval${pendingApps === 1 ? '' : 's'} pending</div>
           </div>
         `
           : `
@@ -4123,6 +4367,11 @@ ${gapLines}
         ? `
           <span class="telemetry-chip">★ ${esc((st.mentorProfile || D.mentorProfile).rating)}</span>
           <span class="telemetry-chip mono">${(st.mentorProfile || D.mentorProfile).sessionsCompleted} Sessions</span>
+        `
+        : role === 'recruiter'
+        ? `
+          <span class="telemetry-chip">🏢 ${esc(st.recruiterProfile?.org || 'Recruiter')}</span>
+          <span class="telemetry-chip mono">${applicantsCount} Applicants</span>
         `
         : role === 'admin'
           ? `
@@ -4188,7 +4437,7 @@ ${gapLines}
               <button class="cmd-trigger" onclick="AMPRIORA_UI.openCommandPalette()" aria-label="Search AMPRIORA">
                 <span class="cmd-trigger-left">
                   ${ico('search', 16)}
-                  <span>${role === 'mentor' ? 'Search students, submissions, sessions…' : role === 'admin' ? 'Search users, moderation, notices…' : 'Search Career Goal, Skill Tests, Resume, Interviews…'}</span>
+                  <span>${role === 'mentor' ? 'Search students, submissions, sessions…' : role === 'recruiter' ? 'Search applicants, skills, postings…' : role === 'admin' ? 'Search users, moderation, notices…' : 'Search Career Goal, Skill Tests, Resume, Interviews…'}</span>
                 </span>
                 <kbd>Ctrl K</kbd>
               </button>
@@ -4386,7 +4635,7 @@ ${gapLines}
   }
 
   function goSignup(role = 'student') {
-    signupDraft.role = role === 'mentor' ? 'mentor' : 'student';
+    signupDraft.role = role === 'mentor' || role === 'recruiter' ? role : 'student';
     signupDraft.step = 1;
     signupDraft.mode = 'choose';
     animateAuthRise = true;
@@ -4475,7 +4724,7 @@ ${gapLines}
     setLoginEmailDraft: (val) => { loginEmailDraft = String(val || ''); },
     setLoginRole: (role) => {
       loginEmailDraft = document.getElementById('login-email')?.value || '';
-      loginRole = role === 'mentor' ? 'mentor' : 'student';
+      loginRole = role === 'mentor' || role === 'recruiter' ? role : 'student';
       animateAuthRise = true;
       render();
       window.AMPRIORA_3D?.triggerAuroraState('role-' + loginRole, document.getElementById('aurora-auth-card'));
@@ -4502,7 +4751,7 @@ ${gapLines}
       if (fn) fn();
     },
     setSignupRole: (role) => {
-      signupDraft.role = role === 'mentor' ? 'mentor' : 'student';
+      signupDraft.role = role === 'mentor' || role === 'recruiter' ? role : 'student';
       signupDraft.step = 1;
       signupDraft.mode = 'choose';
       signupDraft.otpToken = '';

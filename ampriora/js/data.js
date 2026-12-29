@@ -3093,6 +3093,25 @@ window.AMPRIORA_DATA = {
     assignments: []
   },
 
+  recruiterProfile: {
+    name: 'Verified Recruiter',
+    title: 'Talent Acquisition Lead',
+    org: 'Partner Hiring Organization',
+    domain: 'Tech',
+    bio: 'Hiring verified AMPRIORA talent across full-time roles, internships, and technical challenges.',
+    location: 'India / Remote',
+    website: '',
+    hiringFocus: ['Software Engineering', 'Data & AI', 'Product'],
+    proofUrl: '',
+    verificationStatus: 'pending',
+    email: ''
+  },
+
+  recruiterSuite: {
+    applicants: [],
+    talentDirectory: []
+  },
+
   adminProfile: {
     name: 'Siddharth Rao',
     title: 'Platform & Placement Administrator',
@@ -3101,47 +3120,9 @@ window.AMPRIORA_DATA = {
   },
 
   adminSuite: {
-    users: [
-      { id: 'u-1', name: 'Aarav Sharma', role: 'Student', org: 'IIIT Hyderabad', email: 'aarav.sharma@ampriora.edu', metric: '72% Readiness · 2,480 XP', status: 'Active' },
-      { id: 'u-2', name: 'Meera Nair', role: 'Student', org: 'NIT Trichy', email: 'meera.nair@ampriora.edu', metric: '84% Readiness · 3,120 XP', status: 'Active' },
-      { id: 'u-3', name: 'Rohan Kulkarni', role: 'Student', org: 'BITS Pilani', email: 'rohan.k@ampriora.edu', metric: '79% Readiness · 2,890 XP', status: 'Active' },
-      { id: 'u-4', name: 'Dr. Kavya Iyer', role: 'Mentor', org: 'Ex-Google · Systems', email: 'kavya.mentor@ampriora.edu', metric: '142 Sessions · 4.9★', status: 'Verified' },
-      { id: 'u-5', name: 'Arjun Deshmukh', role: 'Mentor', org: 'Stripe · Staff Eng', email: 'arjun.m@ampriora.edu', metric: '68 Sessions · 4.8★', status: 'Verified' },
-      { id: 'u-6', name: 'FinPulse Recruiting', role: 'Recruiter', org: 'FinPulse Labs', email: 'talent@finpulse.io', metric: 'Partner Organization', status: 'Active' }
-    ],
-    mentorApplications: [
-      {
-        id: 'ma-1',
-        name: 'Vikramaditya Sen',
-        company: 'NVIDIA · Senior CUDA Architect',
-        experience: '8 yrs',
-        specialty: 'C++, GPU Inference, System Design',
-        status: 'Pending'
-      },
-      {
-        id: 'ma-2',
-        name: 'Neha Chawla',
-        company: 'Microsoft · Principal PM',
-        experience: '7 yrs',
-        specialty: 'Product Engineering, HR & GD Panels',
-        status: 'Pending'
-      }
-    ],
-    announcements: [
-      {
-        id: 'ann-1',
-        title: 'Winter Placement Drive: 60-Question IndiaBIX Aptitude Arena Live',
-        audience: 'All Users',
-        date: '2026-12-06',
-        body: 'All 6 aptitude sections (Quantitative, Logical, Verbal, Data Interpretation, Tech CS, and Puzzles) are now open for practice and mock scoring.'
-      },
-      {
-        id: 'ann-2',
-        title: 'Mentor Office Hours Extended for December Mock Rounds',
-        audience: 'Students & Mentors',
-        date: '2026-12-04',
-        body: 'Mentors can now mark 1-on-1 mock sessions complete and publish direct rubric feedback from the Mentor Hub.'
-      }
-    ]
+    users: [],
+    mentorApplications: [],
+    recruiterApplications: [],
+    announcements: []
   }
 };
