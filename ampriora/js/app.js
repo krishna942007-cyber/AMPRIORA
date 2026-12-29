@@ -28,6 +28,36 @@ window.AMPRIORA_UI = (function () {
   let siteAssistantOpen = false;
   let siteAssistantBusy = false;
   const siteAssistantTurns = [];
+  let galleryPreviewState = { loaded: false, loading: false, photos: [] };
+
+  function ensureGalleryPreviewLoaded() {
+    if (galleryPreviewState.loaded || galleryPreviewState.loading) return;
+    galleryPreviewState.loading = true;
+    fetch('/api/gallery', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const G = window.AMPRIORA_GALLERY || { CAPTIONS: {} };
+        const raw = Array.isArray(data && data.photos) ? data.photos : [];
+        galleryPreviewState.photos = raw.map((p) => {
+          const ov = (G.CAPTIONS && G.CAPTIONS[p.file]) || {};
+          return {
+            ...p,
+            title: ov.title || p.title,
+            category: ov.category || p.category || 'Team & Builders',
+            caption: ov.caption || p.caption || '',
+          };
+        });
+        galleryPreviewState.loaded = true;
+        galleryPreviewState.loading = false;
+        if (!S.get().currentUser && S.get().publicPage === 'landing') {
+          render();
+        }
+      })
+      .catch(() => {
+        galleryPreviewState.loaded = true;
+        galleryPreviewState.loading = false;
+      });
+  }
   let loginRole = (() => {
     try {
       const r = new URLSearchParams(window.location.search).get('role');
@@ -540,6 +570,7 @@ window.AMPRIORA_UI = (function () {
           <nav class="landing-links">
             <a href="loading.html">3D Intro</a>
             <a href="#tour">Platform Tour</a>
+            <a href="gallery.html">Group Gallery</a>
             <a href="policies.html">Policies</a>
             <a href="#" onclick="AMPRIORA_STATE.setPublicPage('login'); return false;">Log In</a>
             <a href="#" onclick="AMPRIORA_UI.goSignup(); return false;">Create Account</a>
@@ -719,6 +750,62 @@ window.AMPRIORA_UI = (function () {
               .join('')}
           </div>
 
+          ${(() => {
+            ensureGalleryPreviewLoaded();
+            const G = window.AMPRIORA_GALLERY || { STARTER_SLOTS: [] };
+            const realPhotos = galleryPreviewState.photos || [];
+            const cards = (realPhotos.length ? realPhotos : (G.STARTER_SLOTS || [])).slice(0, 5);
+            const hasReal = realPhotos.length > 0;
+            return `
+              <div class="amp-gallery-preview-wrap" id="group-gallery">
+                <div class="amp-gallery-preview-head">
+                  <div>
+                    <span class="pill pill-accent">Behind AMPRIORA</span>
+                    <h2 style="font-size:1.85rem; margin-top:10px; margin-bottom:4px;">Our Group Gallery &amp; Moments</h2>
+                    <p style="font-size:0.9rem; color:var(--ink-muted); margin:0;">
+                      Meet the crew, campus pitches, hackathon sprints, and candid memories building AMPRIORA.
+                    </p>
+                  </div>
+                  <a href="gallery.html" class="btn btn-primary btn-sm" style="text-decoration:none;">
+                    ${hasReal ? `Explore All ${realPhotos.length} Photos →` : 'Open Group Gallery →'}
+                  </a>
+                </div>
+                <div class="amp-gallery-preview-grid">
+                  ${cards
+                    .map((item) => {
+                      if (!hasReal) {
+                        return `
+                          <a href="gallery.html" class="amp-gallery-tile" style="background:${esc(item.accent || 'var(--grad-primary)')};">
+                            <div class="amp-gallery-tile-overlay" style="background:linear-gradient(180deg, rgba(15,23,42,0.05) 10%, rgba(15,23,42,0.56) 100%);">
+                              <span class="amp-gallery-tile-badge">${esc(item.category || 'Group')}</span>
+                              <div>
+                                <div class="amp-gallery-tile-title">${esc(item.title)}</div>
+                                <div class="amp-gallery-tile-sub">${esc(item.caption)}</div>
+                              </div>
+                            </div>
+                          </a>
+                        `;
+                      }
+                      const photoHash = encodeURIComponent(item.file || '');
+                      return `
+                        <a href="gallery.html#photo=${photoHash}" class="amp-gallery-tile">
+                          <img src="${esc(item.src)}" alt="${esc(item.title)}" loading="lazy" />
+                          <div class="amp-gallery-tile-overlay">
+                            <span class="amp-gallery-tile-badge">${esc(item.category || 'Team & Builders')}</span>
+                            <div>
+                              <div class="amp-gallery-tile-title">${esc(item.title)}</div>
+                              <div class="amp-gallery-tile-sub">${esc(item.date || '')}${item.location ? ` · ${esc(item.location)}` : ''}</div>
+                            </div>
+                          </div>
+                        </a>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              </div>
+            `;
+          })()}
+
           <div style="text-align:center; margin-bottom:22px;">
             <span class="pill pill-accent">Frequently Asked</span>
             <h2 style="font-size:1.8rem; margin-top:10px;">Questions &amp; Answers</h2>
@@ -747,6 +834,7 @@ window.AMPRIORA_UI = (function () {
             <span class="muted">DPDP Act 2023 aligned · Consumer Protection (E-Commerce) Amendment Rules 2026 · Roadmap Accountability &amp; No MNC Job Guarantee · Grievance Officer: <a href="mailto:grievance@ampriora.io" style="color:var(--primary); text-decoration:none; font-weight:600;">grievance@ampriora.io</a></span>
           </div>
           <nav style="display:flex; flex-wrap:wrap; gap:14px; align-items:center;" aria-label="AMPRIORA policies">
+            <a href="gallery.html" style="color:var(--primary); text-decoration:none; font-weight:600;">Group Gallery</a>
             <a href="policies.html#privacy" style="color:var(--primary); text-decoration:none; font-weight:600;">Privacy Policy</a>
             <a href="policies.html#terms" style="color:var(--primary); text-decoration:none; font-weight:600;">Terms</a>
             <a href="policies.html#student-conduct" style="color:var(--primary); text-decoration:none; font-weight:600;">Student Policy</a>

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 import time
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from config import settings
+from config import FRONTEND_DIR, settings
 from database import execute, fetch_all, fetch_one
 from security import get_current_user, get_optional_user, hash_password, require_roles
 
@@ -1371,3 +1373,57 @@ def delete_announcement(
 ) -> dict:
     execute("DELETE FROM admin_announcements WHERE id = %s", (ann_id,))
     return {"ok": True}
+
+
+_GALLERY_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
+
+
+def _humanize_gallery_title(filename: str) -> str:
+    stem = Path(filename).stem
+    cleaned = re.sub(r"[_\-]+", " ", stem).strip()
+    return cleaned.title() if cleaned else "Group Moment"
+
+
+@router.get("/gallery")
+def list_group_gallery() -> dict:
+    """Auto-discover group photos stored in ampriora/images/gallery/ merged with captions.json."""
+    gallery_dir = FRONTEND_DIR / "images" / "gallery"
+    captions_map: dict = {}
+    if gallery_dir.exists():
+        captions_file = gallery_dir / "captions.json"
+        if captions_file.exists():
+            try:
+                raw_json = json.loads(captions_file.read_text(encoding="utf-8"))
+                if isinstance(raw_json, dict):
+                    captions_map = {
+                        str(k): v
+                        for k, v in raw_json.items()
+                        if not str(k).startswith("_") and isinstance(v, dict)
+                    }
+            except Exception:
+                captions_map = {}
+
+    photos: list[dict] = []
+    if gallery_dir.exists():
+        for item in sorted(gallery_dir.iterdir(), key=lambda p: p.name.lower()):
+            if not item.is_file():
+                continue
+            if item.name.startswith(".") or item.suffix.lower() not in _GALLERY_EXTS:
+                continue
+            meta = captions_map.get(item.name, {})
+            photos.append(
+                {
+                    "file": item.name,
+                    "src": f"/images/gallery/{item.name}",
+                    "title": str(meta.get("title") or _humanize_gallery_title(item.name)),
+                    "category": str(meta.get("category") or "Team & Builders"),
+                    "date": str(meta.get("date") or "2026"),
+                    "location": str(meta.get("location") or "AMPRIORA"),
+                    "caption": str(meta.get("caption") or "Shared memory from the AMPRIORA team."),
+                    "featured": bool(meta.get("featured", False)),
+                }
+            )
+
+    # Sort featured first, preserving filename order within each group
+    photos.sort(key=lambda p: (0 if p["featured"] else 1, p["file"].lower()))
+    return {"photos": photos, "count": len(photos)}

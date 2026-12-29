@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AMPRIORA — Our Group &amp; Team Gallery</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href="/favicon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css?v=20261229b" />
+  <style>
+    .gal-hero {
+      position: relative;
+      padding: 34px 28px;
+      border-radius: var(--radius-xl);
+      border: 1px solid var(--border);
+      background:
+        radial-gradient(circle at 12% 18%, rgba(29, 78, 216, 0.14), transparent 46%),
+        radial-gradient(circle at 88% 82%, rgba(13, 148, 136, 0.14), transparent 48%),
+        var(--bg-elevated);
+      box-shadow: var(--shadow-md);
+      margin-bottom: 24px;
+      overflow: hidden;
+    }
+
+    .gal-hero-grid {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+
+    .gal-stats-row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .gal-stat-chip {
+      padding: 10px 16px;
+      border-radius: var(--radius-md);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      min-width: 112px;
+    }
+
+    .gal-stat-num {
+      font-family: var(--font-display);
+      font-size: 1.45rem;
+      font-weight: 800;
+      line-height: 1.1;
+      color: var(--accent);
+    }
+
+    .gal-stat-lbl {
+      font-size: 0.75rem;
+      color: var(--ink-muted);
+      margin-top: 3px;
+    }
+
+    .gal-toolbar {
+      padding: 14px 18px;
+      margin-bottom: 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .gal-toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .gal-bento-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-auto-rows: 225px;
+      grid-auto-flow: dense;
+      gap: 16px;
+    }
+
+    .gal-bento-grid.uniform-mode {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-auto-rows: 270px;
+    }
+
+    .gal-card {
+      position: relative;
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s ease, border-color 0.25s ease;
+      animation: galCardRise 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+      animation-delay: var(--gal-delay, 0ms);
+    }
+
+    .gal-bento-grid:not(.uniform-mode) .gal-card.span-hero {
+      grid-column: span 2;
+      grid-row: span 2;
+    }
+
+    .gal-bento-grid:not(.uniform-mode) .gal-card.span-wide {
+      grid-column: span 2;
+      grid-row: span 1;
+    }
+
+    .gal-bento-grid:not(.uniform-mode) .gal-card.span-tall {
+      grid-column: span 1;
+      grid-row: span 2;
+    }
+
+    .gal-card:hover {
+      transform: translateY(-4px);
+      box-shadow: var(--shadow-lg);
+      border-color: var(--accent);
+    }
+
+    .gal-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .gal-card:hover img {
+      transform: scale(1.06);
+    }
+
+    .gal-starter-surface {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 20px;
+      color: #ffffff;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .gal-starter-surface::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 80% 18%, rgba(255, 255, 255, 0.22), transparent 55%);
+      pointer-events: none;
+    }
+
+    .gal-starter-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.25rem;
+      backdrop-filter: blur(8px);
+    }
+
+    .gal-overlay {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        180deg,
+        rgba(15, 23, 42, 0.04) 20%,
+        rgba(15, 23, 42, 0.35) 58%,
+        rgba(15, 23, 42, 0.9) 100%
+      );
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 16px;
+      color: #f8fafc;
+      transition: background 0.3s ease;
+    }
+
+    .gal-card:hover .gal-overlay {
+      background: linear-gradient(
+        180deg,
+        rgba(15, 23, 42, 0.1) 12%,
+        rgba(15, 23, 42, 0.45) 50%,
+        rgba(15, 23, 42, 0.94) 100%
+      );
+    }
+
+    .gal-top-badges {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .gal-cat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: rgba(15, 23, 42, 0.62);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      backdrop-filter: blur(10px);
+    }
+
+    .gal-zoom-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: rgba(59, 130, 246, 0.85);
+      color: #ffffff;
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .gal-card:hover .gal-zoom-pill {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .gal-meta h3 {
+      margin: 0 0 4px;
+      font-family: var(--font-display);
+      font-size: 1.06rem;
+      font-weight: 700;
+      color: #ffffff;
+      line-height: 1.25;
+    }
+
+    .gal-card.span-hero .gal-meta h3 {
+      font-size: 1.38rem;
+    }
+
+    .gal-meta p {
+      margin: 0;
+      font-size: 0.8rem;
+      color: rgba(226, 232, 240, 0.9);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .gal-meta-sub {
+      margin-top: 8px;
+      font-size: 0.72rem;
+      font-family: var(--font-mono);
+      color: #93c5fd;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .gal-setup-banner {
+      margin-bottom: 20px;
+      padding: 18px 22px;
+      border: 1px dashed var(--accent);
+      background: var(--accent-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    /* Fullscreen Lightbox */
+    .gal-lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 1200;
+      background: rgba(8, 13, 26, 0.9);
+      backdrop-filter: blur(14px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      animation: galFadeIn 0.22s ease;
+    }
+
+    .gal-lightbox.open {
+      display: flex;
+    }
+
+    .gal-lb-dialog {
+      position: relative;
+      width: min(1060px, 96vw);
+      max-height: 92vh;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 22px;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(270px, 0.85fr);
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.65);
+    }
+
+    .gal-lb-media {
+      position: relative;
+      background: #020617;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 360px;
+      max-height: 82vh;
+      overflow: hidden;
+    }
+
+    .gal-lb-media img {
+      max-width: 100%;
+      max-height: 82vh;
+      object-fit: contain;
+      display: block;
+    }
+
+    .gal-lb-nav {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(15, 23, 42, 0.72);
+      color: #ffffff;
+      font-size: 1.35rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s ease, transform 0.2s ease;
+    }
+
+    .gal-lb-nav:hover {
+      background: var(--accent);
+      transform: translateY(-50%) scale(1.06);
+    }
+
+    .gal-lb-prev { left: 14px; }
+    .gal-lb-next { right: 14px; }
+
+    .gal-lb-side {
+      padding: 24px;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+      overflow-y: auto;
+    }
+
+    .gal-lb-close {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      z-index: 4;
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(15, 23, 42, 0.75);
+      color: #f8fafc;
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+
+    .gal-lb-close:hover {
+      background: #dc2626;
+    }
+
+    @keyframes galCardRise {
+      from { opacity: 0; transform: translateY(16px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @keyframes galFadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    @media (max-width: 980px) {
+      .gal-bento-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: 220px;
+      }
+      .gal-bento-grid.uniform-mode {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .gal-lb-dialog {
+        grid-template-columns: 1fr;
+        max-height: 94vh;
+      }
+      .gal-lb-media {
+        max-height: 52vh;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .gal-bento-grid,
+      .gal-bento-grid.uniform-mode {
+        grid-template-columns: 1fr;
+        grid-auto-rows: 240px;
+      }
+      .gal-bento-grid:not(.uniform-mode) .gal-card.span-hero,
+      .gal-bento-grid:not(.uniform-mode) .gal-card.span-wide,
+      .gal-bento-grid:not(.uniform-mode) .gal-card.span-tall {
+        grid-column: span 1;
+        grid-row: span 1;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="landing-wrap" style="min-height:100vh; padding-bottom:72px;">
+    <header class="landing-nav">
+      <a href="index.html?reveal=1" class="brand-mark" id="gal-brand-link">
+        <span class="brand-cube">A↗</span>
+        <span>AMPRIORA</span>
+      </a>
+      <nav class="landing-links" id="gal-nav-links">
+        <a href="index.html?reveal=1">Home</a>
+        <a href="index.html?reveal=1#tour">Platform Tour</a>
+        <a href="gallery.html" style="color:var(--accent); font-weight:700;">Group Gallery</a>
+        <a href="policies.html">Policies</a>
+        <a href="login.html">Log In</a>
+      </nav>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <button type="button" class="btn btn-outline btn-sm" id="gal-theme-btn">☾ Dark</button>
+        <a href="login.html" class="btn btn-primary btn-sm" id="gal-portal-btn" style="text-decoration:none;">Open Portal →</a>
+      </div>
+    </header>
+
+    <main style="max-width:1180px; margin:0 auto; padding:26px 24px 0;">
+      <div style="margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <a href="index.html?reveal=1" class="btn btn-outline btn-sm" id="gal-back-btn" style="text-decoration:none;">← Back to Home</a>
+        <span class="mono" style="font-size:0.78rem; color:var(--ink-muted);">Click any photo to zoom · Use ← → keys in Lightbox</span>
+      </div>
+
+      <section class="gal-hero">
+        <div class="gal-hero-grid">
+          <div style="max-width:660px;">
+            <span class="pill pill-lime">AMPRIORA Crew &amp; Memories</span>
+            <h1 style="font-size:2.4rem; margin-top:10px; margin-bottom:8px; line-height:1.12;">
+              Our <span class="gradient-text">Group Gallery</span> &amp; Moments
+            </h1>
+            <p style="color:var(--ink-muted); font-size:0.98rem; margin:0;">
+              Snapshots of the builders, brainstorming sessions, campus pitches, hackathons, and behind-the-scenes teamwork powering AMPRIORA.
+            </p>
+          </div>
+          <div class="gal-stats-row">
+            <div class="gal-stat-chip">
+              <div class="gal-stat-num" id="gal-stat-photos">0</div>
+              <div class="gal-stat-lbl">Group Photos</div>
+            </div>
+            <div class="gal-stat-chip">
+              <div class="gal-stat-num" id="gal-stat-cats">4</div>
+              <div class="gal-stat-lbl">Collections</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div id="gal-setup-slot"></div>
+
+      <section class="card gal-toolbar">
+        <div class="tab-strip" style="margin-bottom:0;" id="gal-tabs"></div>
+        <div class="gal-toolbar-right">
+          <button type="button" class="btn btn-outline btn-sm" id="gal-layout-btn">⊞ Uniform Grid</button>
+          <input class="input" id="gal-search" placeholder="Search photos, events, dates..." style="max-width:250px;" />
+        </div>
+      </section>
+
+      <section class="gal-bento-grid" id="gal-grid" aria-live="polite"></section>
+    </main>
+  </div>
+
+  <!-- Fullscreen Lightbox Modal -->
+  <div class="gal-lightbox" id="gal-lightbox" role="dialog" aria-modal="true" aria-label="Group Photo Lightbox">
+    <div class="gal-lb-dialog">
+      <button type="button" class="gal-lb-close" id="gal-lb-close" aria-label="Close photo viewer">✕</button>
+      <div class="gal-lb-media" id="gal-lb-media">
+        <button type="button" class="gal-lb-nav gal-lb-prev" id="gal-lb-prev" aria-label="Previous photo">‹</button>
+        <img id="gal-lb-img" src="" alt="" />
+        <button type="button" class="gal-lb-nav gal-lb-next" id="gal-lb-next" aria-label="Next photo">›</button>
+      </div>
+      <div class="gal-lb-side">
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+            <span class="pill pill-accent" id="gal-lb-cat">Team</span>
+            <span class="mono" style="font-size:0.78rem; color:#94a3b8;" id="gal-lb-count">1 / 1</span>
+          </div>
+          <h2 id="gal-lb-title" style="font-size:1.45rem; color:#ffffff; margin:0 0 10px;">Photo Title</h2>
+          <p id="gal-lb-caption" style="font-size:0.92rem; color:#cbd5e1; line-height:1.6; margin:0 0 14px;"></p>
+          <div class="mono" id="gal-lb-meta" style="font-size:0.78rem; color:#93c5fd;"></div>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; border-top:1px solid rgba(148,163,184,0.2); padding-top:16px;">
+          <a id="gal-lb-open" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration:none; color:#f8fafc; border-color:rgba(255,255,255,0.25);">Open Original ↗</a>
+          <button type="button" class="btn btn-primary btn-sm" id="gal-lb-next-btn">Next Photo →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/gallery-data.js?v=20261229a"></script>
+  <script>
+    (function () {
+      const G = window.AMPRIORA_GALLERY || { CATEGORIES: ['All'], CAPTIONS: {}, STARTER_SLOTS: [] };
+      const params = new URLSearchParams(window.location.search);
+      const from = params.get('from');
+      if (from === 'dashboard') {
+        const backBtn = document.getElementById('gal-back-btn');
+        const portalBtn = document.getElementById('gal-portal-btn');
+        const navLinks = document.getElementById('gal-nav-links');
+        const brandLink = document.getElementById('gal-brand-link');
+        if (backBtn) {
+          backBtn.setAttribute('href', 'dashboard.html');
+          backBtn.textContent = '← Back to Dashboard';
+        }
+        if (portalBtn) {
+          portalBtn.setAttribute('href', 'dashboard.html');
+          portalBtn.textContent = 'Dashboard →';
+        }
+        if (brandLink) brandLink.setAttribute('href', 'dashboard.html');
+        if (navLinks) navLinks.style.display = 'none';
+      }
+
+      const themeBtn = document.getElementById('gal-theme-btn');
+      try {
+        const savedTheme = localStorage.getItem('ampriora_theme_v1');
+        if (savedTheme === 'dark' || savedTheme === 'light') {
+          document.documentElement.setAttribute('data-theme', savedTheme);
+        }
+      } catch (_) {}
+
+      const syncThemeBtn = () => {
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        themeBtn.textContent = isDark ? '☀ Light' : '☾ Dark';
+      };
+      syncThemeBtn();
+      themeBtn.onclick = () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        try { localStorage.setItem('ampriora_theme_v1', next); } catch (_) {}
+        syncThemeBtn();
+      };
+
+      const state = {
+        photos: [],
+        usingStarter: false,
+        category: 'All',
+        query: '',
+        uniform: false,
+        lbIndex: -1,
+      };
+
+      function esc(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function mergeCaptionOverrides(list) {
+        const overrides = G.CAPTIONS || {};
+        return list.map((p) => {
+          const ov = overrides[p.file] || {};
+          return {
+            ...p,
+            title: ov.title || p.title,
+            category: ov.category || p.category || 'Team & Builders',
+            date: ov.date || p.date || '2026',
+            location: ov.location || p.location || 'AMPRIORA',
+            caption: ov.caption || p.caption || '',
+            featured: ov.featured !== undefined ? Boolean(ov.featured) : Boolean(p.featured),
+          };
+        });
+      }
+
+      async function loadPhotos() {
+        let realPhotos = [];
+        try {
+          const res = await fetch('/api/gallery', { cache: 'no-store' });
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.photos)) {
+              realPhotos = mergeCaptionOverrides(data.photos);
+            }
+          }
+        } catch (_) {}
+
+        if (!realPhotos.length && Object.keys(G.CAPTIONS || {}).length) {
+          realPhotos = Object.entries(G.CAPTIONS).map(([file, meta]) => ({
+            file,
+            src: `images/gallery/${file}`,
+            title: meta.title || file,
+            category: meta.category || 'Team & Builders',
+            date: meta.date || '2026',
+            location: meta.location || 'AMPRIORA',
+            caption: meta.caption || '',
+            featured: Boolean(meta.featured),
+          }));
+        }
+
+        if (realPhotos.length) {
+          state.photos = realPhotos;
+          state.usingStarter = false;
+        } else {
+          state.photos = (G.STARTER_SLOTS || []).slice();
+          state.usingStarter = true;
+        }
+
+        document.getElementById('gal-stat-photos').textContent = String(realPhotos.length);
+        renderTabs();
+        renderGallery();
+        openFromHash();
+      }
+
+      function filteredPhotos() {
+        const q = state.query.trim().toLowerCase();
+        return state.photos.filter((p) => {
+          const catOk = state.category === 'All' || p.category === state.category;
+          if (!catOk) return false;
+          if (!q) return true;
+          return (
+            String(p.title || '').toLowerCase().includes(q) ||
+            String(p.category || '').toLowerCase().includes(q) ||
+            String(p.caption || '').toLowerCase().includes(q) ||
+            String(p.location || '').toLowerCase().includes(q) ||
+            String(p.date || '').toLowerCase().includes(q)
+          );
+        });
+      }
+
+      function renderTabs() {
+        const cats = G.CATEGORIES || ['All', 'Team & Builders', 'Events & Seminars', 'Hackathons', 'Behind the Scenes'];
+        const tabsEl = document.getElementById('gal-tabs');
+        tabsEl.innerHTML = cats
+          .map((cat) => {
+            const count =
+              cat === 'All'
+                ? state.photos.length
+                : state.photos.filter((p) => p.category === cat).length;
+            return `<button type="button" class="tab-btn ${state.category === cat ? 'active' : ''}" data-cat="${esc(cat)}">${esc(cat)} (${count})</button>`;
+          })
+          .join('');
+      }
+
+      function spanClassFor(photo, idx) {
+        if (state.uniform) return '';
+        if (photo.featured || idx === 0) return 'span-hero';
+        if (idx % 5 === 2) return 'span-tall';
+        if (idx % 5 === 3) return 'span-wide';
+        return '';
+      }
+
+      function renderGallery() {
+        const setupEl = document.getElementById('gal-setup-slot');
+        if (state.usingStarter) {
+          setupEl.innerHTML = `
+            <div class="card gal-setup-banner">
+              <div>
+                <strong style="font-size:0.96rem;">Gallery Showcase Ready for Your Group Photos</strong>
+                <div style="font-size:0.84rem; color:var(--ink-muted); margin-top:4px;">
+                  Add your <code>.jpg</code> / <code>.png</code> / <code>.webp</code> photos inside <code>ampriora/images/gallery/</code> (or share them in chat) and they will automatically fill this Bento showcase.
+                </div>
+              </div>
+              <span class="pill pill-accent">Preview Mode</span>
+            </div>
+          `;
+        } else {
+          setupEl.innerHTML = '';
+        }
+
+        const gridEl = document.getElementById('gal-grid');
+        gridEl.classList.toggle('uniform-mode', state.uniform);
+        const items = filteredPhotos();
+
+        if (!items.length) {
+          gridEl.innerHTML = `<div class="card" style="grid-column:1 / -1; padding:34px; text-align:center; color:var(--ink-muted);">No group photos match "<strong>${esc(state.query)}</strong>".</div>`;
+          return;
+        }
+
+        gridEl.innerHTML = items
+          .map((item, idx) => {
+            const span = spanClassFor(item, idx);
+            const delay = Math.min(idx, 12) * 70;
+            if (state.usingStarter) {
+              return `
+                <article class="gal-card ${span}" style="--gal-delay:${delay}ms;" data-idx="${idx}">
+                  <div class="gal-starter-surface" style="background:${esc(item.accent || 'var(--grad-primary)')};">
+                    <div class="gal-top-badges">
+                      <span class="gal-cat-pill">${esc(item.category)}</span>
+                      <span class="gal-starter-icon">📷</span>
+                    </div>
+                    <div>
+                      <span class="mono" style="font-size:0.72rem; opacity:0.85;">${esc(item.tag || 'Photo Slot')}</span>
+                      <h3 style="margin:6px 0 4px; color:#fff; font-size:1.18rem;">${esc(item.title)}</h3>
+                      <p style="margin:0; font-size:0.83rem; color:rgba(255,255,255,0.88);">${esc(item.caption)}</p>
+                    </div>
+                  </div>
+                </article>
+              `;
+            }
+            return `
+              <article class="gal-card ${span}" style="--gal-delay:${delay}ms;" data-idx="${idx}" tabindex="0" role="button" aria-label="View ${esc(item.title)}">
+                <img src="${esc(item.src)}" alt="${esc(item.title)}" loading="lazy" />
+                <div class="gal-overlay">
+                  <div class="gal-top-badges">
+                    <span class="gal-cat-pill">${esc(item.category)}</span>
+                    <span class="gal-zoom-pill">Zoom ↗</span>
+                  </div>
+                  <div class="gal-meta">
+                    <h3>${esc(item.title)}</h3>
+                    <p>${esc(item.caption)}</p>
+                    <div class="gal-meta-sub">
+                      <span>${esc(item.date)}</span>
+                      <span>·</span>
+                      <span>${esc(item.location)}</span>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            `;
+          })
+          .join('');
+      }
+
+      const lbEl = document.getElementById('gal-lightbox');
+      function openLightbox(idx) {
+        if (state.usingStarter) return;
+        const items = filteredPhotos();
+        if (!items.length) return;
+        state.lbIndex = ((idx % items.length) + items.length) % items.length;
+        const item = items[state.lbIndex];
+        document.getElementById('gal-lb-img').src = item.src;
+        document.getElementById('gal-lb-img').alt = item.title;
+        document.getElementById('gal-lb-cat').textContent = item.category;
+        document.getElementById('gal-lb-count').textContent = `${state.lbIndex + 1} / ${items.length}`;
+        document.getElementById('gal-lb-title').textContent = item.title;
+        document.getElementById('gal-lb-caption').textContent = item.caption || 'Shared moment from the AMPRIORA team.';
+        document.getElementById('gal-lb-meta').textContent = `${item.date} · ${item.location}`;
+        document.getElementById('gal-lb-open').href = item.src;
+        lbEl.classList.add('open');
+        document.body.style.overflow = 'hidden';
+      }
+
+      function closeLightbox() {
+        lbEl.classList.remove('open');
+        document.body.style.overflow = '';
+      }
+
+      function stepLightbox(delta) {
+        if (!lbEl.classList.contains('open')) return;
+        openLightbox(state.lbIndex + delta);
+      }
+
+      function openFromHash() {
+        const h = window.location.hash || '';
+        if (!h.startsWith('#photo=') || state.usingStarter) return;
+        const targetFile = decodeURIComponent(h.slice(7));
+        const idx = filteredPhotos().findIndex((p) => p.file === targetFile);
+        if (idx >= 0) openLightbox(idx);
+      }
+
+      document.getElementById('gal-tabs').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-cat]');
+        if (!btn) return;
+        state.category = btn.getAttribute('data-cat');
+        renderTabs();
+        renderGallery();
+      });
+
+      document.getElementById('gal-search').addEventListener('input', (e) => {
+        state.query = e.target.value || '';
+        renderGallery();
+      });
+
+      const layoutBtn = document.getElementById('gal-layout-btn');
+      layoutBtn.addEventListener('click', () => {
+        state.uniform = !state.uniform;
+        layoutBtn.textContent = state.uniform ? '✦ Bento Showcase' : '⊞ Uniform Grid';
+        renderGallery();
+      });
+
+      document.getElementById('gal-grid').addEventListener('click', (e) => {
+        const card = e.target.closest('.gal-card[data-idx]');
+        if (!card) return;
+        openLightbox(Number(card.getAttribute('data-idx')));
+      });
+
+      document.getElementById('gal-grid').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          const card = e.target.closest('.gal-card[data-idx]');
+          if (!card) return;
+          e.preventDefault();
+          openLightbox(Number(card.getAttribute('data-idx')));
+        }
+      });
+
+      document.getElementById('gal-lb-close').addEventListener('click', closeLightbox);
+      document.getElementById('gal-lb-prev').addEventListener('click', () => stepLightbox(-1));
+      document.getElementById('gal-lb-next').addEventListener('click', () => stepLightbox(1));
+      document.getElementById('gal-lb-next-btn').addEventListener('click', () => stepLightbox(1));
+      lbEl.addEventListener('click', (e) => {
+        if (e.target === lbEl) closeLightbox();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (!lbEl.classList.contains('open')) return;
+        if (e.key === 'Escape') closeLightbox();
+        if (e.key === 'ArrowLeft') stepLightbox(-1);
+        if (e.key === 'ArrowRight') stepLightbox(1);
+      });
+
+      loadPhotos();
+    })();
+  </script>
+</body>
+</html>
