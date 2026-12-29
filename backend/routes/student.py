@@ -1075,3 +1075,55 @@ def get_public_portfolio(slug: str) -> dict:
         "verified_sprints": verified_sprints,
         "latest_speech": latest_speech,
     }
+
+
+class ProctorAuditInput(BaseModel):
+    exam_key: str = Field(..., min_length=1, max_length=120)
+    exam_title: str = Field(default="", max_length=220)
+    event_type: str = Field(..., min_length=1, max_length=60)
+    severity: str = Field(default="warning", max_length=24)
+    details: str = Field(default="", max_length=500)
+    strike_count: int = Field(default=0, ge=0, le=99)
+
+
+@router.post("/student/proctor-log", status_code=status.HTTP_201_CREATED)
+def record_proctor_audit_log(
+    payload: ProctorAuditInput,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Persist proctoring security events (look-away, multi-face, tab-switch, voice, locks) in TiDB."""
+    sev = payload.severity.strip().lower()
+    if sev not in {"info", "warning", "locked"}:
+        sev = "warning"
+    log_id = execute(
+        """
+        INSERT INTO proctor_audit_logs
+            (user_id, exam_key, exam_title, event_type, severity, details, strike_count)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            user["id"],
+            payload.exam_key.strip()[:120],
+            payload.exam_title.strip()[:220],
+            payload.event_type.strip()[:60],
+            sev,
+            payload.details.strip()[:500],
+            int(payload.strike_count),
+        ),
+    )
+    return {"ok": True, "id": log_id}
+
+
+@router.get("/student/proctor-logs")
+def get_my_proctor_logs(user: dict = Depends(get_current_user)) -> dict:
+    rows = fetch_all(
+        """
+        SELECT id, exam_key, exam_title, event_type, severity, details, strike_count, created_at
+        FROM proctor_audit_logs
+        WHERE user_id = %s
+        ORDER BY created_at DESC
+        LIMIT 30
+        """,
+        (user["id"],),
+    )
+    return {"logs": rows}

@@ -3477,19 +3477,269 @@ window.AMPRIORA_STATE = (function () {
     } catch (_) {}
   }
 
+  function logProctorEvent(examKey, examTitle, eventType, severity = 'warning', details = '', strikeCount = 0) {
+    let hasTok = false;
+    try { hasTok = Boolean(localStorage.getItem(TOKEN_KEY)); } catch (_) {}
+    if (!hasTok) return;
+    _apiPost('/student/proctor-log', {
+      exam_key: String(examKey || 'proctored-exam').slice(0, 120),
+      exam_title: String(examTitle || '').slice(0, 220),
+      event_type: String(eventType || 'security_event').slice(0, 60),
+      severity: String(severity || 'warning').slice(0, 24),
+      details: String(details || '').slice(0, 500),
+      strike_count: Number(strikeCount) || 0,
+    }).catch(() => {});
+  }
+
+  function fetchProctorAuditLogs() {
+    return _apiGet('/admin/proctor-logs');
+  }
+
+  let _faceLandmarkerPromise = null;
+  function _getFaceLandmarker() {
+    if (_faceLandmarkerPromise) return _faceLandmarkerPromise;
+    _faceLandmarkerPromise = (async () => {
+      try {
+        const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+        const fileset = await vision.FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+        );
+        return await vision.FaceLandmarker.createFromOptions(fileset, {
+          baseOptions: {
+            modelAssetPath:
+              'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+          },
+          runningMode: 'VIDEO',
+          numFaces: 2,
+          outputFaceBlendshapes: false,
+          outputFacialTransformationMatrixes: false,
+        });
+      } catch (_) {
+        return null;
+      }
+    })();
+    return _faceLandmarkerPromise;
+  }
+
+  function _stopMediaStream(stream) {
+    if (!stream || typeof stream.getTracks !== 'function') return;
+    stream.getTracks().forEach((tr) => {
+      try { tr.stop(); } catch (_) {}
+    });
+  }
+
+  function launchProctoredGate(opts = {}) {
+    const examKey = opts.examKey || 'proctored-exam';
+    const examTitle = opts.examTitle || 'Proctored Assessment';
+    const allowSpeaking = Boolean(opts.allowSpeaking);
+    const onReady = typeof opts.onReady === 'function' ? opts.onReady : () => {};
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      onReady(null);
+      return;
+    }
+
+    const modalRoot = typeof document !== 'undefined' ? document.getElementById('modal-root') : null;
+    if (!modalRoot) {
+      onReady(null);
+      return;
+    }
+
+    let gateStream = null;
+    let gateAudioCtx = null;
+    let gateTimer = null;
+    let closed = false;
+
+    function cleanupGate(stopStream = true) {
+      closed = true;
+      if (gateTimer) clearInterval(gateTimer);
+      if (gateAudioCtx && typeof gateAudioCtx.close === 'function') {
+        try { gateAudioCtx.close(); } catch (_) {}
+      }
+      if (stopStream) _stopMediaStream(gateStream);
+      modalRoot.innerHTML = '';
+    }
+
+    modalRoot.innerHTML = `
+      <div class="modal-backdrop" id="amp-proctor-gate-modal">
+        <div class="modal" style="max-width:680px;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:14px;">
+            <div>
+              <span class="pill pill-coral">Strict AI Proctoring Gate</span>
+              <h2 style="margin-top:8px; font-size:1.35rem;">${examTitle.replace(/</g, '&lt;')}</h2>
+              <p class="muted" style="font-size:0.86rem; margin:4px 0 0;">Live Webcam &amp; Microphone access are compulsory before starting.</p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="amp-gate-cancel">✕ Cancel</button>
+          </div>
+
+          <div class="grid-2" style="gap:16px; align-items:stretch;">
+            <div>
+              <div class="amp-gate-preview">
+                <video id="amp-gate-video" autoplay muted playsinline></video>
+                <span class="amp-proctor-live-pill" id="amp-gate-cam-pill">Checking Camera...</span>
+              </div>
+              <div style="margin-top:10px;">
+                <div style="display:flex; justify-content:space-between; font-size:0.78rem; margin-bottom:4px;">
+                  <span id="amp-gate-mic-lbl">Checking Microphone...</span>
+                  <span class="mono" id="amp-gate-screen-lbl">Checking Screen...</span>
+                </div>
+                <div class="amp-mic-track"><div class="amp-mic-fill" id="amp-gate-mic-bar"></div></div>
+              </div>
+            </div>
+
+            <div style="display:flex; flex-direction:column; justify-content:space-between; gap:10px; font-size:0.82rem; background:var(--bg-subtle); border:1px solid var(--border); border-radius:14px; padding:14px;">
+              <div>
+                <strong style="display:block; margin-bottom:8px;">Active Security Protections:</strong>
+                <ul style="margin:0; padding-left:16px; display:flex; flex-direction:column; gap:6px; color:var(--ink-muted);">
+                  <li><strong>Live Camera + Mic Required:</strong> Disconnecting or muting ends the test immediately.</li>
+                  <li><strong>Head &amp; Eye Guard:</strong> Looking Left, Right, Top, or Bottom gives <strong>1 warning</strong>; repeating ends the test.</li>
+                  <li><strong>Multi-Face &amp; Lens Shield:</strong> 2+ faces or covered lens auto-locks the session.</li>
+                  <li><strong>${allowSpeaking ? 'Voice Active Mode:' : 'Silent Exam Mic Guard:'}</strong> ${allowSpeaking ? 'Mic stays monitored while you speak.' : 'Talking/whispering triggers a security strike.'}</li>
+                  <li><strong>Anti-Capture &amp; Lock:</strong> Privacy curtain, user watermark, single-tab lock, split-screen check &amp; audit log.</li>
+                </ul>
+              </div>
+              <div id="amp-gate-err" style="display:none; padding:8px 10px; border-radius:10px; background:var(--coral-soft); color:var(--coral); font-weight:600;"></div>
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:16px;">
+            <button type="button" class="btn btn-outline" id="amp-gate-retry">Retry Camera &amp; Mic</button>
+            <button type="button" class="btn btn-primary" id="amp-gate-start" disabled>Verify Hardware First...</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('amp-gate-cancel').onclick = () => cleanupGate(true);
+    document.getElementById('amp-gate-retry').onclick = () => requestHardware();
+
+    async function requestHardware() {
+      const errEl = document.getElementById('amp-gate-err');
+      const startBtn = document.getElementById('amp-gate-start');
+      const camPill = document.getElementById('amp-gate-cam-pill');
+      const micLbl = document.getElementById('amp-gate-mic-lbl');
+      const screenLbl = document.getElementById('amp-gate-screen-lbl');
+      if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+      _stopMediaStream(gateStream);
+      gateStream = null;
+
+      try {
+        gateStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+          audio: { echoCancellation: true, noiseSuppression: true },
+        });
+        if (closed) { _stopMediaStream(gateStream); return; }
+
+        const vTrack = gateStream.getVideoTracks()[0];
+        const aTrack = gateStream.getAudioTracks()[0];
+        if (!vTrack || vTrack.readyState !== 'live' || !aTrack || aTrack.readyState !== 'live') {
+          throw new Error('Both webcam and microphone must remain active and unmuted.');
+        }
+
+        const vid = document.getElementById('amp-gate-video');
+        if (vid) vid.srcObject = gateStream;
+        if (camPill) camPill.textContent = '● Camera Live';
+        if (micLbl) micLbl.textContent = '🎙 Mic Active';
+
+        const isExtended = Boolean(window.screen && window.screen.isExtended);
+        if (screenLbl) {
+          screenLbl.textContent = isExtended ? '⚠ Dual Monitor!' : '✓ Single Screen';
+          screenLbl.style.color = isExtended ? '#ef4444' : '#10b981';
+        }
+        if (isExtended && errEl) {
+          errEl.style.display = 'block';
+          errEl.textContent = 'Extended second display detected. Disconnect external monitors before starting.';
+        }
+
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            gateAudioCtx = new AudioCtx();
+            const src = gateAudioCtx.createMediaStreamSource(gateStream);
+            const analyser = gateAudioCtx.createAnalyser();
+            analyser.fftSize = 256;
+            src.connect(analyser);
+            const buf = new Uint8Array(analyser.frequencyBinCount);
+            gateTimer = setInterval(() => {
+              if (closed) return;
+              analyser.getByteTimeDomainData(buf);
+              let sum = 0;
+              for (let i = 0; i < buf.length; i++) {
+                const v = (buf[i] - 128) / 128;
+                sum += v * v;
+              }
+              const rms = Math.sqrt(sum / buf.length);
+              const bar = document.getElementById('amp-gate-mic-bar');
+              if (bar) bar.style.width = `${Math.min(100, Math.max(8, Math.round(rms * 420)))}%`;
+            }, 140);
+          }
+        } catch (_) {}
+
+        if (startBtn) {
+          startBtn.disabled = isExtended;
+          startBtn.textContent = isExtended ? 'Disconnect 2nd Display to Start' : 'Start Proctored Test →';
+          startBtn.onclick = () => {
+            const handoffStream = gateStream;
+            gateStream = null;
+            logProctorEvent(examKey, examTitle, 'session_started', 'info', 'Camera & Mic verified', 0);
+            cleanupGate(false);
+            onReady(handoffStream);
+          };
+        }
+      } catch (err) {
+        if (camPill) camPill.textContent = '✕ Hardware Blocked';
+        if (micLbl) micLbl.textContent = '✕ Mic Required';
+        if (errEl) {
+          errEl.style.display = 'block';
+          errEl.textContent =
+            (err && err.message) ||
+            'Camera & Microphone access denied. Please allow both in browser settings and click Retry.';
+        }
+        if (startBtn) {
+          startBtn.disabled = true;
+          startBtn.textContent = 'Allow Camera & Mic to Continue';
+        }
+      }
+    }
+
+    requestHardware();
+  }
+
   function createProctorSession(opts = {}) {
+    const examKey = opts.examKey || 'proctored-exam';
+    const examTitle = opts.examTitle || 'Proctored Assessment';
     const maxWarnings = Number(opts.maxWarnings) || 3;
+    const faceMaxWarnings = Number(opts.faceMaxWarnings) || 1;
     const requireFullscreen = opts.requireFullscreen !== false;
-    const allowTypingInSelector = opts.allowTypingInSelector || '#short-ans-input, .bix-rough-note';
+    const monitorSpeech = Boolean(opts.monitorSpeech);
+    const mediaStream = opts.mediaStream || null;
+    const allowTypingInSelector = opts.allowTypingInSelector || '#short-ans-input, #hr-answer-box, #gd-input, #tech-viva-box, #tech-custom-pos, .bix-rough-note';
     const onViolation = typeof opts.onViolation === 'function' ? opts.onViolation : () => {};
     const onFullscreenChange = typeof opts.onFullscreenChange === 'function' ? opts.onFullscreenChange : () => {};
     const onAutoLock = typeof opts.onAutoLock === 'function' ? opts.onAutoLock : () => {};
 
     let active = true;
     let violations = 0;
+    let faceWarnings = 0;
     let lastViolationAt = 0;
+    let lastFaceWarnAt = 0;
     let lastNoticeAt = 0;
     let enteredFullscreen = Boolean(typeof document !== 'undefined' && document.fullscreenElement);
+    let audioCtx = null;
+    let faceHoldTicks = 0;
+    let faceHoldDir = '';
+    let multiFaceTicks = 0;
+    let noFaceTicks = 0;
+    let darkLensTicks = 0;
+    let speechTicks = 0;
+    let mediaCheckTimer = null;
+    let faceDetectTimer = null;
+    let screenGuardTimer = null;
+    let curtainTimer = null;
+    let proctorBus = null;
+    let dockEl = null;
+    let watermarkEl = null;
+    let curtainEl = null;
 
     if (typeof document !== 'undefined' && document.body) {
       document.body.classList.add('amp-exam-locked');
@@ -3502,17 +3752,87 @@ window.AMPRIORA_STATE = (function () {
       window.AMPRIORA_UI?.toast?.(msg);
     }
 
-    function registerViolation(reason) {
+    function showPrivacyCurtain(reasonText, sticky = false) {
+      if (!curtainEl) return;
+      const msgNode = curtainEl.querySelector('[data-curtain-msg]');
+      if (msgNode && reasonText) msgNode.textContent = reasonText;
+      curtainEl.classList.add('active');
+      if (curtainTimer) clearTimeout(curtainTimer);
+      if (!sticky) {
+        curtainTimer = setTimeout(() => {
+          if (curtainEl && !document.hidden && document.hasFocus()) {
+            curtainEl.classList.remove('active');
+          }
+        }, 2200);
+      }
+    }
+
+    function hidePrivacyCurtainIfFocused() {
+      if (!curtainEl) return;
+      if (typeof document !== 'undefined' && !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus())) {
+        curtainEl.classList.remove('active');
+      }
+    }
+
+    function updateDockStatus(faceText, isAlert = false, micPct = null) {
+      if (!dockEl) return;
+      dockEl.classList.toggle('is-alert', Boolean(isAlert));
+      const fEl = dockEl.querySelector('[data-dock-face]');
+      const sEl = dockEl.querySelector('[data-dock-strikes]');
+      const fwEl = dockEl.querySelector('[data-dock-face-warns]');
+      if (fEl && faceText) {
+        fEl.textContent = faceText;
+        fEl.style.color = isAlert ? '#fca5a5' : '#6ee7b7';
+      }
+      if (sEl) sEl.textContent = `Shield: ${violations}/${maxWarnings}`;
+      if (fwEl) fwEl.textContent = `Gaze: ${faceWarnings}/${faceMaxWarnings + 1}`;
+      if (micPct !== null) {
+        const bar = dockEl.querySelector('[data-dock-mic]');
+        if (bar) {
+          bar.style.width = `${Math.min(100, Math.max(8, micPct))}%`;
+          bar.classList.toggle('is-loud', monitorSpeech && micPct > 52);
+        }
+      }
+    }
+
+    function triggerHardAutoLock(reason, eventType) {
+      if (!active) return;
+      active = false;
+      violations = Math.max(violations + 1, maxWarnings);
+      onViolation(violations, maxWarnings, reason);
+      logProctorEvent(examKey, examTitle, eventType || 'auto_locked', 'locked', reason, violations);
+      onAutoLock(reason, violations);
+    }
+
+    function registerFaceLookAway(reason, eventType) {
       if (!active) return;
       const now = Date.now();
-      if (now - lastViolationAt < 450) return;
+      if (now - lastFaceWarnAt < 2400) return;
+      lastFaceWarnAt = now;
+      faceWarnings += 1;
+      if (faceWarnings <= faceMaxWarnings) {
+        updateDockStatus(`⚠ ${reason}`, true);
+        logProctorEvent(examKey, examTitle, eventType, 'warning', `Face warning ${faceWarnings}/${faceMaxWarnings}: ${reason}`, faceWarnings);
+        notifyUser(`⚠ Face Warning (${faceWarnings}/${faceMaxWarnings}): ${reason}. Looking away again will END the test!`);
+      } else {
+        triggerHardAutoLock(`Test ended: Repeated look-away (${reason}) after 1 warning.`, eventType);
+      }
+    }
+
+    function registerViolation(reason, eventType = 'proctor_violation') {
+      if (!active) return;
+      const now = Date.now();
+      if (now - lastViolationAt < 650) return;
       lastViolationAt = now;
       violations += 1;
+      updateDockStatus(`⚠ ${reason}`, true);
       onViolation(violations, maxWarnings, reason);
       if (violations >= maxWarnings) {
         active = false;
+        logProctorEvent(examKey, examTitle, eventType, 'locked', reason, violations);
         onAutoLock(`Exam auto-locked after ${maxWarnings} security violations (${reason}).`, violations);
       } else {
+        logProctorEvent(examKey, examTitle, eventType, 'warning', reason, violations);
         notifyUser(`Security Warning ${violations}/${maxWarnings}: ${reason}`);
       }
     }
@@ -3543,14 +3863,22 @@ window.AMPRIORA_STATE = (function () {
 
     function onVisibilityChange() {
       if (typeof document !== 'undefined' && document.hidden && active) {
-        registerViolation('Tab switching is prohibited during exam');
+        showPrivacyCurtain('Tab or window switched — content hidden for exam integrity.', true);
+        registerViolation('Tab switching is prohibited during exam', 'tab_switch');
+      } else {
+        hidePrivacyCurtainIfFocused();
       }
     }
 
     function onWindowBlur() {
       if (active) {
-        registerViolation('Window focus lost (Alt+Tab / split-screen detected)');
+        showPrivacyCurtain('Window lost focus — return to fullscreen exam immediately.', true);
+        registerViolation('Window focus lost (Alt+Tab / split-screen / snip tool)', 'window_blur');
       }
+    }
+
+    function onWindowFocus() {
+      hidePrivacyCurtainIfFocused();
     }
 
     function onFullscreenExit() {
@@ -3558,15 +3886,28 @@ window.AMPRIORA_STATE = (function () {
       if (isFs) enteredFullscreen = true;
       onFullscreenChange(isFs);
       if (active && enteredFullscreen && !isFs) {
-        registerViolation('Exited fullscreen exam mode');
+        registerViolation('Exited fullscreen exam mode', 'fullscreen_exit');
       }
+    }
+
+    function onBeforeUnload(ev) {
+      if (!active) return;
+      ev.preventDefault();
+      ev.returnValue = 'Leaving or refreshing this page will immediately fail your proctored exam.';
+      return ev.returnValue;
+    }
+
+    function onPopState() {
+      if (!active) return;
+      try { window.history.pushState({ ampProctor: true }, '', window.location.href); } catch (_) {}
+      registerViolation('Page navigation (Back/Forward) is blocked during exam', 'page_navigation');
     }
 
     function onBlockEvent(ev) {
       if (!active) return;
       ev.preventDefault();
       if (ev.type === 'paste' || ev.type === 'drop') {
-        registerViolation('Paste / drop attempt blocked');
+        registerViolation('Paste / drop attempt blocked', 'paste_blocked');
       } else {
         notifyUser('Copy, cut, paste & right-click are locked during this exam.');
       }
@@ -3587,15 +3928,22 @@ window.AMPRIORA_STATE = (function () {
       const ctrl = Boolean(ev.ctrlKey || ev.metaKey);
       const isDevTools =
         ev.key === 'F12' ||
-        (ctrl && ev.shiftKey && ['i', 'j', 'c', 'k'].includes(k)) ||
+        (ctrl && ev.shiftKey && ['i', 'j', 'c', 'k', 's'].includes(k)) ||
         (ctrl && ['u', 's', 'p', 'f', 'g'].includes(k));
       const isClipboard = ctrl && ['c', 'x', 'v', 'a'].includes(k);
-      const isPrintScreen = ev.key === 'PrintScreen';
+      const isPrintScreen = ev.key === 'PrintScreen' || (ev.metaKey && ev.shiftKey && ['3', '4', '5', 's'].includes(k));
 
       if (isDevTools || isPrintScreen) {
         ev.preventDefault();
         ev.stopPropagation();
-        registerViolation(isPrintScreen ? 'Screen capture key blocked' : 'Developer / inspect shortcut blocked');
+        if (isPrintScreen) {
+          showPrivacyCurtain('Screen capture attempt blocked & logged.');
+          try { navigator.clipboard?.writeText?.('').catch(() => {}); } catch (_) {}
+        }
+        registerViolation(
+          isPrintScreen ? 'Screen capture / screenshot shortcut blocked' : 'Developer / print shortcut blocked',
+          isPrintScreen ? 'printscreen_attempt' : 'devtools_shortcut'
+        );
         return;
       }
       if (isClipboard) {
@@ -3605,12 +3953,274 @@ window.AMPRIORA_STATE = (function () {
         ev.preventDefault();
         ev.stopPropagation();
         if (k === 'v') {
-          registerViolation('Clipboard paste shortcut blocked');
+          registerViolation('Clipboard paste shortcut blocked', 'paste_blocked');
         } else {
           notifyUser('Clipboard shortcuts are disabled during proctored exams.');
         }
       }
     }
+
+    function onKeyUp(ev) {
+      if (!active) return;
+      if (ev.key === 'PrintScreen') {
+        showPrivacyCurtain('Screen capture attempt blocked & logged.');
+        try { navigator.clipboard?.writeText?.('').catch(() => {}); } catch (_) {}
+        registerViolation('Screen capture key blocked', 'printscreen_attempt');
+      }
+    }
+
+    function onResizeGuard() {
+      if (!active || typeof window === 'undefined' || !window.screen) return;
+      const availW = window.screen.availWidth || window.innerWidth;
+      const availH = window.screen.availHeight || window.innerHeight;
+      if (availW >= 720 && (window.innerWidth < availW * 0.72 || window.innerHeight < availH * 0.65)) {
+        registerViolation('Split-screen / resized exam window detected', 'split_screen');
+      }
+    }
+
+    // Mount Security Overlays (Watermark, Privacy Curtain, Live Camera/Mic Dock)
+    if (typeof document !== 'undefined' && document.body) {
+      const userObj = state.currentUser || {};
+      const wmText = `${userObj.name || 'Candidate'} · ${userObj.email || 'AMPRIORA'} · ${new Date().toLocaleTimeString()}`;
+      watermarkEl = document.createElement('div');
+      watermarkEl.id = 'amp-proctor-watermark';
+      watermarkEl.className = 'amp-proctor-watermark';
+      watermarkEl.setAttribute('aria-hidden', 'true');
+      watermarkEl.innerHTML = Array.from({ length: 18 }, () => `<span>${wmText.replace(/</g, '&lt;')}</span>`).join('');
+      document.body.appendChild(watermarkEl);
+
+      curtainEl = document.createElement('div');
+      curtainEl.id = 'amp-proctor-curtain';
+      curtainEl.className = 'amp-proctor-curtain';
+      curtainEl.innerHTML = `
+        <div class="amp-proctor-curtain-card">
+          <span class="pill pill-coral">Security Shield Activated</span>
+          <h3 style="margin:12px 0 8px; color:#fff;">Exam Screen Protected</h3>
+          <p data-curtain-msg style="color:#cbd5e1; font-size:0.9rem; margin:0 0 16px;">Refocus the fullscreen exam window to continue.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="amp-curtain-resume">Return to Fullscreen Exam →</button>
+        </div>
+      `;
+      document.body.appendChild(curtainEl);
+      const resumeBtn = document.getElementById('amp-curtain-resume');
+      if (resumeBtn) {
+        resumeBtn.onclick = () => {
+          enterFullscreen();
+          curtainEl.classList.remove('active');
+        };
+      }
+
+      if (mediaStream) {
+        dockEl = document.createElement('aside');
+        dockEl.id = 'amp-proctor-dock';
+        dockEl.className = 'amp-proctor-dock';
+        dockEl.innerHTML = `
+          <div class="amp-proctor-video-wrap">
+            <video id="amp-dock-video" autoplay muted playsinline></video>
+            <span class="amp-proctor-live-pill">● LIVE PROCTOR</span>
+          </div>
+          <div class="amp-proctor-dock-body">
+            <div data-dock-face style="font-weight:700; color:#6ee7b7;">● Face Centered</div>
+            <div class="amp-mic-track"><div class="amp-mic-fill" data-dock-mic></div></div>
+            <div style="display:flex; justify-content:space-between; color:#94a3b8; font-family:var(--font-mono); font-size:0.68rem;">
+              <span data-dock-strikes>Shield: 0/${maxWarnings}</span>
+              <span data-dock-face-warns>Gaze: 0/${faceMaxWarnings + 1}</span>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(dockEl);
+        const dockVideo = document.getElementById('amp-dock-video');
+        if (dockVideo) dockVideo.srcObject = mediaStream;
+      }
+    }
+
+    // Multi-Tab BroadcastChannel Lock
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const myTabId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        proctorBus = new BroadcastChannel('ampriora_proctor_bus');
+        proctorBus.onmessage = (ev) => {
+          if (!active || !ev || !ev.data || ev.data.tabId === myTabId) return;
+          if (ev.data.type === 'exam_heartbeat' || ev.data.type === 'portal_open') {
+            registerViolation('Another AMPRIORA browser tab is open during the exam', 'multi_tab');
+          }
+        };
+        proctorBus.postMessage({ type: 'exam_heartbeat', tabId: myTabId, examKey });
+      } catch (_) {}
+    }
+
+    // Hardware, Voice & Head-Pose Monitoring
+    if (mediaStream) {
+      const vTracks = typeof mediaStream.getVideoTracks === 'function' ? mediaStream.getVideoTracks() : [];
+      const aTracks = typeof mediaStream.getAudioTracks === 'function' ? mediaStream.getAudioTracks() : [];
+      const vTrack = vTracks[0];
+      const aTrack = aTracks[0];
+
+      const onHardwareStop = () => {
+        if (active) triggerHardAutoLock('Camera or Microphone was disconnected/muted during the exam.', 'hardware_revoked');
+      };
+      if (vTrack) {
+        vTrack.addEventListener('ended', onHardwareStop);
+        vTrack.addEventListener('mute', onHardwareStop);
+      }
+      if (aTrack) {
+        aTrack.addEventListener('ended', onHardwareStop);
+        aTrack.addEventListener('mute', onHardwareStop);
+      }
+
+      let analyser = null;
+      let audioBuf = null;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          audioCtx = new AudioCtx();
+          const src = audioCtx.createMediaStreamSource(mediaStream);
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          src.connect(analyser);
+          audioBuf = new Uint8Array(analyser.frequencyBinCount);
+        }
+      } catch (_) {}
+
+      mediaCheckTimer = setInterval(() => {
+        if (!active) return;
+        const camAlive = vTrack && vTrack.readyState === 'live' && vTrack.enabled && !vTrack.muted;
+        const micAlive = aTrack && aTrack.readyState === 'live' && aTrack.enabled && !aTrack.muted;
+        if (!camAlive || !micAlive) {
+          triggerHardAutoLock('Camera or Microphone became inactive during the exam.', 'hardware_revoked');
+          return;
+        }
+        if (analyser && audioBuf) {
+          analyser.getByteTimeDomainData(audioBuf);
+          let sum = 0;
+          for (let i = 0; i < audioBuf.length; i++) {
+            const v = (audioBuf[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / audioBuf.length);
+          const pct = Math.round(rms * 420);
+          updateDockStatus(null, false, pct);
+          if (monitorSpeech && rms > 0.065) {
+            speechTicks += 1;
+            if (speechTicks >= 5) {
+              speechTicks = 0;
+              registerViolation('Sustained voice or speaking detected during silent exam', 'voice_detected');
+            }
+          } else {
+            speechTicks = 0;
+          }
+        }
+      }, 300);
+
+      // Canvas luma + MediaPipe Face Landmarker gaze/multi-face tracking
+      const probeCanvas = document.createElement('canvas');
+      probeCanvas.width = 64;
+      probeCanvas.height = 48;
+      const probeCtx = typeof probeCanvas.getContext === 'function'
+        ? probeCanvas.getContext('2d', { willReadFrequently: true })
+        : null;
+      let landmarkerRef = null;
+      _getFaceLandmarker().then((lm) => { landmarkerRef = lm; });
+
+      faceDetectTimer = setInterval(() => {
+        if (!active) return;
+        const vid = document.getElementById('amp-dock-video');
+        if (!vid || vid.readyState < 2) return;
+
+        // 1. Dark / Covered Lens Check
+        if (probeCtx) {
+          try {
+            probeCtx.drawImage(vid, 0, 0, 64, 48);
+            const data = probeCtx.getImageData(0, 0, 64, 48).data;
+            let total = 0;
+            for (let i = 0; i < data.length; i += 16) {
+              total += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            }
+            const meanLuma = total / (data.length / 16);
+            if (meanLuma < 14) {
+              darkLensTicks += 1;
+              if (darkLensTicks >= 7) {
+                darkLensTicks = 0;
+                registerViolation('Camera lens covered or too dark to verify identity', 'camera_covered');
+                return;
+              }
+            } else {
+              darkLensTicks = 0;
+            }
+          } catch (_) {}
+        }
+
+        // 2. MediaPipe Head Direction & Multi-Face Check
+        if (landmarkerRef) {
+          try {
+            const res = landmarkerRef.detectForVideo(vid, performance.now());
+            const faces = (res && res.faceLandmarks) || [];
+            if (faces.length > 1) {
+              multiFaceTicks += 1;
+              if (multiFaceTicks >= 3) {
+                multiFaceTicks = 0;
+                registerViolation('Multiple faces detected in camera frame', 'multi_face');
+              }
+              return;
+            }
+            multiFaceTicks = 0;
+
+            if (!faces.length) {
+              noFaceTicks += 1;
+              updateDockStatus('⚠ Face Not Visible', true);
+              if (noFaceTicks >= 9) {
+                noFaceTicks = 0;
+                registerFaceLookAway('Face missing from camera frame', 'face_missing');
+              }
+              return;
+            }
+            noFaceTicks = 0;
+
+            const lm = faces[0];
+            // Key indices: nose tip (1), left cheek/edge (234), right cheek/edge (454), forehead (10), chin (152)
+            const nose = lm[1];
+            const leftEdge = lm[234];
+            const rightEdge = lm[454];
+            const topHead = lm[10];
+            const chin = lm[152];
+            if (nose && leftEdge && rightEdge && topHead && chin) {
+              const faceW = Math.max(0.05, Math.abs(rightEdge.x - leftEdge.x));
+              const faceH = Math.max(0.05, Math.abs(chin.y - topHead.y));
+              const yawRatio = (nose.x - Math.min(leftEdge.x, rightEdge.x)) / faceW;
+              const pitchRatio = (nose.y - topHead.y) / faceH;
+
+              // Note: video is raw sensor coordinates (mirrored horizontally on user display)
+              let dir = '';
+              if (yawRatio > 0.67) dir = 'Left';
+              else if (yawRatio < 0.33) dir = 'Right';
+              else if (pitchRatio < 0.37) dir = 'Top';
+              else if (pitchRatio > 0.72) dir = 'Bottom';
+
+              if (dir) {
+                if (faceHoldDir === dir) faceHoldTicks += 1;
+                else { faceHoldDir = dir; faceHoldTicks = 1; }
+                updateDockStatus(`⚠ Looking ${dir}`, true);
+                if (faceHoldTicks >= 4) {
+                  faceHoldTicks = 0;
+                  faceHoldDir = '';
+                  registerFaceLookAway(`Looking ${dir} away from screen`, `face_${dir.toLowerCase()}`);
+                }
+              } else {
+                faceHoldDir = '';
+                faceHoldTicks = 0;
+                updateDockStatus('● Face Centered', false);
+              }
+            }
+          } catch (_) {}
+        }
+      }, 360);
+    }
+
+    screenGuardTimer = setInterval(() => {
+      if (!active || typeof window === 'undefined') return;
+      if (window.screen && window.screen.isExtended) {
+        registerViolation('Secondary / extended monitor detected during exam', 'dual_monitor');
+      }
+    }, 2500);
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
@@ -3623,9 +4233,15 @@ window.AMPRIORA_STATE = (function () {
       document.addEventListener('contextmenu', onBlockEvent);
       document.addEventListener('selectstart', onSelectStart);
       document.addEventListener('keydown', onKeyDown, true);
+      document.addEventListener('keyup', onKeyUp, true);
     }
     if (typeof window !== 'undefined') {
+      try { window.history.pushState({ ampProctor: true }, '', window.location.href); } catch (_) {}
       window.addEventListener('blur', onWindowBlur);
+      window.addEventListener('focus', onWindowFocus);
+      window.addEventListener('beforeunload', onBeforeUnload);
+      window.addEventListener('popstate', onPopState);
+      window.addEventListener('resize', onResizeGuard);
     }
 
     enterFullscreen();
@@ -3633,9 +4249,24 @@ window.AMPRIORA_STATE = (function () {
     return {
       enterFullscreen,
       getViolations: () => violations,
+      getFaceWarnings: () => faceWarnings,
       isFullscreen: () => Boolean(typeof document !== 'undefined' && document.fullscreenElement),
       cleanup: () => {
         active = false;
+        if (mediaCheckTimer) clearInterval(mediaCheckTimer);
+        if (faceDetectTimer) clearInterval(faceDetectTimer);
+        if (screenGuardTimer) clearInterval(screenGuardTimer);
+        if (curtainTimer) clearTimeout(curtainTimer);
+        if (audioCtx && typeof audioCtx.close === 'function') {
+          try { audioCtx.close(); } catch (_) {}
+        }
+        if (proctorBus) {
+          try { proctorBus.close(); } catch (_) {}
+        }
+        _stopMediaStream(mediaStream);
+        if (dockEl && dockEl.parentNode) dockEl.parentNode.removeChild(dockEl);
+        if (watermarkEl && watermarkEl.parentNode) watermarkEl.parentNode.removeChild(watermarkEl);
+        if (curtainEl && curtainEl.parentNode) curtainEl.parentNode.removeChild(curtainEl);
         if (typeof document !== 'undefined') {
           document.removeEventListener('visibilitychange', onVisibilityChange);
           document.removeEventListener('fullscreenchange', onFullscreenExit);
@@ -3647,6 +4278,7 @@ window.AMPRIORA_STATE = (function () {
           document.removeEventListener('contextmenu', onBlockEvent);
           document.removeEventListener('selectstart', onSelectStart);
           document.removeEventListener('keydown', onKeyDown, true);
+          document.removeEventListener('keyup', onKeyUp, true);
           if (document.body) document.body.classList.remove('amp-exam-locked');
           if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
             try {
@@ -3657,6 +4289,10 @@ window.AMPRIORA_STATE = (function () {
         }
         if (typeof window !== 'undefined') {
           window.removeEventListener('blur', onWindowBlur);
+          window.removeEventListener('focus', onWindowFocus);
+          window.removeEventListener('beforeunload', onBeforeUnload);
+          window.removeEventListener('popstate', onPopState);
+          window.removeEventListener('resize', onResizeGuard);
         }
       }
     };
@@ -5632,6 +6268,9 @@ window.AMPRIORA_STATE = (function () {
     shuffleExamQuestions,
     getProctorCooldownRemaining,
     setProctorCooldown,
+    launchProctoredGate,
+    logProctorEvent,
+    fetchProctorAuditLogs,
     createProctorSession,
     submitCalibrationRoadmap,
     resetCalibrationStatus,

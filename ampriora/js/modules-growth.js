@@ -337,6 +337,15 @@ window.AMPRIORA_GROWTH = (function () {
       return;
     }
 
+    S.launchProctoredGate({
+      examKey: `assess_${assess.id}`,
+      examTitle: assess.name,
+      allowSpeaking: false,
+      onReady: (mediaStream) => _beginAssessmentRun(assess, mediaStream),
+    });
+  }
+
+  function _beginAssessmentRun(assess, mediaStream) {
     // Shuffle both question order and MCQ option order (A/B/C/D) on every attempt
     const activeQuestions = S.shuffleExamQuestions(assess.questions);
 
@@ -350,13 +359,18 @@ window.AMPRIORA_GROWTH = (function () {
     let isFullscreen = false;
 
     const proctorSession = S.createProctorSession({
+      examKey: `assess_${assess.id}`,
+      examTitle: assess.name,
+      mediaStream,
+      monitorSpeech: true,
+      faceMaxWarnings: 1,
       maxWarnings: 3,
       requireFullscreen: true,
       allowTypingInSelector: '#short-ans-input',
       onViolation: (count) => {
         violations = count;
         const warnEl = document.getElementById('proctor-warn');
-        if (warnEl) warnEl.textContent = `⚠ Focus Warnings: ${violations}/3`;
+        if (warnEl) warnEl.textContent = `⚠ Shield: ${violations}/3`;
         const barEl = document.querySelector('#modal-root .proctor-bar');
         if (barEl) barEl.classList.add('is-danger');
       },
@@ -528,7 +542,7 @@ window.AMPRIORA_GROWTH = (function () {
           <div class="proctor-bar ${violations > 0 ? 'is-danger' : ''}">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span class="rec-dot"></span>
-              <span>AI Proctor · Fullscreen · Tab-Lock · Anti-Copy Shield</span>
+              <span>AI Proctor · Cam + Mic + Gaze Guard (1 Warn) · Anti-Capture Shield</span>
             </div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               ${

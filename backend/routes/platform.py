@@ -1429,3 +1429,47 @@ def list_group_gallery() -> dict:
     # Sort by explicit order first, then featured, then filename
     photos.sort(key=lambda p: (p["order"], 0 if p["featured"] else 1, p["file"].lower()))
     return {"photos": photos, "count": len(photos)}
+
+
+@router.get("/admin/proctor-logs")
+def list_proctor_audit_logs(
+    user: dict = Depends(require_roles("admin", "mentor")),
+) -> dict:
+    """Return recent exam & interview security audit logs for Admin/Mentor integrity review."""
+    rows = fetch_all(
+        """
+        SELECT
+            l.id,
+            l.user_id,
+            u.name AS student_name,
+            u.email AS student_email,
+            l.exam_key,
+            l.exam_title,
+            l.event_type,
+            l.severity,
+            l.details,
+            l.strike_count,
+            l.created_at
+        FROM proctor_audit_logs l
+        JOIN users u ON u.id = l.user_id
+        ORDER BY l.created_at DESC
+        LIMIT 60
+        """
+    )
+    summary_row = fetch_one(
+        """
+        SELECT
+            COUNT(*) AS total_events,
+            SUM(CASE WHEN severity = 'locked' THEN 1 ELSE 0 END) AS auto_locks,
+            SUM(CASE WHEN LEFT(event_type, 5) = 'face_' OR event_type = 'multi_face' THEN 1 ELSE 0 END) AS camera_flags
+        FROM proctor_audit_logs
+        """
+    ) or {}
+    return {
+        "logs": rows,
+        "summary": {
+            "total_events": int(summary_row.get("total_events") or 0),
+            "auto_locks": int(summary_row.get("auto_locks") or 0),
+            "camera_flags": int(summary_row.get("camera_flags") or 0),
+        },
+    }

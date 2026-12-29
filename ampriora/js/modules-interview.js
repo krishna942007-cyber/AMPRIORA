@@ -53,6 +53,10 @@ window.AMPRIORA_INTERVIEW = (function () {
   let aptViolations = 0;
   let aptLockedReason = '';
   let aptIsFullscreen = false;
+  let roundProctor = null;
+  let roundProctorView = '';
+  let roundViolations = 0;
+  let roundLockedReason = '';
 
   function _cleanupAptProctor() {
     _clearAptTimer();
@@ -60,6 +64,84 @@ window.AMPRIORA_INTERVIEW = (function () {
       aptProctor.cleanup();
       aptProctor = null;
     }
+  }
+
+  function _cleanupRoundProctor() {
+    if (roundProctor) {
+      roundProctor.cleanup();
+      roundProctor = null;
+    }
+    roundProctorView = '';
+  }
+
+  function _startRoundProctor(viewKey, title, onStarted) {
+    const lockRem = S.getProctorCooldownRemaining(`interview_${viewKey}`);
+    if (lockRem > 0) {
+      window.AMPRIORA_UI.toast(`Proctor cooldown active. Wait ${lockRem}s before starting ${title}.`);
+      return;
+    }
+    _cleanupRoundProctor();
+    roundViolations = 0;
+    roundLockedReason = '';
+    S.launchProctoredGate({
+      examKey: `interview_${viewKey}`,
+      examTitle: title,
+      allowSpeaking: true,
+      onReady: (mediaStream) => {
+        roundProctorView = viewKey;
+        roundProctor = S.createProctorSession({
+          examKey: `interview_${viewKey}`,
+          examTitle: title,
+          mediaStream,
+          monitorSpeech: false,
+          faceMaxWarnings: 1,
+          maxWarnings: 3,
+          requireFullscreen: true,
+          onViolation: (count) => {
+            roundViolations = count;
+            const el = document.getElementById('round-proctor-warn');
+            if (el) el.textContent = `Shield: ${count}/3`;
+          },
+          onAutoLock: (reason, count) => {
+            roundViolations = count;
+            roundLockedReason = reason;
+            _cleanupRoundProctor();
+            S.setProctorCooldown(`interview_${viewKey}`, 60);
+            const statKey = viewKey === 'interview-hr' ? 'hrScore' : viewKey === 'interview-gd' ? 'gdScore' : 'techScore';
+            S.recordInterviewStat(statKey, 0, `Disqualified in ${title} (${reason})`);
+            window.AMPRIORA_UI.toast(`Proctored Interview Terminated: ${reason}`);
+            window.AMPRIORA_UI.render();
+          }
+        });
+        window.AMPRIORA_UI.render();
+        if (typeof onStarted === 'function') onStarted();
+      }
+    });
+  }
+
+  function _renderRoundProctorBar(viewKey, title) {
+    const isActive = Boolean(roundProctor && roundProctorView === viewKey);
+    return `
+      <div class="proctor-bar ${roundViolations > 0 || roundLockedReason ? 'is-danger' : ''}" style="margin-bottom:16px;">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="rec-dot" style="${isActive ? '' : 'opacity:0.4;'}"></span>
+          <span>${isActive ? `Live Interview Proctor Active · Cam + Mic + Gaze Guard (1 Warn)` : `Camera &amp; Mic Proctoring Required for ${esc(title)}`}</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          ${
+            roundLockedReason
+              ? `<span class="pill pill-coral" style="font-size:0.72rem;">Locked: ${esc(roundLockedReason)}</span>`
+              : ''
+          }
+          <span id="round-proctor-warn" style="font-weight:700;">Shield: ${roundViolations}/3</span>
+          ${
+            isActive
+              ? `<button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px; font-size:0.72rem;" onclick="AMPRIORA_INTERVIEW.stopRoundProctor()">End Proctor Session</button>`
+              : `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 11px; font-size:0.74rem;" onclick="AMPRIORA_INTERVIEW.startRoundProctor('${viewKey}', '${esc(title)}')">Enable Cam &amp; Mic →</button>`
+          }
+        </div>
+      </div>
+    `;
   }
 
   function _getPracticeQuestions(topic) {
@@ -74,6 +156,9 @@ window.AMPRIORA_INTERVIEW = (function () {
     S.subscribe((st) => {
       if (aptProctor && (!st.isAuthenticated || st.currentView !== 'interview-aptitude')) {
         _cleanupAptProctor();
+      }
+      if (roundProctor && (!st.isAuthenticated || st.currentView !== roundProctorView)) {
+        _cleanupRoundProctor();
       }
     });
   }
@@ -279,6 +364,7 @@ window.AMPRIORA_INTERVIEW = (function () {
       </div>
 
       ${renderSubNav('interview-hr')}
+      ${_renderRoundProctorBar('interview-hr', 'HR Interview')}
 
       <div class="tab-strip">
         ${['All', 'General', 'Tech', 'Banking', 'Dance & Arts', 'Sports']
@@ -383,6 +469,7 @@ window.AMPRIORA_INTERVIEW = (function () {
       </div>
 
       ${renderSubNav('interview-gd')}
+      ${_renderRoundProctorBar('interview-gd', 'Group Discussion (GD)')}
 
       <div class="tab-strip">
         ${['All', 'Tech', 'Banking', 'Dance & Arts', 'Sports']
@@ -562,6 +649,7 @@ window.AMPRIORA_INTERVIEW = (function () {
       </div>
 
       ${renderSubNav('interview-tech')}
+      ${_renderRoundProctorBar('interview-tech', 'Technical & Role Q&A')}
 
       <div class="card" style="margin-bottom:16px; padding:14px 16px; display:flex; flex-direction:column; gap:12px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
@@ -1079,7 +1167,7 @@ window.AMPRIORA_INTERVIEW = (function () {
         <div class="proctor-bar ${aptViolations > 0 ? 'is-danger' : ''}" id="apt-proctor-bar">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <span class="rec-dot"></span>
-            <span>Proctored Aptitude Exam · Fullscreen · Tab-Lock · Anti-Copy · Shuffled</span>
+            <span>Proctored Aptitude · Live Cam + Mic + Gaze Guard (1 Warn) · Anti-Capture</span>
           </div>
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             ${
@@ -1177,7 +1265,7 @@ window.AMPRIORA_INTERVIEW = (function () {
     `;
   }
 
-  function _beginAptProctoredRun(rawQuestions, title, table) {
+  function _beginAptProctoredRun(rawQuestions, title, table, mediaStream = null) {
     _cleanupAptProctor();
     aptTestQuestions = S.shuffleExamQuestions(rawQuestions);
     aptTestTitle = title;
@@ -1192,6 +1280,11 @@ window.AMPRIORA_INTERVIEW = (function () {
     aptTimeLeft = Math.max(60, aptTestQuestions.length * 60);
 
     aptProctor = S.createProctorSession({
+      examKey: 'aptitude',
+      examTitle: title,
+      mediaStream,
+      monitorSpeech: true,
+      faceMaxWarnings: 1,
       maxWarnings: 3,
       requireFullscreen: true,
       onViolation: (count) => {
@@ -1295,6 +1388,10 @@ window.AMPRIORA_INTERVIEW = (function () {
       window.AMPRIORA_UI.render();
     },
     evaluateHr: () => {
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices && (!roundProctor || roundProctorView !== 'interview-hr')) {
+        _startRoundProctor('interview-hr', 'HR Interview', () => window.AMPRIORA_INTERVIEW.evaluateHr());
+        return;
+      }
       const text = (document.getElementById('hr-answer-box')?.value || hrAnswer || '').trim();
       hrAnswer = text;
       if (!text) {
@@ -1409,6 +1506,10 @@ window.AMPRIORA_INTERVIEW = (function () {
       window.AMPRIORA_UI.render();
     },
     evaluateGd: () => {
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices && (!roundProctor || roundProctorView !== 'interview-gd')) {
+        _startRoundProctor('interview-gd', 'Group Discussion (GD)', () => window.AMPRIORA_INTERVIEW.evaluateGd());
+        return;
+      }
       const text = (document.getElementById('gd-input')?.value || gdContribution || '').trim();
       if (text.length < 20) {
         window.AMPRIORA_UI.toast('Enter or speak your GD opening or rebuttal first!');
@@ -1513,6 +1614,10 @@ window.AMPRIORA_INTERVIEW = (function () {
       window.AMPRIORA_UI.render();
     },
     evaluateTechViva: () => {
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices && (!roundProctor || roundProctorView !== 'interview-tech')) {
+        _startRoundProctor('interview-tech', 'Technical & Role Q&A', () => window.AMPRIORA_INTERVIEW.evaluateTechViva());
+        return;
+      }
       const questions = _getVisibleTechQuestions();
       const baseQs = D.interviewSuite.techQuestions || [];
       const current = questions.find((q) => q.id === activeTechId) || questions[0] || baseQs[0];
@@ -1766,7 +1871,18 @@ window.AMPRIORA_INTERVIEW = (function () {
         }
       }
 
-      _beginAptProctoredRun(qs, title, table);
+      S.launchProctoredGate({
+        examKey: 'aptitude',
+        examTitle: title,
+        allowSpeaking: false,
+        onReady: (mediaStream) => _beginAptProctoredRun(qs, title, table, mediaStream),
+      });
+    },
+    startRoundProctor: (viewKey, title) => _startRoundProctor(viewKey, title),
+    stopRoundProctor: () => {
+      _cleanupRoundProctor();
+      window.AMPRIORA_UI.toast('Proctored interview session ended.');
+      window.AMPRIORA_UI.render();
     },
     pickAptOpt: (i) => { if (!aptSubmitted) { aptAnswers[aptIdx] = i; window.AMPRIORA_UI.render(); } },
     navApt: (dir) => { aptIdx = Math.max(0, Math.min(aptTestQuestions.length - 1, aptIdx + dir)); window.AMPRIORA_UI.render(); },
@@ -1778,7 +1894,12 @@ window.AMPRIORA_INTERVIEW = (function () {
         window.AMPRIORA_UI.toast(`Proctor cooldown active. Wait ${lockRem}s before retaking.`);
         return;
       }
-      _beginAptProctoredRun(aptTestQuestions, aptTestTitle, aptTestTable);
+      S.launchProctoredGate({
+        examKey: 'aptitude',
+        examTitle: aptTestTitle || 'Aptitude Proctored Exam',
+        allowSpeaking: false,
+        onReady: (mediaStream) => _beginAptProctoredRun(aptTestQuestions, aptTestTitle, aptTestTable, mediaStream),
+      });
     }
   };
 })();

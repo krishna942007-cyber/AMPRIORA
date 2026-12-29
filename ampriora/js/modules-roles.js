@@ -11,6 +11,25 @@ window.AMPRIORA_ROLES = (function () {
   let adminUserRoleFilter = 'All';
   let adminUserQuery = '';
   let adminVerifyPendingOnly = false;
+  let proctorAuditCache = { loaded: false, loading: false, logs: [], summary: { total_events: 0, auto_locks: 0, camera_flags: 0 } };
+
+  function ensureProctorAuditLoaded(force = false) {
+    if ((proctorAuditCache.loaded && !force) || proctorAuditCache.loading) return;
+    if (typeof S.fetchProctorAuditLogs !== 'function') return;
+    proctorAuditCache.loading = true;
+    S.fetchProctorAuditLogs()
+      .then((res) => {
+        proctorAuditCache.logs = Array.isArray(res && res.logs) ? res.logs : [];
+        proctorAuditCache.summary = (res && res.summary) || { total_events: 0, auto_locks: 0, camera_flags: 0 };
+        proctorAuditCache.loaded = true;
+        proctorAuditCache.loading = false;
+        window.AMPRIORA_UI?.render?.();
+      })
+      .catch(() => {
+        proctorAuditCache.loaded = true;
+        proctorAuditCache.loading = false;
+      });
+  }
   let recruiterOppFilter = 'All';
   let recruiterTalentQuery = '';
   let recruiterVerifiedOnly = false;
@@ -1898,6 +1917,44 @@ window.AMPRIORA_ROLES = (function () {
           }
         </div>
       </div>
+
+      ${(() => {
+        ensureProctorAuditLoaded(false);
+        const pSum = proctorAuditCache.summary || {};
+        const pLogs = proctorAuditCache.logs || [];
+        return `
+          <div class="card" style="margin-top:22px; display:flex; flex-direction:column; gap:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div>
+                <h2 style="font-size:1.2rem; margin:0;">Exam &amp; Interview Proctoring Integrity Logs</h2>
+                <div style="font-size:0.8rem; color:var(--ink-muted); margin-top:2px;">Live TiDB audit trail of webcam gaze, multi-face, voice, tab-switch &amp; screen-capture events.</div>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <span class="pill pill-accent">${pSum.total_events || 0} Events</span>
+                <span class="pill pill-amber">${pSum.camera_flags || 0} Camera/Gaze</span>
+                <span class="pill pill-coral">${pSum.auto_locks || 0} Auto-Locks</span>
+                <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.refreshProctorAudit()">↻ Refresh</button>
+              </div>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              ${
+                pLogs.length === 0
+                  ? `<div style="padding:16px; border-radius:12px; background:var(--bg-subtle); font-size:0.85rem; color:var(--ink-muted);">No proctoring flags recorded yet — violations during Skill Tests &amp; Interviews appear here in real time.</div>`
+                  : pLogs.slice(0, 12).map((l) => `
+                    <div style="padding:10px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:0.83rem; flex-wrap:wrap;">
+                      <span style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span class="pill ${l.severity === 'locked' ? 'pill-coral' : l.severity === 'warning' ? 'pill-amber' : 'pill-emerald'}" style="font-size:0.68rem;">${esc(l.event_type)}</span>
+                        <strong>${esc(l.student_name)}</strong>
+                        <span style="color:var(--ink-muted);">(${esc(l.exam_title || l.exam_key)}): ${esc(l.details)}</span>
+                      </span>
+                      <span class="mono" style="font-size:0.72rem; color:var(--ink-faint); white-space:nowrap;">Strike ${l.strike_count || 0} · ${esc(String(l.created_at || '').slice(0, 19))}</span>
+                    </div>
+                  `).join('')
+              }
+            </div>
+          </div>
+        `;
+      })()}
     `;
   }
 
@@ -2584,6 +2641,9 @@ window.AMPRIORA_ROLES = (function () {
       if (!title.trim() || !body.trim()) return;
       S.publishAdminAnnouncement({ title, audience, body });
       window.AMPRIORA_UI.toast('Announcement published across AMPRIORA!');
+    },
+    refreshProctorAudit: () => {
+      ensureProctorAuditLoaded(true);
     }
   };
 })();

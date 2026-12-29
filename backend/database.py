@@ -299,6 +299,22 @@ def _ensure_schema_upgrades() -> None:
         "ALTER TABLE direct_messages ADD COLUMN recipient_user_id BIGINT UNSIGNED NULL",
         "ALTER TABLE users MODIFY COLUMN role ENUM('student', 'mentor', 'recruiter', 'admin') NOT NULL DEFAULT 'student'",
         "ALTER TABLE auth_sessions MODIFY COLUMN role ENUM('student', 'mentor', 'recruiter', 'admin') NOT NULL",
+        """
+        CREATE TABLE IF NOT EXISTS proctor_audit_logs (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            user_id BIGINT UNSIGNED NOT NULL,
+            exam_key VARCHAR(120) NOT NULL,
+            exam_title VARCHAR(220) NOT NULL DEFAULT '',
+            event_type VARCHAR(60) NOT NULL,
+            severity VARCHAR(24) NOT NULL DEFAULT 'warning',
+            details VARCHAR(500) DEFAULT '',
+            strike_count INT NOT NULL DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_pal_user (user_id, created_at),
+            INDEX idx_pal_created (created_at),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        """,
     ]
     with db_cursor() as cur:
         for ddl in upgrades:
