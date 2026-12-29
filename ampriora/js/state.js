@@ -3610,8 +3610,10 @@ window.AMPRIORA_STATE = (function () {
       </div>
     `;
 
-    document.getElementById('amp-gate-cancel').onclick = () => cleanupGate(true);
-    document.getElementById('amp-gate-retry').onclick = () => requestHardware();
+    const cancelBtn = document.getElementById('amp-gate-cancel');
+    if (cancelBtn) cancelBtn.onclick = () => cleanupGate(true);
+    const retryBtn = document.getElementById('amp-gate-retry');
+    if (retryBtn) retryBtn.onclick = () => requestHardware();
 
     async function requestHardware() {
       const errEl = document.getElementById('amp-gate-err');
@@ -3713,7 +3715,7 @@ window.AMPRIORA_STATE = (function () {
     const requireFullscreen = opts.requireFullscreen !== false;
     const monitorSpeech = Boolean(opts.monitorSpeech);
     const mediaStream = opts.mediaStream || null;
-    const allowTypingInSelector = opts.allowTypingInSelector || '#short-ans-input, #hr-answer-box, #gd-input, #tech-viva-box, #tech-custom-pos, .bix-rough-note';
+    const allowTypingInSelector = opts.allowTypingInSelector || '#short-ans-input, #hr-answer-box, #gd-input, #tech-viva-box, #tech-custom-pos, #speech-input, .bix-rough-note';
     const onViolation = typeof opts.onViolation === 'function' ? opts.onViolation : () => {};
     const onFullscreenChange = typeof opts.onFullscreenChange === 'function' ? opts.onFullscreenChange : () => {};
     const onAutoLock = typeof opts.onAutoLock === 'function' ? opts.onAutoLock : () => {};
@@ -4296,6 +4298,150 @@ window.AMPRIORA_STATE = (function () {
         }
       }
     };
+  }
+
+  let _portalShieldBound = false;
+  let _portalCurtainTimer = null;
+
+  function _showPortalCurtain(msg, sticky = false) {
+    if (typeof document === 'undefined' || !document.body || !document.body.classList) return;
+    if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
+    const curtain = document.getElementById('amp-portal-curtain');
+    const msgEl = document.getElementById('amp-portal-curtain-msg');
+    if (msgEl && msg) msgEl.textContent = msg;
+    document.body.classList.add('amp-portal-shielded');
+    if (curtain) curtain.classList.add('active');
+    if (_portalCurtainTimer) clearTimeout(_portalCurtainTimer);
+    if (!sticky) {
+      _portalCurtainTimer = setTimeout(() => {
+        if (typeof document !== 'undefined' && !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus())) {
+          _hidePortalCurtain();
+        }
+      }, 2100);
+    }
+  }
+
+  function _hidePortalCurtain() {
+    if (typeof document === 'undefined' || !document.body || !document.body.classList) return;
+    document.body.classList.remove('amp-portal-shielded');
+    const curtain = document.getElementById('amp-portal-curtain');
+    if (curtain) curtain.classList.remove('active');
+  }
+
+  function syncPortalSecurityShield() {
+    if (typeof document === 'undefined' || !document.body || !document.body.classList) return;
+    if (!state.isAuthenticated) {
+      document.body.classList.remove('amp-portal-protected', 'amp-portal-shielded', 'amp-allow-print');
+      document.getElementById('amp-portal-watermark')?.remove?.();
+      document.getElementById('amp-portal-curtain')?.remove?.();
+      return;
+    }
+
+    document.body.classList.add('amp-portal-protected');
+    document.body.classList.toggle('amp-allow-print', state.currentView === 'resume');
+
+    const u = state.currentUser || {};
+    const roleLabel = String(state.authRole || u.role || 'user').toUpperCase();
+    const wmLabel = `${u.name || 'AMPRIORA User'} · ${u.email || 'Protected'} · ${roleLabel}`;
+    let wmEl = document.getElementById('amp-portal-watermark');
+    if (!wmEl) {
+      wmEl = document.createElement('div');
+      wmEl.id = 'amp-portal-watermark';
+      wmEl.className = 'amp-portal-watermark';
+      wmEl.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(wmEl);
+    }
+    if (wmEl._wm !== wmLabel) {
+      wmEl._wm = wmLabel;
+      wmEl.innerHTML = Array.from({ length: 18 }, () => `<span>${wmLabel.replace(/</g, '&lt;')}</span>`).join('');
+    }
+
+    if (!document.getElementById('amp-portal-curtain')) {
+      const cEl = document.createElement('div');
+      cEl.id = 'amp-portal-curtain';
+      cEl.className = 'amp-portal-curtain';
+      cEl.innerHTML = `
+        <div class="amp-proctor-curtain-card">
+          <span class="pill pill-accent">Portal Privacy Shield</span>
+          <h3 style="margin:12px 0 8px; color:#fff;">Screen Protected</h3>
+          <p id="amp-portal-curtain-msg" style="color:#cbd5e1; font-size:0.9rem; margin:0 0 16px;">Content blurs automatically when unfocused or when screen-capture shortcuts are triggered.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="amp-portal-curtain-resume">Resume Portal View →</button>
+        </div>
+      `;
+      document.body.appendChild(cEl);
+      const rBtn = document.getElementById('amp-portal-curtain-resume');
+      if (rBtn) rBtn.onclick = _hidePortalCurtain;
+    }
+
+    if (_portalShieldBound) return;
+    _portalShieldBound = true;
+
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
+      try {
+        navigator.mediaDevices.getDisplayMedia = () => {
+          _showPortalCurtain('Browser screen recording is disabled inside the AMPRIORA portal.');
+          return Promise.reject(new DOMException('Screen recording is blocked on AMPRIORA.', 'NotAllowedError'));
+        };
+      } catch (_) {}
+    }
+
+    document.addEventListener('keydown', (ev) => {
+      if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
+      const k = String(ev.key || '').toLowerCase();
+      const ctrl = Boolean(ev.ctrlKey || ev.metaKey);
+      const allowPrint = state.currentView === 'resume';
+      const isCaptureOrDev =
+        ev.key === 'PrintScreen' ||
+        ev.key === 'F12' ||
+        (ev.metaKey && ev.shiftKey && ['3', '4', '5', 's'].includes(k)) ||
+        (ctrl && ev.shiftKey && ['i', 'j', 'c', 'k', 's'].includes(k)) ||
+        (ctrl && ['s', 'u'].includes(k)) ||
+        (ctrl && k === 'p' && !allowPrint);
+      if (isCaptureOrDev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        _showPortalCurtain('Screen capture, saving, and inspect shortcuts are blocked inside the portal.');
+        try { navigator.clipboard?.writeText?.('').catch(() => {}); } catch (_) {}
+      }
+    }, true);
+
+    document.addEventListener('keyup', (ev) => {
+      if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
+      if (ev.key === 'PrintScreen') {
+        _showPortalCurtain('Screenshot key blocked for portal privacy.');
+        try { navigator.clipboard?.writeText?.('').catch(() => {}); } catch (_) {}
+      }
+    }, true);
+
+    document.addEventListener('contextmenu', (ev) => {
+      if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
+      const t = ev.target;
+      if (t && /^(IMG|CANVAS|SVG)$/i.test(t.tagName)) {
+        ev.preventDefault();
+      }
+    });
+
+    document.addEventListener('dragstart', (ev) => {
+      if (!state.isAuthenticated) return;
+      const t = ev.target;
+      if (t && /^(IMG|CANVAS|SVG)$/i.test(t.tagName)) {
+        ev.preventDefault();
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
+      if (document.hidden) _showPortalCurtain('Portal hidden while tab is in the background.', true);
+      else _hidePortalCurtain();
+    });
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('blur', () => {
+        if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
+        _showPortalCurtain('Portal blurred while window is unfocused.', true);
+      });
+      window.addEventListener('focus', _hidePortalCurtain);
+    }
   }
 
   function recordAssessmentResult(assessmentId, scorePct, passed, violations) {
@@ -6272,6 +6418,7 @@ window.AMPRIORA_STATE = (function () {
     logProctorEvent,
     fetchProctorAuditLogs,
     createProctorSession,
+    syncPortalSecurityShield,
     submitCalibrationRoadmap,
     resetCalibrationStatus,
     openCalibrationView,

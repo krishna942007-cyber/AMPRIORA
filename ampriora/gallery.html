@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261229e" />
+  <link rel="stylesheet" href="css/styles.css?v=20261229f" />
   <style>
     .gal-hero {
       position: relative;
@@ -859,6 +859,14 @@
         return promise;
       }
 
+      let watermarkUserLabel = 'AMPRIORA · PROTECTED GROUP PHOTO';
+      try {
+        const stRaw = JSON.parse(localStorage.getItem('ampriora_state_v3') || '{}');
+        if (stRaw && stRaw.isAuthenticated && stRaw.currentUser && stRaw.currentUser.name) {
+          watermarkUserLabel = `AMPRIORA · PROTECTED · ${String(stRaw.currentUser.name).slice(0, 26)}`;
+        }
+      } catch (_) {}
+
       function paintWatermarkedBitmap(canvas, bmp) {
         if (!canvas || !bmp) return;
         const w = bmp.width || 800;
@@ -880,7 +888,7 @@
         ctx.font = `700 ${fontSize}px sans-serif`;
         ctx.translate(w / 2, h / 2);
         ctx.rotate(-0.42);
-        const label = 'AMPRIORA · PROTECTED GROUP PHOTO';
+        const label = watermarkUserLabel;
         const stepX = Math.max(260, fontSize * 15);
         const stepY = Math.max(120, fontSize * 6);
         for (let y = -h; y <= h; y += stepY) {

@@ -4699,6 +4699,9 @@ ${gapLines}
           </nav>
 
           <div style="border-top:1px solid var(--border); padding-top:12px; display:flex; flex-direction:column; gap:6px;">
+            <a class="nav-item" href="gallery.html?from=dashboard" style="text-decoration:none;">
+              <span class="nav-left">${ico('users', 15)}<span>Group Gallery</span></span>
+            </a>
             <a class="nav-item" href="policies.html?from=dashboard" style="text-decoration:none;">
               <span class="nav-left">${ico('shield', 15)}<span>Trust &amp; Policies</span></span>
             </a>
@@ -4846,6 +4849,7 @@ ${gapLines}
       return;
     }
     delete app.dataset.sessionLoading;
+    S.syncPortalSecurityShield?.();
 
     const routeKey = st.publicPage === 'calibration'
       ? 'pub:calibration'
@@ -4873,6 +4877,7 @@ ${gapLines}
       window.AMPRIORA_3D?.initAuroraAuth('auth-aurora-canvas', { role: 'student', mode: 'signup' });
     } else if (st.isAuthenticated) {
       lastPublicRendered = '';
+      S.syncPortalSecurityShield?.();
       app.innerHTML = renderShell();
       if (st.currentView === 'portfolio') {
         window.AMPRIORA_GROWTH.hydrateQR();
@@ -4886,6 +4891,7 @@ ${gapLines}
       wireAdminLoginListeners();
       window.AMPRIORA_3D?.initAuroraAuth('auth-aurora-canvas', { role: 'mentor', mode: 'login' });
     } else if (st.publicPage === 'login') {
+      S.syncPortalSecurityShield?.();
       if (lastPublicRendered !== 'login') animateAuthRise = true;
       lastPublicRendered = 'login';
       app.innerHTML = renderLoginPage();

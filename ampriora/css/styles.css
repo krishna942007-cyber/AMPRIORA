@@ -4577,3 +4577,68 @@ body.amp-exam-locked .bix-rough-note {
     height: 100px;
   }
 }
+
+/* ---------------- PORTAL-WIDE SECURITY SHIELD (ALL LOGGED-IN USERS) ---------------- */
+body.amp-portal-protected img,
+body.amp-portal-protected canvas,
+body.amp-portal-protected svg {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+body.amp-exam-locked .amp-portal-watermark {
+  display: none !important;
+}
+
+body.amp-portal-shielded #app,
+body.amp-portal-shielded #modal-root {
+  filter: blur(22px) brightness(0.16);
+  pointer-events: none;
+}
+
+.amp-portal-watermark {
+  position: fixed;
+  inset: 0;
+  z-index: 930;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.045;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 64px 32px;
+  padding: 28px;
+  transform: rotate(-18deg) scale(1.2);
+}
+
+.amp-portal-watermark span {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.amp-portal-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 1520;
+  background: rgba(2, 6, 23, 0.9);
+  backdrop-filter: blur(24px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  color: #f8fafc;
+}
+
+.amp-portal-curtain.active {
+  display: flex;
+}
+
+@media print {
+  body.amp-portal-protected:not(.amp-allow-print) {
+    display: none !important;
+  }
+}

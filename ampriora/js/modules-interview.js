@@ -1704,6 +1704,12 @@ window.AMPRIORA_INTERVIEW = (function () {
         window.AMPRIORA_UI.render();
         return;
       }
+      const viewKey = target === 'hr' ? 'interview-hr' : target === 'gd' ? 'interview-gd' : 'interview-tech';
+      const title = target === 'hr' ? 'HR Interview' : target === 'gd' ? 'Group Discussion (GD)' : 'Technical & Role Q&A';
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices && (!roundProctor || roundProctorView !== viewKey)) {
+        _startRoundProctor(viewKey, title, () => window.AMPRIORA_INTERVIEW.toggleInterviewVoice(target));
+        return;
+      }
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) {
         window.AMPRIORA_UI.toast('Browser live mic unsupported here — type your answer or use Chrome/Edge.');
@@ -1821,6 +1827,10 @@ window.AMPRIORA_INTERVIEW = (function () {
       window.AMPRIORA_UI.render();
     },
     recordTopicPractice: (topicId) => {
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices && (!roundProctor || roundProctorView !== 'interview-aptitude')) {
+        _startRoundProctor('interview-aptitude', 'Aptitude Practice', () => window.AMPRIORA_INTERVIEW.recordTopicPractice(topicId));
+        return;
+      }
       const entry = getFlatTopics().find((e) => e.topic.id === topicId);
       if (!entry) return;
       const qs = _getPracticeQuestions(entry.topic);

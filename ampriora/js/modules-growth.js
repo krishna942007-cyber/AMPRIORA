@@ -22,6 +22,66 @@ window.AMPRIORA_GROWTH = (function () {
   let proctorTimer = null;
   let isRecording = false;
   let recognition = null;
+  let speechProctor = null;
+  let speechViolations = 0;
+  let speechLockedReason = '';
+
+  function _cleanupSpeechProctor() {
+    if (speechProctor) {
+      speechProctor.cleanup();
+      speechProctor = null;
+    }
+  }
+
+  function _startSpeechProctor(onStarted) {
+    const lockRem = S.getProctorCooldownRemaining('interview_personality');
+    if (lockRem > 0) {
+      window.AMPRIORA_UI.toast(`Proctor cooldown active. Wait ${lockRem}s before resuming Speaking Practice.`);
+      return;
+    }
+    _cleanupSpeechProctor();
+    speechViolations = 0;
+    speechLockedReason = '';
+    S.launchProctoredGate({
+      examKey: 'interview_personality',
+      examTitle: 'Speaking Practice & 30s Pitch',
+      allowSpeaking: true,
+      onReady: (mediaStream) => {
+        speechProctor = S.createProctorSession({
+          examKey: 'interview_personality',
+          examTitle: 'Speaking Practice & 30s Pitch',
+          mediaStream,
+          monitorSpeech: false,
+          faceMaxWarnings: 1,
+          maxWarnings: 3,
+          requireFullscreen: true,
+          onViolation: (count) => {
+            speechViolations = count;
+            const el = document.getElementById('speech-proctor-warn');
+            if (el) el.textContent = `Shield: ${count}/3`;
+          },
+          onAutoLock: (reason, count) => {
+            speechViolations = count;
+            speechLockedReason = reason;
+            _cleanupSpeechProctor();
+            S.setProctorCooldown('interview_personality', 60);
+            window.AMPRIORA_UI.toast(`Speaking Proctor Terminated: ${reason}`);
+            window.AMPRIORA_UI.render();
+          }
+        });
+        window.AMPRIORA_UI.render();
+        if (typeof onStarted === 'function') onStarted();
+      }
+    });
+  }
+
+  if (typeof S.subscribe === 'function') {
+    S.subscribe((st) => {
+      if (speechProctor && (!st.isAuthenticated || st.currentView !== 'personality')) {
+        _cleanupSpeechProctor();
+      }
+    });
+  }
 
   function esc(str) {
     return window.AMPRIORA_UI.esc(str);
@@ -1198,6 +1258,22 @@ window.AMPRIORA_GROWTH = (function () {
 
       ${window.AMPRIORA_INTERVIEW?.renderSubNav ? window.AMPRIORA_INTERVIEW.renderSubNav('personality') : ''}
 
+      <div class="proctor-bar ${speechViolations > 0 || speechLockedReason ? 'is-danger' : ''}" style="margin-bottom:16px;">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="rec-dot" style="${speechProctor ? '' : 'opacity:0.4;'}"></span>
+          <span>${speechProctor ? 'Live Speaking Proctor Active · Cam + Mic + Gaze Guard (1 Warn)' : 'Camera &amp; Mic Proctoring Required for Speaking &amp; 30s Pitch'}</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          ${speechLockedReason ? `<span class="pill pill-coral" style="font-size:0.72rem;">Locked: ${esc(speechLockedReason)}</span>` : ''}
+          <span id="speech-proctor-warn" style="font-weight:700;">Shield: ${speechViolations}/3</span>
+          ${
+            speechProctor
+              ? `<button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px; font-size:0.72rem;" onclick="AMPRIORA_GROWTH.stopSpeechProctor()">End Proctor Session</button>`
+              : `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 11px; font-size:0.74rem;" onclick="AMPRIORA_GROWTH.startSpeechProctor()">Enable Cam &amp; Mic →</button>`
+          }
+        </div>
+      </div>
+
       <div class="tab-strip">
         ${D.personalityModules
           .map(
@@ -1345,6 +1421,10 @@ window.AMPRIORA_GROWTH = (function () {
   }
 
   function analyzeSpeech() {
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices && !speechProctor) {
+      _startSpeechProctor(() => analyzeSpeech());
+      return;
+    }
     const text = (document.getElementById('speech-input')?.value || speechTranscript || '').trim();
     if (text.length < 15) {
       window.AMPRIORA_UI.toast('Speak or enter at least one sentence first!');
@@ -1386,6 +1466,10 @@ window.AMPRIORA_GROWTH = (function () {
   }
 
   function toggleVoiceCapture() {
+    if (!isRecording && typeof navigator !== 'undefined' && navigator.mediaDevices && !speechProctor) {
+      _startSpeechProctor(() => toggleVoiceCapture());
+      return;
+    }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       window.AMPRIORA_UI.toast('Browser mic unavailable here — type or load sample answer!');
@@ -1559,6 +1643,8 @@ window.AMPRIORA_GROWTH = (function () {
     },
     selectPersonality: (id) => { activePersonalityId = id; lastSpeechAnalysis = null; window.AMPRIORA_UI.render(); },
     setSpeechText: (val) => { speechTranscript = val; },
+    startSpeechProctor: () => _startSpeechProctor(),
+    stopSpeechProctor: () => { _cleanupSpeechProctor(); window.AMPRIORA_UI.toast('Speaking proctor session ended.'); window.AMPRIORA_UI.render(); },
     loadSampleSpeech,
     analyzeSpeech,
     toggleVoiceCapture
