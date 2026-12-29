@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261229f" />
+  <link rel="stylesheet" href="css/styles.css?v=20261229g" />
   <style>
     .gal-hero {
       position: relative;
@@ -157,7 +157,8 @@
 
     body.gal-shielded .gal-bento-grid,
     body.gal-shielded .gal-lightbox {
-      filter: blur(28px) brightness(0.12);
+      visibility: hidden !important;
+      opacity: 0 !important;
       pointer-events: none;
     }
 
@@ -165,8 +166,7 @@
       position: fixed;
       inset: 0;
       z-index: 1600;
-      background: rgba(2, 6, 23, 0.92);
-      backdrop-filter: blur(26px);
+      background: #020617;
       display: none;
       align-items: center;
       justify-content: center;
@@ -987,15 +987,19 @@
       document.addEventListener('keydown', (e) => {
         const k = String(e.key || '').toLowerCase();
         const ctrl = Boolean(e.ctrlKey || e.metaKey);
+        const isMetaKey = e.key === 'Meta' || e.key === 'OS';
         const isCaptureOrDev =
+          isMetaKey ||
           e.key === 'PrintScreen' ||
           e.key === 'F12' ||
           (e.metaKey && e.shiftKey && ['3', '4', '5', 's'].includes(k)) ||
           (ctrl && e.shiftKey && ['i', 'j', 'c', 'k', 's'].includes(k)) ||
           (ctrl && ['s', 'p', 'u', 'c'].includes(k));
         if (isCaptureOrDev) {
-          e.preventDefault();
-          e.stopPropagation();
+          if (!isMetaKey) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
           activatePrivacyCurtain('Screen capture, printing, saving, and inspect shortcuts are disabled on Group Gallery.');
           try { navigator.clipboard?.writeText?.('').catch(() => {}); } catch (_) {}
           return;
@@ -1005,6 +1009,12 @@
         if (e.key === 'ArrowLeft') stepLightbox(-1);
         if (e.key === 'ArrowRight') stepLightbox(1);
       }, true);
+
+      document.addEventListener('touchstart', (e) => {
+        if (e.touches && e.touches.length >= 3) {
+          activatePrivacyCurtain('Multi-finger screen capture gesture detected — photos hidden.');
+        }
+      }, { passive: true });
 
       document.addEventListener('keyup', (e) => {
         if (e.key === 'PrintScreen') {

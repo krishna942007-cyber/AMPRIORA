@@ -4449,8 +4449,7 @@ body.amp-exam-locked .bix-rough-note {
   position: fixed;
   inset: 0;
   z-index: 1550;
-  background: rgba(2, 6, 23, 0.94);
-  backdrop-filter: blur(26px);
+  background: #020617;
   display: none;
   align-items: center;
   justify-content: center;
@@ -4592,7 +4591,8 @@ body.amp-exam-locked .amp-portal-watermark {
 
 body.amp-portal-shielded #app,
 body.amp-portal-shielded #modal-root {
-  filter: blur(22px) brightness(0.16);
+  visibility: hidden !important;
+  opacity: 0 !important;
   pointer-events: none;
 }
 
@@ -4623,8 +4623,7 @@ body.amp-portal-shielded #modal-root {
   position: fixed;
   inset: 0;
   z-index: 1520;
-  background: rgba(2, 6, 23, 0.9);
-  backdrop-filter: blur(24px);
+  background: #020617;
   display: none;
   align-items: center;
   justify-content: center;

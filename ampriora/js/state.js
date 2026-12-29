@@ -4389,8 +4389,10 @@ window.AMPRIORA_STATE = (function () {
       if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
       const k = String(ev.key || '').toLowerCase();
       const ctrl = Boolean(ev.ctrlKey || ev.metaKey);
+      const isMetaKey = ev.key === 'Meta' || ev.key === 'OS';
       const allowPrint = state.currentView === 'resume';
       const isCaptureOrDev =
+        isMetaKey ||
         ev.key === 'PrintScreen' ||
         ev.key === 'F12' ||
         (ev.metaKey && ev.shiftKey && ['3', '4', '5', 's'].includes(k)) ||
@@ -4398,12 +4400,21 @@ window.AMPRIORA_STATE = (function () {
         (ctrl && ['s', 'u'].includes(k)) ||
         (ctrl && k === 'p' && !allowPrint);
       if (isCaptureOrDev) {
-        ev.preventDefault();
-        ev.stopPropagation();
+        if (!isMetaKey) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
         _showPortalCurtain('Screen capture, saving, and inspect shortcuts are blocked inside the portal.');
         try { navigator.clipboard?.writeText?.('').catch(() => {}); } catch (_) {}
       }
     }, true);
+
+    document.addEventListener('touchstart', (ev) => {
+      if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
+      if (ev.touches && ev.touches.length >= 3) {
+        _showPortalCurtain('Multi-finger screen capture gesture blocked for portal privacy.');
+      }
+    }, { passive: true });
 
     document.addEventListener('keyup', (ev) => {
       if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
