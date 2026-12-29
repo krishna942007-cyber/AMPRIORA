@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from config import FRONTEND_DIR, settings
@@ -44,8 +44,13 @@ app.add_middleware(
 
 @app.middleware("http")
 async def disable_static_cache(request: Request, call_next):
-    response = await call_next(request)
     path = request.url.path or ""
+    if path.startswith("/images/gallery/"):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Direct access or download of Group Gallery photos is disabled."},
+        )
+    response = await call_next(request)
     if not path.startswith("/api/"):
         is_versioned_asset = (
             bool(request.query_params.get("v"))

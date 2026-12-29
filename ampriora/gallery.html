@@ -133,17 +133,65 @@
       border-color: var(--accent);
     }
 
-    .gal-card img {
+    .gal-card img,
+    .gal-card canvas {
       width: 100%;
       height: 100%;
       object-fit: cover;
       object-position: center 20%;
       display: block;
+      pointer-events: none;
       transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
-    .gal-card:hover img {
+    .gal-card:hover img,
+    .gal-card:hover canvas {
       transform: scale(1.06);
+    }
+
+    body.gal-protected {
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    body.gal-shielded .gal-bento-grid,
+    body.gal-shielded .gal-lightbox {
+      filter: blur(28px) brightness(0.12);
+      pointer-events: none;
+    }
+
+    .gal-privacy-curtain {
+      position: fixed;
+      inset: 0;
+      z-index: 1600;
+      background: rgba(2, 6, 23, 0.92);
+      backdrop-filter: blur(26px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      color: #f8fafc;
+    }
+
+    .gal-privacy-curtain.active {
+      display: flex;
+    }
+
+    .gal-curtain-card {
+      max-width: 440px;
+      padding: 28px;
+      border-radius: 20px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(59, 130, 246, 0.45);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+    }
+
+    @media print {
+      body {
+        display: none !important;
+      }
     }
 
     .gal-starter-surface {
@@ -330,11 +378,13 @@
       overflow: hidden;
     }
 
-    .gal-lb-media img {
+    .gal-lb-media img,
+    .gal-lb-media canvas {
       max-width: 100%;
       max-height: 82vh;
       object-fit: contain;
       display: block;
+      pointer-events: none;
     }
 
     .gal-lb-nav {
@@ -462,7 +512,10 @@
     <main style="max-width:1180px; margin:0 auto; padding:26px 24px 0;">
       <div style="margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
         <a href="index.html?reveal=1" class="btn btn-outline btn-sm" id="gal-back-btn" style="text-decoration:none;">← Back to Home</a>
-        <span class="mono" style="font-size:0.78rem; color:var(--ink-muted);">Click any photo to zoom · Use ← → keys in Lightbox</span>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span class="pill pill-emerald" style="font-size:0.74rem;">🛡 Privacy &amp; Anti-Capture Shield On</span>
+          <span class="mono" style="font-size:0.78rem; color:var(--ink-muted);">Click any photo to zoom · Use ← → keys in Lightbox</span>
+        </div>
       </div>
 
       <section class="gal-hero">
@@ -509,7 +562,7 @@
       <button type="button" class="gal-lb-close" id="gal-lb-close" aria-label="Close photo viewer">✕</button>
       <div class="gal-lb-media" id="gal-lb-media">
         <button type="button" class="gal-lb-nav gal-lb-prev" id="gal-lb-prev" aria-label="Previous photo">‹</button>
-        <img id="gal-lb-img" src="" alt="" />
+        <canvas id="gal-lb-canvas" aria-label="Protected Group Photo"></canvas>
         <button type="button" class="gal-lb-nav gal-lb-next" id="gal-lb-next" aria-label="Next photo">›</button>
       </div>
       <div class="gal-lb-side">
@@ -522,11 +575,23 @@
           <p id="gal-lb-caption" style="font-size:0.92rem; color:#cbd5e1; line-height:1.6; margin:0 0 14px;"></p>
           <div class="mono" id="gal-lb-meta" style="font-size:0.78rem; color:#93c5fd;"></div>
         </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap; border-top:1px solid rgba(148,163,184,0.2); padding-top:16px;">
-          <a id="gal-lb-open" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration:none; color:#f8fafc; border-color:rgba(255,255,255,0.25);">Open Original ↗</a>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; border-top:1px solid rgba(148,163,184,0.2); padding-top:16px;">
+          <span class="pill pill-emerald" style="font-size:0.74rem;">🛡 Protected View · Downloads Blocked</span>
           <button type="button" class="btn btn-primary btn-sm" id="gal-lb-next-btn">Next Photo →</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Privacy Curtain Overlay -->
+  <div class="gal-privacy-curtain" id="gal-privacy-curtain" role="alertdialog" aria-modal="true" aria-label="Gallery Privacy Protection">
+    <div class="gal-curtain-card">
+      <span class="pill pill-coral">Photo Privacy Shield Active</span>
+      <h3 style="margin:12px 0 8px; color:#ffffff;">Group Photos Protected</h3>
+      <p id="gal-curtain-msg" style="color:#cbd5e1; font-size:0.9rem; margin:0 0 16px;">
+        To protect member privacy, photos hide automatically when switching windows or triggering screen-capture shortcuts.
+      </p>
+      <button type="button" class="btn btn-primary btn-sm" id="gal-curtain-resume">Resume Protected View →</button>
     </div>
   </div>
 
@@ -739,11 +804,11 @@
             }
             return `
               <article class="gal-card ${span}" style="--gal-delay:${delay}ms;" data-idx="${idx}" tabindex="0" role="button" aria-label="View ${esc(item.title)}">
-                <img src="${esc(item.src)}" alt="${esc(item.title)}" loading="lazy" />
+                <canvas data-protected-src="${esc(item.src)}" aria-label="${esc(item.title)}"></canvas>
                 <div class="gal-overlay">
                   <div class="gal-top-badges">
                     <span class="gal-cat-pill">${esc(item.category)}</span>
-                    <span class="gal-zoom-pill">Zoom ↗</span>
+                    <span class="gal-zoom-pill">Protected Zoom ↗</span>
                   </div>
                   <div class="gal-meta">
                     <h3>${esc(item.title)}</h3>
@@ -759,6 +824,79 @@
             `;
           })
           .join('');
+
+        gridEl.querySelectorAll('canvas[data-protected-src]').forEach((cvs) => {
+          renderProtectedCanvas(cvs, cvs.getAttribute('data-protected-src'));
+        });
+      }
+
+      const bitmapCache = new Map();
+      async function loadProtectedBitmap(src) {
+        if (bitmapCache.has(src)) return bitmapCache.get(src);
+        const promise = (async () => {
+          const res = await fetch(src, {
+            headers: { 'X-Amp-Gallery-View': '1' },
+            cache: 'no-store',
+          });
+          if (!res.ok) throw new Error('Protected frame blocked');
+          const blob = await res.blob();
+          if (typeof createImageBitmap === 'function') {
+            return await createImageBitmap(blob);
+          }
+          const url = URL.createObjectURL(blob);
+          try {
+            return await new Promise((resolve, reject) => {
+              const img = new Image();
+              img.onload = () => resolve(img);
+              img.onerror = reject;
+              img.src = url;
+            });
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        })();
+        bitmapCache.set(src, promise);
+        return promise;
+      }
+
+      function paintWatermarkedBitmap(canvas, bmp) {
+        if (!canvas || !bmp) return;
+        const w = bmp.width || 800;
+        const h = bmp.height || 600;
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(bmp, 0, 0, w, h);
+
+        // Bake subtle protection watermark directly onto rendered canvas pixels
+        ctx.save();
+        ctx.globalAlpha = 0.16;
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.38)';
+        ctx.lineWidth = 2;
+        const fontSize = Math.max(14, Math.round(Math.min(w, h) * 0.036));
+        ctx.font = `700 ${fontSize}px sans-serif`;
+        ctx.translate(w / 2, h / 2);
+        ctx.rotate(-0.42);
+        const label = 'AMPRIORA · PROTECTED GROUP PHOTO';
+        const stepX = Math.max(260, fontSize * 15);
+        const stepY = Math.max(120, fontSize * 6);
+        for (let y = -h; y <= h; y += stepY) {
+          for (let x = -w; x <= w; x += stepX) {
+            ctx.strokeText(label, x, y);
+            ctx.fillText(label, x, y);
+          }
+        }
+        ctx.restore();
+      }
+
+      function renderProtectedCanvas(canvas, src) {
+        if (!canvas || !src) return;
+        loadProtectedBitmap(src)
+          .then((bmp) => paintWatermarkedBitmap(canvas, bmp))
+          .catch(() => {});
       }
 
       const lbEl = document.getElementById('gal-lightbox');
@@ -768,14 +906,12 @@
         if (!items.length) return;
         state.lbIndex = ((idx % items.length) + items.length) % items.length;
         const item = items[state.lbIndex];
-        document.getElementById('gal-lb-img').src = item.src;
-        document.getElementById('gal-lb-img').alt = item.title;
+        renderProtectedCanvas(document.getElementById('gal-lb-canvas'), item.src);
         document.getElementById('gal-lb-cat').textContent = item.category;
         document.getElementById('gal-lb-count').textContent = `${state.lbIndex + 1} / ${items.length}`;
         document.getElementById('gal-lb-title').textContent = item.title;
         document.getElementById('gal-lb-caption').textContent = item.caption || 'Shared moment from the AMPRIORA team.';
         document.getElementById('gal-lb-meta').textContent = `${item.date} · ${item.location}`;
-        document.getElementById('gal-lb-open').href = item.src;
         lbEl.classList.add('open');
         document.body.style.overflow = 'hidden';
       }
@@ -841,11 +977,82 @@
         if (e.target === lbEl) closeLightbox();
       });
       document.addEventListener('keydown', (e) => {
+        const k = String(e.key || '').toLowerCase();
+        const ctrl = Boolean(e.ctrlKey || e.metaKey);
+        const isCaptureOrDev =
+          e.key === 'PrintScreen' ||
+          e.key === 'F12' ||
+          (e.metaKey && e.shiftKey && ['3', '4', '5', 's'].includes(k)) ||
+          (ctrl && e.shiftKey && ['i', 'j', 'c', 'k', 's'].includes(k)) ||
+          (ctrl && ['s', 'p', 'u', 'c'].includes(k));
+        if (isCaptureOrDev) {
+          e.preventDefault();
+          e.stopPropagation();
+          activatePrivacyCurtain('Screen capture, printing, saving, and inspect shortcuts are disabled on Group Gallery.');
+          try { navigator.clipboard?.writeText?.('').catch(() => {}); } catch (_) {}
+          return;
+        }
         if (!lbEl.classList.contains('open')) return;
         if (e.key === 'Escape') closeLightbox();
         if (e.key === 'ArrowLeft') stepLightbox(-1);
         if (e.key === 'ArrowRight') stepLightbox(1);
+      }, true);
+
+      document.addEventListener('keyup', (e) => {
+        if (e.key === 'PrintScreen') {
+          activatePrivacyCurtain('Screen capture shortcut blocked to protect member privacy.');
+          try { navigator.clipboard?.writeText?.('').catch(() => {}); } catch (_) {}
+        }
+      }, true);
+
+      // Privacy Shield: anti-save, anti-drag, anti-print, focus curtain & getDisplayMedia guard
+      document.body.classList.add('gal-protected');
+      const curtainEl = document.getElementById('gal-privacy-curtain');
+      const curtainMsg = document.getElementById('gal-curtain-msg');
+      let curtainTimer = null;
+
+      function activatePrivacyCurtain(msg, sticky = false) {
+        if (curtainMsg && msg) curtainMsg.textContent = msg;
+        document.body.classList.add('gal-shielded');
+        if (curtainEl) curtainEl.classList.add('active');
+        if (curtainTimer) clearTimeout(curtainTimer);
+        if (!sticky) {
+          curtainTimer = setTimeout(() => {
+            if (!document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus())) {
+              deactivatePrivacyCurtain();
+            }
+          }, 2200);
+        }
+      }
+
+      function deactivatePrivacyCurtain() {
+        document.body.classList.remove('gal-shielded');
+        if (curtainEl) curtainEl.classList.remove('active');
+      }
+
+      document.getElementById('gal-curtain-resume').addEventListener('click', deactivatePrivacyCurtain);
+      window.addEventListener('blur', () => activatePrivacyCurtain('Photos hidden automatically while window is unfocused or capture tools open.', true));
+      window.addEventListener('focus', () => {
+        if (!document.hidden) deactivatePrivacyCurtain();
       });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) activatePrivacyCurtain('Photos hidden automatically while tab is inactive.', true);
+      });
+      ['contextmenu', 'dragstart', 'selectstart', 'copy', 'cut', 'beforeprint'].forEach((evName) => {
+        document.addEventListener(evName, (ev) => {
+          if (evName === 'selectstart' && ev.target && ev.target.id === 'gal-search') return;
+          ev.preventDefault();
+          if (evName === 'beforeprint') activatePrivacyCurtain('Printing and PDF saving of Group Gallery photos are disabled.');
+        });
+      });
+      if (navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
+        try {
+          navigator.mediaDevices.getDisplayMedia = () => {
+            activatePrivacyCurtain('Browser screen recording is blocked on Group Gallery.');
+            return Promise.reject(new DOMException('Screen recording is disabled on AMPRIORA Group Gallery.', 'NotAllowedError'));
+          };
+        } catch (_) {}
+      }
 
       loadPhotos();
     })();

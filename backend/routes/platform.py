@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import io
 import json
+import mimetypes
 import re
 import time
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from config import FRONTEND_DIR, settings
@@ -1414,7 +1416,7 @@ def list_group_gallery() -> dict:
             photos.append(
                 {
                     "file": item.name,
-                    "src": f"/images/gallery/{item.name}",
+                    "src": f"/api/gallery/frame/{item.name}",
                     "title": str(meta.get("title") or _humanize_gallery_title(item.name)),
                     "category": str(meta.get("category") or "Team & Builders"),
                     "date": str(meta.get("date") or "2026"),
@@ -1429,6 +1431,58 @@ def list_group_gallery() -> dict:
     # Sort by explicit order first, then featured, then filename
     photos.sort(key=lambda p: (p["order"], 0 if p["featured"] else 1, p["file"].lower()))
     return {"photos": photos, "count": len(photos)}
+
+
+@router.get("/gallery/frame/{filename}")
+def get_protected_gallery_frame(filename: str, request: Request):
+    """Serve gallery frames only to in-page canvas viewer, stripping EXIF/GPS metadata."""
+    if request.headers.get("x-amp-gallery-view") != "1" or request.headers.get("sec-fetch-mode") == "navigate":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Direct photo downloads are blocked. Open Group Gallery to view protected photos.",
+        )
+
+    gallery_root = (FRONTEND_DIR / "images" / "gallery").resolve()
+    safe_name = Path(filename).name
+    target = (gallery_root / safe_name).resolve()
+    if (
+        not safe_name
+        or safe_name.startswith(".")
+        or target.parent != gallery_root
+        or not target.exists()
+        or not target.is_file()
+        or target.suffix.lower() not in _GALLERY_EXTS
+    ):
+        raise HTTPException(status_code=404, detail="Photo not found.")
+
+    mime, _ = mimetypes.guess_type(str(target))
+    raw_bytes = target.read_bytes()
+    # Strip EXIF, GPS, camera model, and comment metadata on the fly
+    if target.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
+        try:
+            from PIL import Image, ImageOps
+
+            with Image.open(io.BytesIO(raw_bytes)) as img:
+                clean = ImageOps.exif_transpose(img)
+                out_buf = io.BytesIO()
+                fmt = "JPEG" if target.suffix.lower() in {".jpg", ".jpeg"} else target.suffix.lstrip(".").upper()
+                if fmt == "JPEG" and clean.mode not in ("RGB", "L"):
+                    clean = clean.convert("RGB")
+                clean.save(out_buf, format=fmt, quality=92)
+                raw_bytes = out_buf.getvalue()
+        except Exception:
+            pass
+
+    return Response(
+        content=raw_bytes,
+        media_type=mime or "image/jpeg",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline",
+        },
+    )
 
 
 @router.get("/admin/proctor-logs")
