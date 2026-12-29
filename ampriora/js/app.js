@@ -754,8 +754,9 @@ window.AMPRIORA_UI = (function () {
             ensureGalleryPreviewLoaded();
             const G = window.AMPRIORA_GALLERY || { STARTER_SLOTS: [] };
             const realPhotos = galleryPreviewState.photos || [];
-            const cards = (realPhotos.length ? realPhotos : (G.STARTER_SLOTS || [])).slice(0, 5);
+            const cards = (realPhotos.length ? realPhotos : (G.STARTER_SLOTS || [])).slice(0, 6);
             const hasReal = realPhotos.length > 0;
+            const mosaicClass = cards.length >= 6 ? 'mosaic-6' : (cards.length === 4 ? 'mosaic-4' : '');
             return `
               <div class="amp-gallery-preview-wrap" id="group-gallery">
                 <div class="amp-gallery-preview-head">
@@ -770,7 +771,7 @@ window.AMPRIORA_UI = (function () {
                     ${hasReal ? `Explore All ${realPhotos.length} Photos →` : 'Open Group Gallery →'}
                   </a>
                 </div>
-                <div class="amp-gallery-preview-grid">
+                <div class="amp-gallery-preview-grid ${mosaicClass}">
                   ${cards
                     .map((item) => {
                       if (!hasReal) {

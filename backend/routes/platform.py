@@ -1421,9 +1421,11 @@ def list_group_gallery() -> dict:
                     "location": str(meta.get("location") or "AMPRIORA"),
                     "caption": str(meta.get("caption") or "Shared memory from the AMPRIORA team."),
                     "featured": bool(meta.get("featured", False)),
+                    "layout": str(meta.get("layout") or ""),
+                    "order": int(meta.get("order")) if str(meta.get("order", "")).isdigit() else 999,
                 }
             )
 
-    # Sort featured first, preserving filename order within each group
-    photos.sort(key=lambda p: (0 if p["featured"] else 1, p["file"].lower()))
+    # Sort by explicit order first, then featured, then filename
+    photos.sort(key=lambda p: (p["order"], 0 if p["featured"] else 1, p["file"].lower()))
     return {"photos": photos, "count": len(photos)}

@@ -1,10 +1,62 @@
 {
-  "_example_group_photo.jpg": {
-    "title": "AMPRIORA Core Builders",
+  "summit-26-team.jpg": {
+    "title": "Summit '26 Crew at the Entrance Arch",
     "category": "Team & Builders",
-    "date": "December 2026",
-    "location": "Campus Innovation Hub",
-    "caption": "Planning the AMPRIORA career trajectory platform and AI coach experience together.",
-    "featured": true
+    "date": "2026",
+    "location": "Summit '26 Venue",
+    "caption": "Our builders gathered at the Summit '26 gate ready for the tech showcase and live demos.",
+    "featured": true,
+    "layout": "tall",
+    "order": 1
+  },
+  "team-booth-showcase.jpg": {
+    "title": "AMPRIORA Live Exhibition Booth",
+    "category": "Events & Seminars",
+    "date": "2026",
+    "location": "Exhibition Pavilion",
+    "caption": "Full team presenting AMPRIORA at our exhibition desk alongside mentors and evaluators.",
+    "featured": true,
+    "layout": "wide",
+    "order": 2
+  },
+  "valedictory-ceremony.jpg": {
+    "title": "Valedictory Ceremony & Certificate",
+    "category": "Events & Seminars",
+    "date": "October 2026",
+    "location": "Main Auditorium",
+    "caption": "Receiving recognition on stage at the Valedictory Ceremony — Ideas, Innovation & Impact.",
+    "featured": false,
+    "layout": "wide",
+    "order": 3
+  },
+  "aavishkar-district-level.jpg": {
+    "title": "Aavishkar Student Research Convention",
+    "category": "Hackathons",
+    "date": "2026",
+    "location": "SSGMCE Shegaon · SGBAU",
+    "caption": "Representing at Aavishkar Phase II (District Level), Sant Gadge Baba Amravati University.",
+    "featured": false,
+    "layout": "tall",
+    "order": 4
+  },
+  "summit-26-arch-group.jpg": {
+    "title": "Team Reunion Under Summit '26 Lights",
+    "category": "Behind the Scenes",
+    "date": "2026",
+    "location": "Summit '26 Campus",
+    "caption": "Candid evening group memory with the core squad before wrapping up Day 1.",
+    "featured": false,
+    "layout": "tall",
+    "order": 5
+  },
+  "exhibition-team-booth.jpg": {
+    "title": "AMPRIORA Builders & Guest Mentor",
+    "category": "Team & Builders",
+    "date": "2026",
+    "location": "Showcase Arena",
+    "caption": "Complete 9-member team with our guest mentor after pitching AMPRIORA live at the booth.",
+    "featured": true,
+    "layout": "feature",
+    "order": 6
   }
 }
