@@ -3391,19 +3391,30 @@ ${gapLines}
     `;
   }
 
+  function _getActiveRoleProfile(st) {
+    const role = st?.authRole || 'student';
+    if (role === 'admin') return { role: 'admin', name: st.adminProfile?.name || 'Admin' };
+    if (role === 'recruiter') return { role: 'recruiter', name: st.recruiterProfile?.name || 'Recruiter' };
+    if (role === 'mentor') return { role: 'mentor', name: st.mentorProfile?.name || 'Mentor' };
+    return { role: 'student', name: st.profile?.name || '' };
+  }
+
   function openAICoachModal(defaultMode = 'career_coach', prefillPrompt = '', extraContext = '') {
     const st = S.get();
-    const role = st.authRole || 'student';
+    const { role, name: activeName } = _getActiveRoleProfile(st);
     const company = S.getDreamCompany();
     const readiness = S.computeReadiness(company);
     const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
     const cal = st.profile?.calibration || null;
     const defaultPrompt = prefillPrompt || '';
-    const activeName = role === 'mentor' ? st.mentorProfile?.name : st.profile?.name;
     const firstName = st.isAuthenticated && activeName ? String(activeName).trim().split(/\s+/)[0] : '';
     const welcomeTitle = firstName ? `Hi ${firstName}! How can I assist you today?` : 'Hi! How can I assist you today?';
     const welcomeDesc =
-      role === 'mentor'
+      role === 'admin'
+        ? 'Your AI Admin Operations Coach is ready — ask about platform analytics, mentor/recruiter approvals, moderation, or announcements.'
+        : role === 'recruiter'
+        ? 'Your AI Hiring & Talent Coach is ready — ask about writing role descriptions, screening verified skills, or evaluating applicants.'
+        : role === 'mentor'
         ? 'Your AI Mentor Coach is ready — ask for project review rubrics, session feedback ideas, or student guidance.'
         : readiness.hasTarget
         ? `Your AI Career Coach is ready — ask about your ${company.company} roadmap, coding or domain concepts, resume bullets, or paste a draft answer for instant feedback.`
@@ -3411,8 +3422,15 @@ ${gapLines}
 
     let autoContext = extraContext;
     if (!autoContext) {
-      if (role === 'mentor') {
-        autoContext = `Role: mentor | Candidate: ${st.mentorProfile?.name || 'Mentor'} | Domain: ${st.mentorProfile?.domain || 'Multi-Domain'} | Skills: ${(st.mentorProfile?.expertise || []).join(', ') || 'Mentoring'}`;
+      if (role === 'admin') {
+        const usersCount = (st.adminData?.users || []).length;
+        const pendingM = (st.adminData?.mentorApplications || []).filter((a) => a.status === 'Pending').length;
+        const pendingR = (st.adminData?.recruiterApplications || []).filter((a) => a.status === 'Pending').length;
+        autoContext = `Role: admin | Name: ${activeName} | Users: ${usersCount} | Pending Mentors: ${pendingM} | Pending Recruiters: ${pendingR} | Postings: ${(st.postedOpportunities || []).length}`;
+      } else if (role === 'recruiter') {
+        autoContext = `Role: recruiter | Name: ${activeName} | Organization: ${st.recruiterProfile?.org || 'Partner Org'} | Domain: ${st.recruiterProfile?.domain || 'Tech'} | Applicants: ${(st.recruiterData?.applicants || []).length}`;
+      } else if (role === 'mentor') {
+        autoContext = `Role: mentor | Candidate: ${activeName} | Domain: ${st.mentorProfile?.domain || 'Multi-Domain'} | Skills: ${(st.mentorProfile?.expertise || []).join(', ') || 'Mentoring'}`;
       } else {
         const verifiedNames = (st.profile.skills || []).filter((s) => s.verified).map((s) => s.name).join(', ') || 'None yet';
         const projNames = (st.profile.projects || []).slice(0, 3).map((p) => p.title).join(', ') || 'None yet';
@@ -3421,7 +3439,7 @@ ${gapLines}
           ? `${cal.timeline || '1_to_3m'}, ${cal.weekly_hours || st.profile.weeklyStudyHours || 10}h/week, blocker: ${cal.primary_blocker || 'projects_proof'}`
           : 'not calibrated yet';
         autoContext =
-          `Role: student | Candidate: ${st.profile.name} | Skills: ${(st.profile.skills || []).map((s) => `${s.name} (${s.level}%)`).join(', ') || 'None yet'} | ` +
+          `Role: student | Candidate: ${activeName || st.profile.name} | Skills: ${(st.profile.skills || []).map((s) => `${s.name} (${s.level}%)`).join(', ') || 'None yet'} | ` +
           `Verified Badges: ${verifiedNames} | Projects: ${projNames} | Experience: ${expNames} | ` +
           `Target: ${readiness.hasTarget ? `${company.company} - ${company.role} (${readiness.overallPct}% fit, sector: ${company.sector || 'Tech'})` : 'Not selected yet'} | Calibration: ${calText}`;
       }
@@ -3680,6 +3698,15 @@ ${gapLines}
     'mentor-mentees': { label: 'Student Directory', view: 'mentor-mentees', mentorOnly: true, icon: 'users' },
     'mentor-reviews': { label: 'Review Queue', view: 'mentor-reviews', mentorOnly: true, icon: 'clipboard' },
     'mentor-sessions': { label: '1-on-1 Sessions', view: 'mentor-sessions', mentorOnly: true, icon: 'calendar' },
+    'recruiter-dashboard': { label: 'Recruiter Home', view: 'recruiter-dashboard', recruiterOnly: true, icon: 'home' },
+    'recruiter-postings': { label: 'My Job Postings', view: 'recruiter-postings', recruiterOnly: true, icon: 'briefcase' },
+    'recruiter-applicants': { label: 'Applicant Pipeline', view: 'recruiter-applicants', recruiterOnly: true, icon: 'clipboard' },
+    'recruiter-talent': { label: 'Talent Discovery', view: 'recruiter-talent', recruiterOnly: true, icon: 'users' },
+    'recruiter-profile': { label: 'Company Profile', view: 'recruiter-profile', recruiterOnly: true, icon: 'user' },
+    'admin-dashboard': { label: 'Admin Overview', view: 'admin-dashboard', adminOnly: true, icon: 'shield' },
+    'admin-users': { label: 'Users & Mentors', view: 'admin-users', adminOnly: true, icon: 'users' },
+    'admin-content': { label: 'Jobs & Content', view: 'admin-content', adminOnly: true, icon: 'briefcase' },
+    'admin-announcements': { label: 'Announcements', view: 'admin-announcements', adminOnly: true, icon: 'bell' },
     'forgot-password': { label: 'Reset Password', special: 'forgot-password', icon: 'shield' },
     'ai-coach': { label: 'Open Career AI Coach', special: 'ai-coach', icon: 'sparkles' }
   };
@@ -3747,6 +3774,14 @@ ${gapLines}
         toast('That section is for Mentor accounts.');
         return;
       }
+      if (cfg.recruiterOnly && st.authRole !== 'recruiter') {
+        toast('That section is for Recruiter accounts.');
+        return;
+      }
+      if (cfg.adminOnly && st.authRole !== 'admin') {
+        toast('That section is for Admin accounts.');
+        return;
+      }
       navigate(cfg.view);
       if (window.innerWidth <= 640) {
         siteAssistantOpen = false;
@@ -3784,6 +3819,10 @@ ${gapLines}
     if (!actions.length) {
       const fallbackTargets = !st.isAuthenticated
         ? ['signup', 'login']
+        : st.authRole === 'admin'
+        ? ['admin-dashboard', 'admin-users']
+        : st.authRole === 'recruiter'
+        ? ['recruiter-postings', 'recruiter-applicants']
         : st.authRole === 'mentor'
         ? ['mentor-reviews', 'mentor-sessions']
         : ['dashboard', 'dream-track'];
@@ -3797,18 +3836,31 @@ ${gapLines}
 
   function _buildSiteAssistantContext(st) {
     if (!st.isAuthenticated) {
-      return `Role: guest | Current Page: ${st.publicPage || 'landing'} | Has Account Options: Student (6-digit Email OTP on Signup + Resume + One-Time Quick Setup) or Mentor`;
+      return `Role: guest | Current Page: ${st.publicPage || 'landing'} | Has Account Options: Student (6-digit Email OTP on Signup + Resume + One-Time Quick Setup), Mentor, or Recruiter`;
     }
-    if (st.authRole === 'mentor') {
-      return `Role: mentor | Current View: ${st.currentView || 'mentor-dashboard'} | Name: ${st.mentorProfile?.name || 'Mentor'} | Domain: ${st.mentorProfile?.domain || 'Multi-Domain'}`;
+    const { role, name } = _getActiveRoleProfile(st);
+    if (role === 'admin') {
+      return `Role: admin | Current View: ${st.currentView || 'admin-dashboard'} | Name: ${name} | Users: ${(st.adminData?.users || []).length}`;
+    }
+    if (role === 'recruiter') {
+      return `Role: recruiter | Current View: ${st.currentView || 'recruiter-dashboard'} | Name: ${name} | Org: ${st.recruiterProfile?.org || 'Company'}`;
+    }
+    if (role === 'mentor') {
+      return `Role: mentor | Current View: ${st.currentView || 'mentor-dashboard'} | Name: ${name} | Domain: ${st.mentorProfile?.domain || 'Multi-Domain'}`;
     }
     const company = S.getDreamCompany();
     const readiness = S.computeReadiness(company);
-    return `Role: student | Current View: ${st.currentView || 'dashboard'} | Name: ${st.profile?.name || 'Student'} | Skills: ${(st.profile?.skills || []).length} | Calibrated: ${Boolean(st.profile?.calibrationCompleted)} | Target: ${readiness.hasTarget ? `${company.company} (${readiness.overallPct}% fit)` : 'Not selected yet'}`;
+    return `Role: student | Current View: ${st.currentView || 'dashboard'} | Name: ${name || 'Student'} | Skills: ${(st.profile?.skills || []).length} | Calibrated: ${Boolean(st.profile?.calibrationCompleted)} | Target: ${readiness.hasTarget ? `${company.company} (${readiness.overallPct}% fit)` : 'Not selected yet'}`;
   }
 
   function _buildOfflineSiteGuideReply(prompt, st) {
     const low = (prompt || '').toLowerCase();
+    if (st.isAuthenticated && st.authRole === 'admin') {
+      return `### Admin Quick Guide\n1. **Admin Overview** tracks Student Conversion Funnel, Domain Pulse, Top Verified Talent, and pending Mentor/Recruiter approvals.\n2. **Users, Mentors & Team Admins** manages account access and lets you add teammates via **+ Add Team Admin**.\n3. **Jobs & Content** and **Announcements** moderate postings and broadcast platform notices.\n[[NAV:admin-dashboard|Admin Overview]] [[NAV:admin-users|Users & Team Admins]] [[NAV:admin-announcements|Announcements]]`;
+    }
+    if (st.isAuthenticated && st.authRole === 'recruiter') {
+      return `### Recruiter Quick Guide\n1. **My Job Postings** publishes new company jobs/internships labeled **Posted by Your Name (Recruiter)**.\n2. **Applicant Pipeline** shows candidates who applied along with their verified badges and QR portfolio.\n3. **Talent Discovery** lets you scout verified students and message them directly.\n[[NAV:recruiter-postings|My Job Postings]] [[NAV:recruiter-applicants|Applicant Pipeline]] [[NAV:recruiter-talent|Talent Discovery]]`;
+    }
     if (/(calibrat|setup\s+questions|questions\s+page|first\s+time|returning|again\s+after\s+log)/.test(low)) {
       return `### How One-Time Setup Questions Work\n1. **First-time students** who upload a resume during initial onboarding see **Quick Setup Questions** once so AMPRIORA tailors their Career Goal roadmap.\n2. **Returning students** who sign out and log back in — or already calibrated — skip questions and enter **Dashboard** straight away with saved resume and skills intact.\n3. Re-uploading a resume later inside **My Profile** updates skills in place without sending you back to questions.\n[[NAV:dashboard|Open Dashboard]] [[NAV:profile|My Profile]]`;
     }
@@ -3937,6 +3989,10 @@ ${gapLines}
     if (subEl) {
       if (!st.isAuthenticated) {
         subEl.textContent = 'Visitor Helper · Setup & Navigation';
+      } else if (st.authRole === 'admin') {
+        subEl.textContent = 'Admin Helper · Approvals & Analytics';
+      } else if (st.authRole === 'recruiter') {
+        subEl.textContent = 'Recruiter Helper · Jobs & Candidates';
       } else if (st.authRole === 'mentor') {
         subEl.textContent = 'Mentor Helper · Reviews & Sessions';
       } else {
@@ -3953,11 +4009,15 @@ ${gapLines}
     const bodyEl = document.getElementById('site-ai-body');
     if (!bodyEl) return;
 
-    const activeUserName = st.authRole === 'mentor' ? st.mentorProfile?.name : st.profile?.name;
+    const { name: activeUserName } = _getActiveRoleProfile(st);
     const guideFirstName = st.isAuthenticated && activeUserName ? String(activeUserName).trim().split(/\s+/)[0] : '';
     const guideHeadline = guideFirstName ? `Hi ${guideFirstName}! How can I assist you?` : 'Hi! How can I assist you?';
     const guideDesc = !st.isAuthenticated
       ? 'I can help you create your account, log in, upload your resume, or explore how AMPRIORA works — and give you instant buttons to jump right there.'
+      : st.authRole === 'admin'
+      ? 'Ask me where to approve mentors/recruiters, add Team Admins, export CSV reports, or publish platform announcements.'
+      : st.authRole === 'recruiter'
+      ? 'Ask me where to post jobs, review your applicant pipeline, scout verified students, or message candidates.'
       : st.authRole === 'mentor'
       ? 'Ask me where to review student 48h Mini Projects, manage 1-on-1 sessions, or post opportunities.'
       : 'Ask me where anything is — your resume, career roadmap, skill tests, interview practice, 30s pitch, or QR portfolio — and jump right there in one click.';

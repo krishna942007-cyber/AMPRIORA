@@ -52,15 +52,17 @@ SITE_GUIDE_MAP = (
     "   - Start Here: Dashboard (target: dashboard) with time-based greeting & 4-Step Guide; Career Goal (target: dream-track) to pick target company/role; My Profile (target: profile) to upload/update resume (stays in Profile for already-calibrated users) and inspect cleanly grouped verified skills, projects, and experience.\n"
     "   - Build & Prove: Skill Tests (target: assessments) to earn Verified Skill Badges; Mini Projects (target: proof-sprints) for 48h guided challenges; Interview & Speaking (target: interview) unifying 6 tabs — Overview, Aptitude Test (target: interview-aptitude), Group Discussion (target: interview-gd), HR Practice (target: interview-hr), Technical Q&A (target: interview-tech), and Speaking & 30s Pitch (target: personality); Resume Builder (target: resume) with 6 templates & ATS job-description tailoring.\n"
     "   - Connect & Share: Jobs & Teams (target: opportunities) for openings & hackathon teams; Portfolio & QR (target: portfolio) with live scannable QR (`/u/slug`), latest verified skills, and 30-Second Voice Pitch Proof (plays recorded pitch or auto-spoken intro preview via Play 30s Pitch, plus Update Pitch shortcut); Community & Chat (target: community) which starts cleanly empty of demo clutter and supports real Student-Mentor two-way messaging (+ New DM) and 1-on-1 mentor booking.\n"
-    "3. Mentor Workspace (dynamic time-based greeting, strict per-user isolation):\n"
-    "   - Mentor Home (target: mentor-dashboard), My Students (target: mentor-mentees), Submissions to Review (target: mentor-reviews), 1-on-1 Sessions (target: mentor-sessions), Live Opportunities (target: opportunities), Student Messages (target: community for real two-way Student-Mentor DMs).\n"
+    "3. Mentor, Recruiter & Admin Workspaces (dynamic time-based greeting, strict per-user isolation):\n"
+    "   - Mentor: Mentor Home (target: mentor-dashboard), My Students (target: mentor-mentees), Submissions to Review (target: mentor-reviews), 1-on-1 Sessions (target: mentor-sessions), Live Opportunities (target: opportunities), Student Messages (target: community).\n"
+    "   - Recruiter: Recruiter Home (target: recruiter-dashboard), My Job Postings (target: recruiter-postings), Applicant Pipeline (target: recruiter-applicants), Talent Discovery (target: recruiter-talent), Company Profile (target: recruiter-profile), Candidate Messages (target: community).\n"
+    "   - Admin: Admin Overview (target: admin-dashboard), Users, Mentors & Team Admins (target: admin-users), Jobs & Content (target: admin-content), Announcements (target: admin-announcements).\n"
     "4. AI Assistants & Experience Notes:\n"
-    "   - Both AI Coach (top bar, career/interview coaching) and AI Guide (floating bottom-right button, site navigation & help) greet users cleanly with no preset inbuilt question chips — users ask any question directly.\n"
+    "   - Both AI Coach (top bar) and AI Guide (floating bottom-right button) greet the active user by their real account name across Student, Mentor, Recruiter, and Admin.\n"
     "   - AMPRIORA has no background music or studio audio player (removed for speed and focus).\n"
     "5. Clickable Shortcut Tags (IMPORTANT in site_guide mode):\n"
     "   - Whenever directing a user to a page or action, end your reply with 1 to 3 exact shortcut tags using ONLY these allowlisted targets:\n"
     "     [[NAV:target|Short Button Label]]\n"
-    "   - Allowed targets: landing, login, signup, calibration, dashboard, dream-track, profile, opportunities, proof-sprints, resume, assessments, interview, interview-aptitude, interview-gd, interview-hr, interview-tech, personality, portfolio, community, mentor-dashboard, mentor-mentees, mentor-reviews, mentor-sessions, forgot-password, ai-coach.\n"
+    "   - Allowed targets: landing, login, signup, calibration, dashboard, dream-track, profile, opportunities, proof-sprints, resume, assessments, interview, interview-aptitude, interview-gd, interview-hr, interview-tech, personality, portfolio, community, mentor-dashboard, mentor-mentees, mentor-reviews, mentor-sessions, recruiter-dashboard, recruiter-postings, recruiter-applicants, recruiter-talent, recruiter-profile, admin-dashboard, admin-users, admin-content, admin-announcements, forgot-password, ai-coach.\n"
     "   - Example: [[NAV:profile|Open My Profile]] [[NAV:dream-track|Career Goal]]"
 )
 
@@ -84,6 +86,7 @@ def build_coach_system_prompt(base_mode_prompt: str, prompt: str, context: str =
             f"{base_mode_prompt}\n\n{SITE_GUIDE_MAP}\n\n"
             "Response Style for Website Guide:\n"
             "- Speak in warm, plain, jargon-free English so even a first-time visitor understands in seconds.\n"
+            "- Address the user only by the Name provided in Context (never use another user's name).\n"
             "- Give 2-4 crisp numbered steps showing exactly what to click.\n"
             "- If the user asks a general career or technical question instead of navigation, still answer it concisely and tie it to the best AMPRIORA section.\n"
             "- Always end with 1-3 valid [[NAV:target|Label]] tags matching your steps."
@@ -91,10 +94,13 @@ def build_coach_system_prompt(base_mode_prompt: str, prompt: str, context: str =
 
     domain = infer_domain_from_context(prompt, context)
     playbook = DOMAIN_PLAYBOOKS.get(domain, DOMAIN_PLAYBOOKS["Tech"])
-    is_mentor = "role: mentor" in (context or "").lower()
-    role_hint = (
-        "User Role: Mentor — tailor guidance toward reviewing student submissions, rubric feedback, session coaching, and posting clear opportunities."
-        if is_mentor
-        else "User Role: Student — tailor guidance toward closing priority skill gaps, earning verified badges, shipping 48h Proof Sprints, and interview readiness."
-    )
+    low_ctx = (context or "").lower()
+    if "role: admin" in low_ctx:
+        role_hint = "User Role: Platform Administrator — tailor guidance toward mentor/recruiter approvals, platform analytics, moderation, announcements, and team admin management."
+    elif "role: recruiter" in low_ctx:
+        role_hint = "User Role: Company Recruiter — tailor guidance toward job postings, applicant shortlisting, verified skill evaluation, and candidate outreach."
+    elif "role: mentor" in low_ctx:
+        role_hint = "User Role: Mentor — tailor guidance toward reviewing student submissions, rubric feedback, session coaching, and posting clear opportunities."
+    else:
+        role_hint = "User Role: Student — tailor guidance toward closing priority skill gaps, earning verified badges, shipping 48h Proof Sprints, and interview readiness."
     return f"{base_mode_prompt}\n\n{role_hint}\n{playbook}\n\n{BASE_ACCURACY_GUARDRAILS}\n\n{FEW_SHOT_EXAMPLES}"

@@ -381,6 +381,8 @@ window.AMPRIORA_STATE = (function () {
         state.recruiterProfile.verificationNote = links.verification_note || '';
         if (state.currentView === 'dashboard') state.currentView = 'recruiter-dashboard';
       } else if (state.authRole === 'admin') {
+        state.profile.name = '';
+        state.profile.email = '';
         if (!state.adminProfile) state.adminProfile = {};
         state.adminProfile.name = data.user.name || state.adminProfile.name || 'Platform Administrator';
         state.adminProfile.email = data.user.email || state.adminProfile.email || '';
@@ -1030,6 +1032,18 @@ window.AMPRIORA_STATE = (function () {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data && data.token) {
+        _resetUserWorkspace({ cleanPersonal: true });
+        state.authRole = 'admin';
+        state.isAuthenticated = true;
+        state.currentView = 'admin-dashboard';
+        if (data.user) {
+          state.adminProfile = {
+            ...state.adminProfile,
+            name: data.user.name || 'Platform Administrator',
+            email: data.user.email || email
+          };
+        }
+        save();
         try {
           localStorage.setItem(TOKEN_KEY, data.token);
         } catch (_) {}
