@@ -5279,7 +5279,7 @@ window.AMPRIORA_STATE = (function () {
     notify();
   }
 
-  function toggleMentorSession(sessionId, notes = '', action = 'toggle') {
+  function toggleMentorSession(sessionId, notes = '', action = 'toggle', scheduledSlot = '', mode = '') {
     const sess = (state.mentorData?.sessions || []).find((s) => s.id === sessionId);
     if (!sess) return;
     if (action === 'approve') sess.status = 'Confirmed';
@@ -5287,10 +5287,21 @@ window.AMPRIORA_STATE = (function () {
     else if (action === 'reopen') sess.status = 'Confirmed';
     else sess.status = sess.status === 'Completed' ? 'Confirmed' : sess.status === 'Pending' ? 'Confirmed' : 'Completed';
     if (notes && notes.trim()) sess.notes = notes.trim();
+    if (scheduledSlot && scheduledSlot.trim()) sess.time = scheduledSlot.trim();
+    if (mode && mode.trim()) sess.mode = mode.trim();
     if (sess.status === 'Completed') {
       state.mentorProfile.sessionsCompleted = (state.mentorProfile.sessionsCompleted || 0) + 1;
     }
-    _apiPost(`/mentor/sessions/${encodeURIComponent(sessionId)}`, { action, notes: sess.notes || '' }, 'PATCH');
+    _apiPost(
+      `/mentor/sessions/${encodeURIComponent(sessionId)}`,
+      {
+        action,
+        notes: sess.notes || '',
+        scheduled_slot: scheduledSlot ? scheduledSlot.trim() : '',
+        mode: mode ? mode.trim() : ''
+      },
+      'PATCH'
+    );
     notify();
   }
 
@@ -5339,7 +5350,7 @@ window.AMPRIORA_STATE = (function () {
       status: 'Pending'
     });
     state.activityLog.unshift({
-      text: `Requested 1-on-1 session with ${mentorName || 'Mentor'}: ${topic}`,
+      text: `Selected preferred mentor ${mentorName || 'Mentor'}: ${topic}`,
       time: 'Just now',
       type: 'roadmap'
     });

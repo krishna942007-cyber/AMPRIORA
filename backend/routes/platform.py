@@ -83,6 +83,8 @@ class MentorSessionInput(BaseModel):
 class MentorSessionPatchInput(BaseModel):
     action: str = "toggle"  # toggle | approve | complete | reopen
     notes: str = ""
+    scheduled_slot: str = ""
+    mode: str = ""
 
 
 class StudentBookSessionInput(BaseModel):
@@ -487,7 +489,7 @@ def toggle_mentor_session_status(
     user: dict = Depends(require_roles("mentor", "admin")),
 ) -> dict:
     row = fetch_one(
-        "SELECT id, mentor_user_id, status, mentor_notes FROM mentor_sessions WHERE id = %s",
+        "SELECT id, mentor_user_id, status, mentor_notes, scheduled_slot, mode FROM mentor_sessions WHERE id = %s",
         (session_id,),
     )
     if not row:
@@ -505,11 +507,13 @@ def toggle_mentor_session_status(
     else:
         next_status = "Confirmed" if cur_status == "Completed" else "Completed" if cur_status in ("Confirmed", "Upcoming") else "Confirmed"
     notes = (payload.notes.strip()[:2000] if payload and payload.notes else (row.get("mentor_notes") or ""))
+    scheduled_slot = (payload.scheduled_slot.strip()[:120] if payload and payload.scheduled_slot and payload.scheduled_slot.strip() else (row.get("scheduled_slot") or ""))
+    mode = (payload.mode.strip()[:120] if payload and payload.mode and payload.mode.strip() else (row.get("mode") or ""))
     execute(
-        "UPDATE mentor_sessions SET status = %s, mentor_notes = %s WHERE id = %s",
-        (next_status, notes, session_id),
+        "UPDATE mentor_sessions SET status = %s, mentor_notes = %s, scheduled_slot = %s, mode = %s WHERE id = %s",
+        (next_status, notes, scheduled_slot, mode, session_id),
     )
-    return {"ok": True, "status": next_status, "mentor_notes": notes}
+    return {"ok": True, "status": next_status, "mentor_notes": notes, "scheduled_slot": scheduled_slot, "mode": mode}
 
 
 @router.post("/student/book-session", status_code=status.HTTP_201_CREATED)

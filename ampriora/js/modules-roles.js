@@ -855,7 +855,7 @@ window.AMPRIORA_ROLES = (function () {
                 s.status === 'Completed'
                   ? `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.toggleSession('${esc(s.id)}', 'reopen')">Reopen Session</button>`
                   : s.status === 'Pending'
-                    ? `<button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.toggleSession('${esc(s.id)}', 'approve')">Approve Slot ✓</button>`
+                    ? `<button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.openArrangeSessionModal('${esc(s.id)}')">Arrange &amp; Confirm Slot ✓</button>`
                     : `<button class="btn btn-lime btn-sm" onclick="AMPRIORA_ROLES.openCompleteSessionModal('${esc(s.id)}')">Mark Completed ✓</button>`
               }
             </div>
@@ -2389,6 +2389,54 @@ window.AMPRIORA_ROLES = (function () {
       setVal('am-target', rs.headline || 'Career Readiness Track');
       const gapEl = document.getElementById('am-gap');
       if (gapEl && !gapEl.value) gapEl.value = 'Skill Verification & Mini Project';
+    },
+    openArrangeSessionModal: (sessionId) => {
+      const sess = (S.get().mentorData?.sessions || []).find((s) => s.id === sessionId);
+      if (!sess) return;
+      const mp = S.get().mentorProfile || {};
+      const defaultSlot = sess.time && sess.time !== 'To be arranged by Mentor'
+        ? sess.time
+        : (mp.availabilitySlots || 'Tomorrow · 18:00 IST');
+      window.AMPRIORA_UI.openModal(`
+        <div class="modal-card" style="max-width:480px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <h2 style="font-size:1.25rem;">Arrange 1-on-1 Session Slot</h2>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+          </div>
+          <p style="font-size:0.86rem; color:var(--ink-muted); margin-bottom:12px;">Student <strong>${esc(sess.student)}</strong> selected you for: <strong>${esc(sess.topic)}</strong></p>
+          <form id="arrange-session-form" style="display:flex; flex-direction:column; gap:12px;">
+            <div>
+              <label class="field-label">Date &amp; Time (Arranged by Mentor)</label>
+              <input class="input" id="as-slot" value="${esc(defaultSlot)}" placeholder="e.g. Tomorrow · 18:00 IST" required />
+            </div>
+            <div>
+              <label class="field-label">Session Format</label>
+              <select class="select" id="as-mode">
+                ${['Video + Whiteboard', 'Live Coding', 'HR & Resume Audit', 'Portfolio Review']
+                  .map((m) => `<option value="${m}" ${(sess.mode || mp.defaultMode) === m ? 'selected' : ''}>${m}</option>`)
+                  .join('')}
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Note / Instructions for Student (Optional)</label>
+              <textarea class="textarea" rows="2" id="as-notes" placeholder="e.g. Keep your updated resume ready before we join.">${esc(sess.notes || '')}</textarea>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Confirm Session Time →</button>
+          </form>
+        </div>
+      `);
+      const form = document.getElementById('arrange-session-form');
+      if (form) {
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          const slot = document.getElementById('as-slot')?.value.trim() || defaultSlot;
+          const mode = document.getElementById('as-mode')?.value || 'Video + Whiteboard';
+          const notes = document.getElementById('as-notes')?.value || '';
+          S.toggleMentorSession(sessionId, notes, 'approve', slot, mode);
+          window.AMPRIORA_UI.closeModal();
+          window.AMPRIORA_UI.toast(`Session arranged for ${slot}!`);
+        };
+      }
     },
     openCompleteSessionModal: (sessionId) => {
       const sess = (S.get().mentorData?.sessions || []).find((s) => s.id === sessionId);

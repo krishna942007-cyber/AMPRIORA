@@ -3069,10 +3069,10 @@ window.AMPRIORA_UI = (function () {
           return `
             <div class="card" style="padding:16px 20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
               <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                <span class="pill pill-lime">${ico('calendar', 13)} 1-on-1 Coaching</span>
-                <span style="font-size:0.88rem; color:var(--ink-muted);">${mentorsDir.length} verified mentor(s) available (${esc(mentorsDir[0].name)} · ${esc(mentorsDir[0].availability_slots)})</span>
+                <span class="pill pill-lime">${ico('users', 13)} Verified Mentors</span>
+                <span style="font-size:0.88rem; color:var(--ink-muted);"><strong>Preferred Mentor:</strong> ${mentorsDir.length} verified mentor(s) available — choose who you want to learn with (${esc(mentorsDir[0].name)}). Only your mentor arranges session timing.</span>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.openBookMentorSessionModal()">+ Book 1-on-1 Session</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.openBookMentorSessionModal()">+ Choose Mentor</button>
             </div>
           `;
         }
@@ -3112,12 +3112,12 @@ window.AMPRIORA_UI = (function () {
                 ? `<div class="card" style="display:flex; flex-direction:column; gap:12px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                       <div>
-                        <span class="pill pill-lime">${ico('calendar', 12)} 1-on-1 Coaching</span>
-                        <h3 style="font-size:1.15rem; margin-top:6px;">Mentor Sessions</h3>
+                        <span class="pill pill-lime">${ico('users', 12)} Verified Mentors</span>
+                        <h3 style="font-size:1.15rem; margin-top:6px;">Preferred Mentor</h3>
                       </div>
                       ${
                         mentorsDir.length
-                          ? `<button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.openBookMentorSessionModal()">+ Book 1-on-1</button>`
+                          ? `<button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_UI.openBookMentorSessionModal()">${mySessions.length ? 'Choose / Change Mentor' : '+ Choose Mentor'}</button>`
                           : ''
                       }
                     </div>
@@ -3126,16 +3126,16 @@ window.AMPRIORA_UI = (function () {
                         ? mySessions.slice(0, 3).map((ms) => `
                           <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
                             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                              <span class="pill ${ms.status === 'Completed' ? 'pill-emerald' : ms.status === 'Confirmed' ? 'pill-accent' : 'pill-amber'}" style="font-size:0.68rem;">${esc(ms.status)}</span>
-                              <span class="mono" style="font-size:0.74rem; color:var(--ink-faint);">${esc(ms.time)}</span>
+                              <span class="pill ${ms.status === 'Completed' ? 'pill-emerald' : ms.status === 'Confirmed' ? 'pill-accent' : 'pill-amber'}" style="font-size:0.68rem;">${esc(ms.status === 'Pending' ? 'Awaiting Mentor Time' : ms.status)}</span>
+                              <span class="mono" style="font-size:0.74rem; color:var(--ink-faint);">${esc(ms.time || 'Arranged by Mentor')}</span>
                             </div>
                             <div style="font-weight:700; font-size:0.88rem; margin-top:4px;">${esc(ms.topic)}</div>
-                            <div style="font-size:0.78rem; color:var(--ink-muted);">Mentor: ${esc(ms.mentorName)} · ${esc(ms.mode || 'Video')}</div>
+                            <div style="font-size:0.78rem; color:var(--ink-muted);">Mentor: ${esc(ms.mentorName)}${ms.mode && ms.status !== 'Pending' ? ` · ${esc(ms.mode)}` : ''}</div>
                             ${ms.notes ? `<div style="font-size:0.78rem; color:var(--emerald); margin-top:4px;"><strong>Mentor Note:</strong> ${esc(ms.notes)}</div>` : ''}
                           </div>
                         `).join('')
                         : `<div style="padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.84rem; color:var(--ink-muted);">
-                            ${mentorsDir.length} mentor(s) available — book a 1-on-1 mock interview or roadmap check.
+                            ${mentorsDir.length} verified mentor(s) available — choose which mentor you want. Your mentor will arrange and share the session schedule.
                           </div>`
                     }
                   </div>`
@@ -5696,67 +5696,51 @@ ${gapLines}
     openBookMentorSessionModal: () => {
       const mentors = S.get().mentorsDirectory || [];
       if (!mentors.length) {
-        toast('No verified mentors have published office hours yet.');
+        toast('No verified mentors are available yet.');
         return;
       }
       openModal(`
         <div class="modal-card" style="max-width:500px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-            <h2 style="font-size:1.3rem;">Book a 1-on-1 Mentor Session</h2>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <h2 style="font-size:1.3rem;">Choose Your Mentor</h2>
             <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
           </div>
+          <p style="font-size:0.84rem; color:var(--ink-muted); margin-bottom:14px;">
+            Select the verified mentor you want to learn from. Only your mentor arranges and confirms the session date, time, and format from their dashboard.
+          </p>
           <form id="book-mentor-session-form" style="display:flex; flex-direction:column; gap:12px;">
             <div>
               <label class="field-label">Select Verified Mentor</label>
               <select class="select" id="bms-mentor">
-                ${mentors.map((m) => `<option value="${m.id}" data-name="${esc(m.name)}" data-domain="${esc(m.domain || 'Tech')}" data-slots="${esc(m.availability_slots || '')}">${esc(m.name)} — ${esc(m.domain)} (${esc(m.availability_slots)})</option>`).join('')}
+                ${mentors.map((m) => `<option value="${m.id}" data-name="${esc(m.name)}" data-domain="${esc(m.domain || 'Tech')}" data-slots="${esc(m.availability_slots || '')}">${esc(m.name)} — ${esc(m.domain || 'Multi-Domain')}${m.availability_slots ? ` (${esc(m.availability_slots)})` : ''}</option>`).join('')}
               </select>
             </div>
             <div>
-              <label class="field-label">What would you like help with?</label>
-              <input class="input" id="bms-topic" placeholder="e.g. Resume review / Mock interview / Career roadmap" required />
+              <label class="field-label">What would you like help with? (Optional)</label>
+              <input class="input" id="bms-topic" placeholder="e.g. Resume review / Mock interview / Career roadmap" />
             </div>
-            <div class="grid-2" style="gap:10px;">
-              <div>
-                <label class="field-label">Preferred Day &amp; Time</label>
-                <input class="input" id="bms-slot" value="${esc(mentors[0]?.availability_slots || 'Tomorrow · 18:00 IST')}" required />
-              </div>
-              <div>
-                <label class="field-label">Format</label>
-                <select class="select" id="bms-mode">
-                  <option>Video + Whiteboard</option>
-                  <option>Resume &amp; Portfolio Review</option>
-                  <option>Mock Interview</option>
-                </select>
-              </div>
-            </div>
-            <button type="submit" class="btn btn-primary" style="width:100%;">Request 1-on-1 Session →</button>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Confirm Mentor Choice →</button>
           </form>
         </div>
       `);
       const sel = document.getElementById('bms-mentor');
-      const slotEl = document.getElementById('bms-slot');
-      if (sel && slotEl) {
-        sel.onchange = () => {
-          const opt = sel.options[sel.selectedIndex];
-          if (opt && opt.dataset.slots) slotEl.value = opt.dataset.slots;
-        };
-      }
       const form = document.getElementById('book-mentor-session-form');
       if (form) {
         form.onsubmit = async (e) => {
           e.preventDefault();
           const opt = sel.options[sel.selectedIndex];
+          const chosenName = opt?.dataset?.name || 'Mentor';
+          const rawTopic = document.getElementById('bms-topic').value.trim();
           await S.bookStudentSession({
             mentorUserId: Number(sel.value),
-            mentorName: opt?.dataset?.name || 'Mentor',
-            topic: document.getElementById('bms-topic').value.trim(),
-            scheduledSlot: slotEl.value.trim(),
+            mentorName: chosenName,
+            topic: rawTopic || 'Mentorship & Career Guidance',
+            scheduledSlot: 'To be arranged by Mentor',
             sector: opt?.dataset?.domain || 'Tech',
-            mode: document.getElementById('bms-mode').value
+            mode: 'Arranged by Mentor'
           });
           closeModal();
-          toast('1-on-1 session request sent to Mentor!');
+          toast(`Mentor choice sent to ${chosenName}! Your mentor will arrange the session timing.`);
         };
       }
     },
