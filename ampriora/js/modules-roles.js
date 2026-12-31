@@ -1509,31 +1509,198 @@ window.AMPRIORA_ROLES = (function () {
     `;
   }
 
+  function _renderRecruiterCompleteProfileBody(profileData, postings = [], stats = {}) {
+    const verStatus = String(profileData.verificationStatus || profileData.verification_status || 'pending').toLowerCase();
+    const isVerified = verStatus === 'verified';
+    const domainType = profileData.emailDomainType || profileData.email_domain_type || 'corporate';
+    const focusList = Array.isArray(profileData.hiringFocus)
+      ? profileData.hiringFocus
+      : Array.isArray(profileData.hiring_focus)
+      ? profileData.hiring_focus
+      : [];
+    const safeWebsite = /^https?:\/\//i.test(profileData.website || '') ? profileData.website : '';
+    const safeProof = /^https?:\/\//i.test(profileData.proofUrl || profileData.proof_url || '')
+      ? (profileData.proofUrl || profileData.proof_url)
+      : '';
+    const companySize = profileData.companySize || profileData.company_size || 'Not specified';
+    const hiringMode = profileData.hiringMode || profileData.hiring_mode || 'Hybrid & Remote';
+    const contactPhone = profileData.contactPhone || profileData.contact_phone || 'Not provided';
+    const location = profileData.location || 'India / Remote';
+    const org = profileData.org || 'Partner Hiring Organization';
+    const title = profileData.title || profileData.headline || 'Talent Acquisition Lead';
+    const domain = profileData.domain || profileData.track || 'Tech';
+    const bio = profileData.bio || 'No company hiring summary added yet.';
+    const verificationNote = profileData.verificationNote || profileData.verification_note || '';
+    const totalPostings = Number(stats.total_postings ?? postings.length ?? 0);
+    const totalApplicants = Number(stats.total_applicants ?? postings.reduce((s, p) => s + Number(p.applicant_count || p.applicantCount || 0), 0));
+
+    return `
+      <div style="display:flex; flex-direction:column; gap:14px;">
+        <div style="padding:16px; border-radius:16px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+            <div>
+              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
+                <span class="pill ${isVerified ? 'pill-emerald' : verStatus === 'rejected' ? 'pill-coral' : 'pill-amber'}" style="font-size:0.72rem;">
+                  ${isVerified ? '✓ Verified Hiring Partner' : verStatus === 'rejected' ? '✕ Verification Declined' : '⏳ Pending Admin Approval'}
+                </span>
+                <span class="pill pill-accent" style="font-size:0.72rem;">${esc(domain)}</span>
+                <span class="pill" style="font-size:0.7rem;">${esc(domainType)} email</span>
+              </div>
+              <strong style="font-size:1.12rem; display:block;">${esc(profileData.name || 'Recruiter')}</strong>
+              <div style="font-size:0.86rem; color:var(--ink-muted); margin-top:2px;">
+                ${esc(title)} · <strong style="color:var(--ink);">${esc(org)}</strong>
+              </div>
+            </div>
+            <div style="text-align:right; font-size:0.78rem; color:var(--ink-muted);">
+              <div><strong>${totalPostings}</strong> Active Roles</div>
+              <div><strong>${totalApplicants}</strong> Total Applicants</div>
+            </div>
+          </div>
+
+          <div class="grid-2" style="gap:10px; font-size:0.82rem; padding:12px; border-radius:12px; background:var(--surface); border:1px solid var(--border);">
+            <div><span style="color:var(--ink-muted);">Official Email:</span><br /><strong class="mono">${esc(profileData.email || 'Not set')}</strong></div>
+            <div><span style="color:var(--ink-muted);">HQ / Hiring Location:</span><br /><strong>${esc(location)}</strong></div>
+            <div><span style="color:var(--ink-muted);">Company Size:</span><br /><strong>${esc(companySize)}</strong></div>
+            <div><span style="color:var(--ink-muted);">Hiring Mode:</span><br /><strong>${esc(hiringMode)}</strong></div>
+            <div><span style="color:var(--ink-muted);">Direct Desk / Phone:</span><br /><strong>${esc(contactPhone)}</strong></div>
+            <div>
+              <span style="color:var(--ink-muted);">Careers / Website:</span><br />
+              ${
+                safeWebsite
+                  ? `<a href="${esc(safeWebsite)}" target="_blank" rel="noopener" style="color:var(--accent); font-weight:600; word-break:break-all;">${esc(safeWebsite)} ↗</a>`
+                  : `<span>${esc(profileData.website || 'Not added')}</span>`
+              }
+            </div>
+          </div>
+
+          <div style="font-size:0.82rem;">
+            <strong style="display:block; margin-bottom:6px;">Target Skills &amp; Roles Hiring For</strong>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              ${
+                focusList.length
+                  ? focusList.map((t) => `<span class="pill" style="font-size:0.72rem;">${esc(t)}</span>`).join('')
+                  : `<span style="color:var(--ink-muted);">No hiring focus tags listed yet.</span>`
+              }
+            </div>
+          </div>
+
+          <div style="font-size:0.83rem; line-height:1.55;">
+            <strong style="display:block; margin-bottom:4px;">About Company &amp; Hiring Bar</strong>
+            <p style="margin:0; color:var(--ink-muted);">${esc(bio)}</p>
+          </div>
+
+          <div style="font-size:0.8rem; padding:10px 12px; border-radius:10px; background:var(--surface); border:1px dashed var(--border-strong); display:flex; flex-direction:column; gap:4px;">
+            <div>
+              <strong>Verification Proof URL:</strong>
+              ${
+                safeProof
+                  ? `<a href="${esc(safeProof)}" target="_blank" rel="noopener" class="mono" style="color:var(--accent); margin-left:6px; word-break:break-all;">${esc(safeProof)} ↗</a>`
+                  : `<span class="mono" style="margin-left:6px; color:var(--ink-muted);">${esc(profileData.proofUrl || profileData.proof_url || 'Not submitted yet')}</span>`
+              }
+            </div>
+            ${verificationNote ? `<div style="color:var(--ink-muted);"><strong>Admin Note:</strong> ${esc(verificationNote)}</div>` : ''}
+          </div>
+        </div>
+
+        <div style="padding:14px 16px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border);">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <strong style="font-size:0.9rem;">Published Opportunities (${postings.length})</strong>
+            <span class="pill pill-accent" style="font-size:0.68rem;">Posted by ${esc(profileData.name || 'Recruiter')} (Recruiter)</span>
+          </div>
+          ${
+            postings.length === 0
+              ? `<div style="font-size:0.8rem; color:var(--ink-muted);">No opportunities published by this recruiter yet.</div>`
+              : `<div style="display:flex; flex-direction:column; gap:8px;">
+                  ${postings.slice(0, 6).map((p) => `
+                    <div style="padding:9px 12px; border-radius:10px; background:var(--surface); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                      <div>
+                        <strong style="font-size:0.84rem;">${esc(p.title)}</strong>
+                        <div style="font-size:0.76rem; color:var(--ink-muted);">${esc(p.opp_type || p.type || 'Role')} · ${esc(p.sector || domain)} · ${esc(p.location || location)}</div>
+                      </div>
+                      <span class="pill pill-lime" style="font-size:0.7rem;">${Number(p.applicant_count ?? p.applicantCount ?? 0)} Applicants</span>
+                    </div>
+                  `).join('')}
+                </div>`
+          }
+        </div>
+      </div>
+    `;
+  }
+
   function renderRecruiterProfile() {
     const st = S.get();
     const rp = st.recruiterProfile || D.recruiterProfile;
+    const rd = st.recruiterData || { applicants: [], talentDirectory: [] };
     const focusCsv = Array.isArray(rp.hiringFocus) ? rp.hiringFocus.join(', ') : '';
     const verStatus = String(rp.verificationStatus || 'pending').toLowerCase();
+    const isVerified = verStatus === 'verified';
+    const sectorAttr = ['Tech', 'Banking', 'Sports', 'Dance & Arts'].includes(rp.domain) ? rp.domain : 'Tech';
+    const initials = window.AMPRIORA_UI?.initials ? window.AMPRIORA_UI.initials(rp.name || 'Recruiter') : 'RC';
+    const myOpps = (st.postedOpportunities || []).filter((o) => _isMyRecruiterJob(o, rp));
+    const appCountsByOpp = {};
+    (rd.applicants || []).forEach((a) => {
+      appCountsByOpp[a.opportunityId] = (appCountsByOpp[a.opportunityId] || 0) + 1;
+    });
+    const postingsForPreview = myOpps.map((o) => ({
+      id: o.id,
+      title: o.title,
+      org: o.org,
+      opp_type: o.type,
+      sector: o.sector,
+      location: o.location,
+      applicant_count: appCountsByOpp[o.id] || 0
+    }));
 
     return `
-      <div class="view-header">
-        <div>
-          <span class="pill pill-accent">Recruiter Studio &amp; Verification</span>
-          <h1 style="margin-top:8px;">Company &amp; Hiring Profile</h1>
-          <p>Update your organization details and company verification link shown to AMPRIORA Admins.</p>
+      <div class="dash-hero-cockpit" data-sector="${esc(sectorAttr)}">
+        <div class="dash-cockpit-grid">
+          <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
+            <div style="width:68px; height:68px; border-radius:20px; background:var(--grad-primary); color:#ffffff; display:grid; place-items:center; font-family:var(--font-display); font-size:1.5rem; font-weight:800; flex-shrink:0;">
+              ${esc(initials)}
+            </div>
+            <div>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
+                <span class="pill pill-accent">Recruiter Studio &amp; Verification</span>
+                <span class="pill ${isVerified ? 'pill-emerald' : verStatus === 'rejected' ? 'pill-coral' : 'pill-amber'}">
+                  ${isVerified ? '✓ Verified Hiring Partner' : verStatus === 'rejected' ? '✕ Verification Declined' : '⏳ Pending Admin Approval'}
+                </span>
+              </div>
+              <h1 style="margin:0 0 4px; font-size:clamp(1.45rem, 2.3vw, 1.9rem);">Company &amp; Hiring Profile</h1>
+              <p style="margin:0; font-size:0.9rem; color:var(--ink-muted);">
+                ${esc(rp.name || 'Recruiter')} · ${esc(rp.title || 'Talent Acquisition Lead')} · <strong style="color:var(--ink);">${esc(rp.org || 'Partner Organization')}</strong> · ${esc(rp.location || 'India / Remote')}
+              </p>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.openRecruiterFullProfileModal('${esc(rp.userId || 0)}', true)">
+              👁 Preview Complete Profile
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openRecruiterVerificationModal()">
+              ${isVerified ? '✓ Update Verification Proof' : 'Submit Verification Proof →'}
+            </button>
+          </div>
+
+          <div class="amp-mini-qr-pass">
+            <span class="mono" style="font-size:0.67rem; color:#5eead4; font-weight:700; letter-spacing:0.06em;">HIRING IMPACT</span>
+            <div style="font-size:0.86rem; color:#f8fafc;"><strong>${myOpps.length}</strong> Live Roles · <strong>${(rd.applicants || []).length}</strong> Applicants</div>
+            <div style="font-size:0.82rem; color:rgba(203,213,225,0.86);"><strong>${(rd.talentDirectory || []).length}</strong> Talent Profiles · ${esc(rp.emailDomainType || 'corporate')} email</div>
+          </div>
         </div>
-        <button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openRecruiterVerificationModal()">
-          ${verStatus === 'verified' ? '✓ Update Verification Proof' : 'Submit Verification Proof'}
-        </button>
       </div>
 
       <div class="bento-asymmetric">
         <div class="card">
-          <h2 style="font-size:1.25rem; margin-bottom:14px;">Organization Details</h2>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+            <div>
+              <h2 style="font-size:1.25rem; margin:0;">Complete Organization &amp; Recruiter Details</h2>
+              <p style="font-size:0.82rem; color:var(--ink-muted); margin:4px 0 0;">Both you and AMPRIORA Admins view these details on your complete recruiter profile card.</p>
+            </div>
+          </div>
           <form id="recruiter-profile-form" style="display:flex; flex-direction:column; gap:12px;" onsubmit="AMPRIORA_ROLES.saveRecruiterStudioProfile(event)">
             <div class="grid-2" style="gap:10px;">
               <div>
-                <label class="field-label">Recruiter Name</label>
+                <label class="field-label">Recruiter Full Name</label>
                 <input class="input" id="rsp-name" value="${esc(rp.name || '')}" required />
               </div>
               <div>
@@ -1561,13 +1728,37 @@ window.AMPRIORA_ROLES = (function () {
                 <input class="input" id="rsp-location" value="${esc(rp.location || '')}" placeholder="Bengaluru / Remote" />
               </div>
               <div>
+                <label class="field-label">Company Size</label>
+                <select class="select" id="rsp-size">
+                  ${['', '1-10 Startup', '11-50 Early Stage', '50-200 Growth', '200-1000 Scaleup', '1000+ Enterprise']
+                    .map((sz) => `<option value="${sz}" ${(rp.companySize || '') === sz ? 'selected' : ''}>${sz || 'Select company size…'}</option>`)
+                    .join('')}
+                </select>
+              </div>
+            </div>
+            <div class="grid-2" style="gap:10px;">
+              <div>
+                <label class="field-label">Work / Hiring Mode</label>
+                <select class="select" id="rsp-mode">
+                  ${['Hybrid & Remote', 'Remote First', 'Hybrid', 'On-Site / Campus']
+                    .map((m) => `<option value="${m}" ${(rp.hiringMode || 'Hybrid & Remote') === m ? 'selected' : ''}>${m}</option>`)
+                    .join('')}
+                </select>
+              </div>
+              <div>
+                <label class="field-label">Recruiter Contact Phone / Desk</label>
+                <input class="input" id="rsp-phone" value="${esc(rp.contactPhone || '')}" placeholder="+91 98XXXXXXXX (optional)" />
+              </div>
+            </div>
+            <div class="grid-2" style="gap:10px;">
+              <div>
                 <label class="field-label">Company Careers / Website URL</label>
                 <input class="input" id="rsp-website" value="${esc(rp.website || '')}" placeholder="https://company.com/careers" />
               </div>
-            </div>
-            <div>
-              <label class="field-label">LinkedIn / Official Verification URL</label>
-              <input class="input" id="rsp-proof" value="${esc(rp.proofUrl || '')}" placeholder="https://linkedin.com/company/..." />
+              <div>
+                <label class="field-label">LinkedIn / Official Verification URL</label>
+                <input class="input" id="rsp-proof" value="${esc(rp.proofUrl || '')}" placeholder="https://linkedin.com/company/..." />
+              </div>
             </div>
             <div>
               <label class="field-label">Roles &amp; Skills Hiring For (comma-separated)</label>
@@ -1577,23 +1768,23 @@ window.AMPRIORA_ROLES = (function () {
               <label class="field-label">About Company &amp; Hiring Bar</label>
               <textarea class="textarea" rows="3" id="rsp-bio" placeholder="Describe your team, roles, and what stands out in candidates...">${esc(rp.bio || '')}</textarea>
             </div>
-            <button type="submit" class="btn btn-primary">Save Company Profile ✓</button>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding-top:10px; border-top:1px solid var(--border);">
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_UI.openChangePasswordModal()">Change Password</button>
+                <button type="button" class="btn btn-outline btn-sm" style="color:var(--coral); border-color:var(--coral);" onclick="AMPRIORA_UI.openDeleteAccountModal()">Delete Account</button>
+              </div>
+              <button type="submit" class="btn btn-primary">Save Complete Profile ✓</button>
+            </div>
           </form>
         </div>
 
-        <div class="card" style="display:flex; flex-direction:column; gap:14px;">
-          <h2 style="font-size:1.25rem;">Verification &amp; Trust Status</h2>
-          <div style="padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
-            <span class="pill ${verStatus === 'verified' ? 'pill-emerald' : verStatus === 'rejected' ? 'pill-coral' : 'pill-amber'}">
-              ${verStatus === 'verified' ? '✓ Verified Hiring Partner' : verStatus === 'rejected' ? '✕ Rejected' : '⏳ Pending Admin Approval'}
-            </span>
-            <p style="font-size:0.84rem; color:var(--ink-muted); margin-top:10px; line-height:1.5;">
-              Verified recruiters can publish jobs, internships, and competitions directly to all AMPRIORA students, and every listing displays <strong>Posted by ${esc(rp.name || 'Recruiter')} (Recruiter)</strong>.
-            </p>
-          </div>
-          <div style="font-size:0.82rem; color:var(--ink-muted);">
-            <strong>Email:</strong> ${esc(rp.email || 'Not set')}<br />
-            <strong>Proof URL:</strong> ${rp.proofUrl ? `<span class="mono">${esc(rp.proofUrl)}</span>` : 'Not added yet'}
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <h2 style="font-size:1.18rem; margin:0;">Complete Recruiter Profile Card</h2>
+              <span class="pill pill-accent" style="font-size:0.7rem;">Visible to You &amp; Admin</span>
+            </div>
+            ${_renderRecruiterCompleteProfileBody(rp, postingsForPreview, { total_postings: postingsForPreview.length, total_applicants: (rd.applicants || []).length })}
           </div>
         </div>
       </div>
@@ -1605,6 +1796,7 @@ window.AMPRIORA_ROLES = (function () {
      ========================================================================== */
   function _renderVerificationQueueCard(title, apps, handlerName, emptyText) {
     const visibleApps = adminVerifyPendingOnly ? apps.filter((a) => a.status === 'Pending') : apps;
+    const isRecruiterQueue = handlerName === 'handleRecruiterApp';
     return `
       <div class="card" style="display:flex; flex-direction:column; gap:14px;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -1623,7 +1815,8 @@ window.AMPRIORA_ROLES = (function () {
                 <div style="padding:14px 16px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border);">
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
                     <strong>${esc(a.name)}</strong>
-                    <div style="display:flex; gap:6px; align-items:center;">
+                    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                      ${isRecruiterQueue ? `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 10px; font-size:0.74rem;" onclick="AMPRIORA_ROLES.openRecruiterFullProfileModal('${esc(a.dbUserId || a.id)}', false, '${esc(a.id)}')">View Profile</button>` : ''}
                       ${safeProof ? `<a class="btn btn-ghost btn-sm" style="padding:2px 8px; font-size:0.74rem;" href="${esc(safeProof)}" target="_blank" rel="noopener">Open Proof ↗</a>` : ''}
                       <span class="pill ${a.status === 'Approved' ? 'pill-emerald' : a.status === 'Rejected' ? 'pill-coral' : 'pill-amber'}">${esc(a.status)}</span>
                     </div>
@@ -2010,14 +2203,24 @@ window.AMPRIORA_ROLES = (function () {
               </div>
               <div style="font-size:0.84rem; color:var(--ink-muted);">${esc(u.org)} · ${esc(u.email)} · ${esc(u.metric)}</div>
             </div>
-            ${
-              isSelfOrRoot
-                ? `<span class="pill">Protected Admin</span>`
-                : `<button class="btn ${u.status === 'Suspended' ? 'btn-lime' : 'btn-outline'} btn-sm"
-                    onclick="AMPRIORA_ROLES.toggleUserStatus('${u.id}')">
-                    ${u.status === 'Suspended' ? 'Restore Access' : 'Suspend Account'}
-                  </button>`
-            }
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              ${
+                u.role === 'Recruiter'
+                  ? `<button class="btn btn-outline btn-sm"
+                      onclick="AMPRIORA_ROLES.openRecruiterFullProfileModal('${esc(u.dbUserId || u.id)}', false)">
+                      View Profile
+                    </button>`
+                  : ''
+              }
+              ${
+                isSelfOrRoot
+                  ? `<span class="pill">Protected Admin</span>`
+                  : `<button class="btn ${u.status === 'Suspended' ? 'btn-lime' : 'btn-outline'} btn-sm"
+                      onclick="AMPRIORA_ROLES.toggleUserStatus('${u.id}')">
+                      ${u.status === 'Suspended' ? 'Restore Access' : 'Suspend Account'}
+                    </button>`
+              }
+            </div>
           </div>
         `;
             }
@@ -2427,12 +2630,126 @@ window.AMPRIORA_ROLES = (function () {
         title: document.getElementById('rsp-title')?.value || '',
         domain: document.getElementById('rsp-domain')?.value || 'Tech',
         location: document.getElementById('rsp-location')?.value || '',
+        companySize: document.getElementById('rsp-size')?.value || '',
+        hiringMode: document.getElementById('rsp-mode')?.value || 'Hybrid & Remote',
+        contactPhone: document.getElementById('rsp-phone')?.value || '',
         website: document.getElementById('rsp-website')?.value || '',
         proofUrl: document.getElementById('rsp-proof')?.value || '',
         hiringFocusCsv: document.getElementById('rsp-focus')?.value || '',
         bio: document.getElementById('rsp-bio')?.value || ''
       });
-      window.AMPRIORA_UI.toast('Company recruiter profile saved!');
+      window.AMPRIORA_UI.toast('Complete recruiter profile saved!');
+    },
+    openRecruiterFullProfileModal: (recruiterId = 0, isSelfPreview = false, appIdOverride = '') => {
+      const st = S.get();
+      const rd = st.recruiterData || { applicants: [] };
+      const numId = Number(String(recruiterId || '').replace(/^db-(?:u|ra)-/, '')) || 0;
+      const apps = st.adminData?.recruiterApplications || [];
+      const matchedApp = apps.find(
+        (a) =>
+          (appIdOverride && a.id === appIdOverride) ||
+          (numId && Number(a.dbUserId) === numId) ||
+          a.id === recruiterId
+      );
+      const matchedUser = (st.adminData?.users || []).find(
+        (u) => (numId && Number(u.dbUserId) === numId) || u.id === recruiterId
+      );
+
+      let profileData;
+      let initialPostings = [];
+      let initialStats = {};
+      if (isSelfPreview) {
+        profileData = st.recruiterProfile || D.recruiterProfile;
+        const appCountsByOpp = {};
+        (rd.applicants || []).forEach((a) => {
+          appCountsByOpp[a.opportunityId] = (appCountsByOpp[a.opportunityId] || 0) + 1;
+        });
+        initialPostings = (st.postedOpportunities || [])
+          .filter((o) => _isMyRecruiterJob(o, profileData))
+          .map((o) => ({
+            id: o.id,
+            title: o.title,
+            org: o.org,
+            opp_type: o.type,
+            sector: o.sector,
+            location: o.location,
+            applicant_count: appCountsByOpp[o.id] || 0
+          }));
+        initialStats = { total_postings: initialPostings.length, total_applicants: (rd.applicants || []).length };
+      } else {
+        profileData = {
+          name: matchedApp?.name || matchedUser?.name || 'Recruiter',
+          email: matchedApp?.email || matchedUser?.email || '',
+          title: matchedApp?.title || 'Talent Acquisition Lead',
+          org: matchedApp?.org || 'Hiring Organization',
+          domain: matchedApp?.track || 'Tech',
+          bio: matchedApp?.bio || '',
+          location: matchedApp?.location || '',
+          website: matchedApp?.website || '',
+          hiringFocus: matchedApp?.hiringFocus || [],
+          companySize: matchedApp?.companySize || '',
+          hiringMode: matchedApp?.hiringMode || '',
+          contactPhone: matchedApp?.contactPhone || '',
+          proofUrl: matchedApp?.proofUrl || '',
+          verificationNote: matchedApp?.verificationNote || '',
+          emailDomainType: matchedApp?.emailDomainType || 'corporate',
+          verificationStatus:
+            matchedApp?.status === 'Approved'
+              ? 'verified'
+              : matchedApp?.status === 'Rejected'
+              ? 'rejected'
+              : matchedApp
+              ? 'pending'
+              : 'verified'
+        };
+        initialPostings = (st.postedOpportunities || [])
+          .filter((o) => _isMyRecruiterJob(o, { userId: numId, name: profileData.name, org: profileData.org }))
+          .map((o) => ({
+            id: o.id,
+            title: o.title,
+            org: o.org,
+            opp_type: o.type,
+            sector: o.sector,
+            location: o.location,
+            applicant_count: 0
+          }));
+        initialStats = { total_postings: initialPostings.length, total_applicants: 0 };
+      }
+
+      const canAdminModerate = !isSelfPreview && st.authRole === 'admin';
+      const appIdForBtn = matchedApp?.id || (numId ? `db-ra-${numId}` : '');
+      const adminActionsHtml =
+        canAdminModerate && appIdForBtn
+          ? `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+               <button type="button" class="btn btn-lime btn-sm" onclick="AMPRIORA_ROLES.handleRecruiterApp('${esc(appIdForBtn)}', true); AMPRIORA_UI.closeModal();">Approve &amp; Verify ✓</button>
+               <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.handleRecruiterApp('${esc(appIdForBtn)}', false); AMPRIORA_UI.closeModal();">Decline</button>
+               ${matchedUser ? `<button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.toggleUserStatus('${esc(matchedUser.id)}'); AMPRIORA_UI.closeModal();">${matchedUser.status === 'Suspended' ? 'Restore Access' : 'Suspend Account'}</button>` : ''}
+             </div>`
+          : '';
+
+      window.AMPRIORA_UI.openModal(`
+        <div class="modal-card" style="max-width:740px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
+            <div>
+              <span class="pill pill-accent">${isSelfPreview ? 'Recruiter Self-Preview' : 'Admin Complete Recruiter Profile'}</span>
+              <h2 style="font-size:1.3rem; margin:6px 0 0;">Complete Recruiter Profile</h2>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+          </div>
+          <div id="rec-full-profile-body">
+            ${_renderRecruiterCompleteProfileBody(profileData, initialPostings, initialStats)}
+          </div>
+          ${adminActionsHtml}
+        </div>
+      `);
+
+      if (!isSelfPreview && numId > 0 && typeof S.fetchAdminRecruiterProfile === 'function') {
+        S.fetchAdminRecruiterProfile(numId).then((res) => {
+          const box = document.getElementById('rec-full-profile-body');
+          if (!box || !res || !res.id) return;
+          box.innerHTML = _renderRecruiterCompleteProfileBody(res, res.postings || [], res.stats || {});
+        }).catch(() => {});
+      }
     },
     setAdminRoleFilter: (role) => {
       adminUserRoleFilter = role;

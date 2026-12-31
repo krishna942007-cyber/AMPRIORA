@@ -131,6 +131,9 @@ class RecruiterProfileUpdate(BaseModel):
     website: str = ""
     hiring_focus: list[str] = Field(default_factory=list)
     proof_url: str = ""
+    company_size: str = ""
+    hiring_mode: str = ""
+    contact_phone: str = ""
 
 
 class MentorMenteeInput(BaseModel):
@@ -637,6 +640,9 @@ def update_recruiter_profile(
         "website": payload.website.strip()[:300],
         "hiring_focus": payload.hiring_focus,
         "proof_url": payload.proof_url.strip()[:300] or old_links.get("proof_url", ""),
+        "company_size": payload.company_size.strip()[:80],
+        "hiring_mode": payload.hiring_mode.strip()[:80],
+        "contact_phone": payload.contact_phone.strip()[:60],
     }
     meta_links = json.dumps(merged_links)
     if existing:
@@ -1015,6 +1021,7 @@ def _format_verification_applicants(rows: list[dict], default_headline: str, def
     apps = []
     for m in rows:
         links = _parse_json_dict(m.get("links_json"))
+        hiring_focus = links.get("hiring_focus")
         apps.append(
             {
                 "id": int(m["id"]),
@@ -1023,6 +1030,13 @@ def _format_verification_applicants(rows: list[dict], default_headline: str, def
                 "org": links.get("org") or m.get("university") or "",
                 "domain": m.get("university") or default_domain,
                 "headline": m.get("headline") or default_headline,
+                "bio": m.get("bio") or "",
+                "location": links.get("location") or "",
+                "website": links.get("website") or "",
+                "hiring_focus": hiring_focus if isinstance(hiring_focus, list) else [],
+                "company_size": links.get("company_size") or "",
+                "hiring_mode": links.get("hiring_mode") or "",
+                "contact_phone": links.get("contact_phone") or "",
                 "verification_status": links.get("verification_status") or "verified",
                 "email_domain_type": links.get("email_domain_type") or "corporate",
                 "proof_url": links.get("proof_url") or "",
@@ -1040,7 +1054,7 @@ def admin_overview(user: dict = Depends(require_roles("admin"))) -> dict:
     )
     mentor_rows = fetch_all(
         """
-        SELECT u.id, u.name, u.email, u.status, u.created_at, sp.headline, sp.university, sp.links_json
+        SELECT u.id, u.name, u.email, u.status, u.created_at, sp.headline, sp.university, sp.bio, sp.links_json
         FROM users u
         LEFT JOIN student_profiles sp ON sp.user_id = u.id
         WHERE u.role = 'mentor'
@@ -1049,7 +1063,7 @@ def admin_overview(user: dict = Depends(require_roles("admin"))) -> dict:
     )
     recruiter_rows = fetch_all(
         """
-        SELECT u.id, u.name, u.email, u.status, u.created_at, sp.headline, sp.university, sp.links_json
+        SELECT u.id, u.name, u.email, u.status, u.created_at, sp.headline, sp.university, sp.bio, sp.links_json
         FROM users u
         LEFT JOIN student_profiles sp ON sp.user_id = u.id
         WHERE u.role = 'recruiter'
@@ -1260,6 +1274,82 @@ def admin_overview(user: dict = Depends(require_roles("admin"))) -> dict:
             "ai_requests": int(ai_count["cnt"]),
             "pending_mentors": sum(1 for a in mentor_apps if a["verification_status"] == "pending"),
             "pending_recruiters": sum(1 for a in recruiter_apps if a["verification_status"] == "pending"),
+        },
+    }
+
+
+@router.get("/admin/recruiters/{target_user_id}/profile")
+def get_admin_recruiter_profile(
+    target_user_id: int,
+    user: dict = Depends(require_roles("admin")),
+) -> dict:
+    rec = fetch_one(
+        """
+        SELECT u.id, u.name, u.email, u.role, u.status, u.created_at,
+               sp.headline, sp.university, sp.bio, sp.links_json
+        FROM users u
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
+        WHERE u.id = %s AND u.role = 'recruiter'
+        """,
+        (target_user_id,),
+    )
+    if not rec:
+        raise HTTPException(status_code=404, detail="Recruiter profile not found.")
+    links = _parse_json_dict(rec.get("links_json"))
+    hiring_focus = links.get("hiring_focus")
+    posting_rows = fetch_all(
+        """
+        SELECT o.id, o.title, o.org, o.opp_type, o.sector, o.location, o.stipend, o.created_at,
+               COALESCE(SUM(CASE WHEN oa.applied = 1 THEN 1 ELSE 0 END), 0) AS applicant_count,
+               COALESCE(SUM(CASE WHEN oa.saved = 1 THEN 1 ELSE 0 END), 0) AS saved_count
+        FROM opportunities o
+        LEFT JOIN opportunity_actions oa ON oa.opportunity_id = o.id
+        WHERE o.posted_by_user_id = %s
+        GROUP BY o.id, o.title, o.org, o.opp_type, o.sector, o.location, o.stipend, o.created_at
+        ORDER BY o.created_at DESC
+        """,
+        (target_user_id,),
+    )
+    postings = [
+        {
+            "id": r["id"],
+            "title": r["title"],
+            "org": r["org"],
+            "opp_type": r["opp_type"],
+            "sector": r["sector"],
+            "location": r.get("location") or "",
+            "stipend": r.get("stipend") or "",
+            "applicant_count": int(r.get("applicant_count") or 0),
+            "saved_count": int(r.get("saved_count") or 0),
+            "created_at": str(r.get("created_at") or "")[:10],
+        }
+        for r in posting_rows
+    ]
+    return {
+        "id": int(rec["id"]),
+        "name": rec["name"],
+        "email": rec["email"],
+        "status": rec.get("status") or "active",
+        "created_at": str(rec.get("created_at") or "")[:10],
+        "title": rec.get("headline") or "Talent Acquisition Lead",
+        "org": links.get("org") or rec.get("university") or "",
+        "domain": rec.get("university") or "Tech",
+        "bio": rec.get("bio") or "",
+        "location": links.get("location") or "",
+        "website": links.get("website") or "",
+        "proof_url": links.get("proof_url") or "",
+        "hiring_focus": hiring_focus if isinstance(hiring_focus, list) else [],
+        "company_size": links.get("company_size") or "",
+        "hiring_mode": links.get("hiring_mode") or "",
+        "contact_phone": links.get("contact_phone") or "",
+        "verification_status": links.get("verification_status") or "pending",
+        "email_domain_type": links.get("email_domain_type") or "corporate",
+        "verification_note": links.get("verification_note") or "",
+        "postings": postings,
+        "stats": {
+            "total_postings": len(postings),
+            "total_applicants": sum(p["applicant_count"] for p in postings),
+            "total_saved": sum(p["saved_count"] for p in postings),
         },
     }
 

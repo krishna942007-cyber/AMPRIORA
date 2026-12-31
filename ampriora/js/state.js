@@ -375,6 +375,9 @@ window.AMPRIORA_STATE = (function () {
         state.recruiterProfile.location = links.location || '';
         state.recruiterProfile.website = links.website || '';
         state.recruiterProfile.hiringFocus = Array.isArray(links.hiring_focus) ? links.hiring_focus : [];
+        state.recruiterProfile.companySize = links.company_size || '';
+        state.recruiterProfile.hiringMode = links.hiring_mode || '';
+        state.recruiterProfile.contactPhone = links.contact_phone || '';
         state.recruiterProfile.verificationStatus = links.verification_status || 'pending';
         state.recruiterProfile.emailDomainType = links.email_domain_type || 'corporate';
         state.recruiterProfile.proofUrl = links.proof_url || '';
@@ -407,8 +410,17 @@ window.AMPRIORA_STATE = (function () {
               dbUserId: Number(m.id),
               name: m.name,
               email: m.email,
+              title: m.headline || fallbackHeadline,
               company: m.org ? `${m.org}${m.headline ? ` · ${m.headline}` : ''}` : (m.headline || fallbackHeadline),
               org: m.org || fallbackOrg,
+              bio: m.bio || '',
+              location: m.location || '',
+              website: m.website || '',
+              hiringFocus: Array.isArray(m.hiring_focus) ? m.hiring_focus : [],
+              companySize: m.company_size || '',
+              hiringMode: m.hiring_mode || '',
+              contactPhone: m.contact_phone || '',
+              verificationNote: m.verification_note || '',
               experience: m.years_exp || 'Verified Claim',
               proofUrl: m.proof_url || '',
               emailDomainType: m.email_domain_type || 'corporate',
@@ -5501,6 +5513,9 @@ window.AMPRIORA_STATE = (function () {
       location: (patch.location ?? state.recruiterProfile.location ?? '').trim(),
       website: (patch.website ?? state.recruiterProfile.website ?? '').trim(),
       proofUrl: (patch.proofUrl ?? state.recruiterProfile.proofUrl ?? '').trim(),
+      companySize: (patch.companySize ?? state.recruiterProfile.companySize ?? '').trim(),
+      hiringMode: (patch.hiringMode ?? state.recruiterProfile.hiringMode ?? '').trim(),
+      contactPhone: (patch.contactPhone ?? state.recruiterProfile.contactPhone ?? '').trim(),
       hiringFocus: focusArr
     };
     _apiPost(
@@ -5514,7 +5529,10 @@ window.AMPRIORA_STATE = (function () {
         location: state.recruiterProfile.location,
         website: state.recruiterProfile.website,
         hiring_focus: state.recruiterProfile.hiringFocus,
-        proof_url: state.recruiterProfile.proofUrl
+        proof_url: state.recruiterProfile.proofUrl,
+        company_size: state.recruiterProfile.companySize,
+        hiring_mode: state.recruiterProfile.hiringMode,
+        contact_phone: state.recruiterProfile.contactPhone
       },
       'PUT'
     );
@@ -6389,6 +6407,7 @@ window.AMPRIORA_STATE = (function () {
     fetchStudentProgressForMentor,
     updateMentorProfile,
     updateRecruiterProfile,
+    fetchAdminRecruiterProfile: (userId) => _apiGet(`/admin/recruiters/${encodeURIComponent(userId)}/profile`),
     addMentee,
     removeMentee,
     assignTaskToMentee,
