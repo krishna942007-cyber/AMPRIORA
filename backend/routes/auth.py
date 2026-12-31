@@ -235,7 +235,7 @@ def send_email_otp(payload: SendOtpRequest) -> dict:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin accounts cannot use public OTP flows.",
         )
-    if clean_role not in ("student", "mentor"):
+    if clean_role not in ("student", "mentor", "recruiter"):
         raise HTTPException(status_code=400, detail="Invalid role.")
 
     clean_email = _validate_email_address(payload.email)
