@@ -22,7 +22,7 @@ from resume_ai import (
 )
 from resume_extractor import extract_resume_text_from_bytes
 from roadmap_ai import analyze_resume_and_qa_roadmap
-from security import get_optional_user, require_roles
+from security import get_current_user, get_optional_user, require_roles
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 
@@ -32,7 +32,16 @@ class AICoachRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=6000)
     context: str = ""
     provider: str = "auto"  # 'auto' | 'gemini' | 'grok' | 'groq'
+    language: str = Field("auto", max_length=16)  # 'auto' | 'en' | 'hi'
     history: list[dict[str, str]] = Field(default_factory=list)
+
+
+class AIChatHistorySaveRequest(BaseModel):
+    assistant_type: str = Field("coach", max_length=16)
+    session_id: str = Field(..., min_length=2, max_length=120)
+    title: str = Field("New Conversation", max_length=220)
+    language: str = Field("en", max_length=16)
+    messages: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AICoachFeedbackRequest(BaseModel):
@@ -124,9 +133,118 @@ def ai_coach(
         provider=payload.provider,
         user_id=uid,
         history=payload.history,
+        language=payload.language,
     )
     res["rate_limit"] = quota
     return res
+
+
+@router.get("/history")
+def get_ai_chat_history(
+    assistant_type: str = "",
+    user: dict = Depends(get_current_user),
+) -> dict:
+    import json
+    from database import fetch_all
+
+    uid = int(user["id"])
+    clean_type = assistant_type.strip().lower()
+    if clean_type in ("coach", "guide"):
+        rows = fetch_all(
+            """
+            SELECT session_id, assistant_type, title, language, messages_json, updated_at, created_at
+            FROM ai_chat_history
+            WHERE user_id = %s AND assistant_type = %s
+            ORDER BY updated_at DESC
+            LIMIT 30
+            """,
+            (uid, clean_type),
+        )
+    else:
+        rows = fetch_all(
+            """
+            SELECT session_id, assistant_type, title, language, messages_json, updated_at, created_at
+            FROM ai_chat_history
+            WHERE user_id = %s
+            ORDER BY updated_at DESC
+            LIMIT 50
+            """,
+            (uid,),
+        )
+    items = []
+    for r in rows:
+        raw_msgs = r.get("messages_json")
+        if isinstance(raw_msgs, str):
+            try:
+                msgs = json.loads(raw_msgs)
+            except Exception:
+                msgs = []
+        elif isinstance(raw_msgs, list):
+            msgs = raw_msgs
+        else:
+            msgs = []
+        items.append(
+            {
+                "session_id": r["session_id"],
+                "assistant_type": r["assistant_type"],
+                "title": r["title"],
+                "language": r.get("language") or "en",
+                "messages": msgs,
+                "updated_at": str(r.get("updated_at") or ""),
+                "created_at": str(r.get("created_at") or ""),
+            }
+        )
+    return {"items": items}
+
+
+@router.post("/history")
+def save_ai_chat_history(
+    payload: AIChatHistorySaveRequest,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    import json
+    from database import execute
+
+    uid = int(user["id"])
+    atype = "guide" if payload.assistant_type.strip().lower() == "guide" else "coach"
+    lang = "hi" if payload.language.strip().lower().startswith("hi") else "en"
+    clean_title = (payload.title or "New Conversation").strip()[:220] or "New Conversation"
+    clean_msgs = []
+    for m in (payload.messages or [])[-40:]:
+        if not isinstance(m, dict):
+            continue
+        role = "assistant" if str(m.get("role") or "").strip().lower() == "assistant" else "user"
+        content = str(m.get("content") or "").strip()[:12000]
+        if not content:
+            continue
+        entry: dict[str, Any] = {"role": role, "content": content}
+        if isinstance(m.get("actions"), list):
+            entry["actions"] = m["actions"][:4]
+        clean_msgs.append(entry)
+    execute(
+        """
+        INSERT INTO ai_chat_history (user_id, assistant_type, session_id, title, language, messages_json)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON DUPLICATE KEY UPDATE
+            title = VALUES(title),
+            language = VALUES(language),
+            messages_json = VALUES(messages_json)
+        """,
+        (uid, atype, payload.session_id.strip()[:120], clean_title, lang, json.dumps(clean_msgs, ensure_ascii=False)),
+    )
+    return {"ok": True, "session_id": payload.session_id}
+
+
+@router.delete("/history/{session_id}")
+def delete_ai_chat_history(
+    session_id: str,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    from database import execute
+
+    uid = int(user["id"])
+    execute("DELETE FROM ai_chat_history WHERE user_id = %s AND session_id = %s", (uid, session_id.strip()[:120]))
+    return {"ok": True}
 
 
 @router.post("/coach-feedback")

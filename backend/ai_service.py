@@ -8,7 +8,7 @@ from typing import Optional
 
 import requests
 
-from coach_knowledge import build_coach_system_prompt
+from coach_knowledge import build_coach_system_prompt, resolve_target_language
 from config import settings
 
 _AI_HTTP = requests.Session()
@@ -82,6 +82,7 @@ def call_gemini(
     mode: str = "career_coach",
     context: str = "",
     history: Optional[list[dict]] = None,
+    language: str = "auto",
 ) -> tuple[str, str]:
     """Call Google Gemini REST API with grounded system prompt and optional multi-turn history."""
     api_key = settings.GEMINI_API_KEY
@@ -89,7 +90,7 @@ def call_gemini(
         raise RuntimeError("GEMINI_API_KEY is not configured in backend/.env")
 
     base_system = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS["career_coach"])
-    system_text = build_coach_system_prompt(base_system, prompt, context, mode=mode)
+    system_text = build_coach_system_prompt(base_system, prompt, context, mode=mode, language=language)
     user_text = _build_user_message(prompt, context)
 
     contents: list[dict] = []
@@ -166,6 +167,7 @@ def call_grok(
     mode: str = "career_coach",
     context: str = "",
     history: Optional[list[dict]] = None,
+    language: str = "auto",
 ) -> tuple[str, str, str]:
     """Call Groq Cloud or xAI Grok Chat Completions API with grounded prompt, history & live model fallback."""
     global _CACHED_GROQ_MODEL
@@ -174,7 +176,7 @@ def call_grok(
         raise RuntimeError("GROK_API_KEY / GROQ_API_KEY is not configured in backend/.env")
 
     base_system = SYSTEM_PROMPTS.get(mode, SYSTEM_PROMPTS["career_coach"])
-    system_text = build_coach_system_prompt(base_system, prompt, context, mode=mode)
+    system_text = build_coach_system_prompt(base_system, prompt, context, mode=mode, language=language)
     user_text = _build_user_message(prompt, context)
     endpoint = settings.resolved_grok_endpoint
     flavor = settings.grok_flavor
@@ -275,39 +277,174 @@ def _parse_coach_context(context: str) -> dict:
     return info
 
 
-def _general_conversational_reply(clean_prompt: str, ctx: dict, is_site_guide: bool = False) -> Optional[str]:
+def _general_conversational_reply(
+    clean_prompt: str,
+    ctx: dict,
+    is_site_guide: bool = False,
+    target_lang: str = "en",
+) -> Optional[str]:
     """Handle greetings, casual chat, and time/date/status questions directly without dumping roadmaps."""
     low = clean_prompt.strip().lower()
-    stripped = re.sub(r"[!?.,'\"`]+", " ", low).strip()
+    stripped = re.sub(r"[!?.,'\"`।]+", " ", low).strip()
     first_name = ctx["candidate"].split()[0] if ctx["candidate"] and ctx["candidate"] != "there" else ""
     hi_name = f" {first_name}" if first_name else ""
     role = ctx.get("role", "student")
 
-    greeting_exact = {
-        "hi", "hii", "hiii", "hello", "hey", "heyy", "hiya", "yo", "namaste",
-        "good morning", "good afternoon", "good evening", "gm", "ge",
-        "how are you", "how r u", "whats up", "what's up", "sup",
-    }
-    if stripped in greeting_exact or re.match(r"^(hi+|hello+|hey+|namaste)(\s+(there|ai|coach|guide|ampriora|bro|mate))?$", stripped):
+    hindi_greetings = (
+        "नमस्ते", "प्रणाम", "नमस्कार", "कैसे हो", "कैसे हैं", "आप कैसे हैं", "क्या हाल है",
+    )
+    is_greeting = (
+        stripped in {
+            "hi", "hii", "hiii", "hello", "hey", "heyy", "hiya", "yo", "namaste",
+            "good morning", "good afternoon", "good evening", "gm", "ge",
+            "how are you", "how r u", "whats up", "what's up", "sup",
+        }
+        or any(stripped == g or stripped.startswith(g + " ") for g in hindi_greetings)
+        or bool(re.match(r"^(hi+|hello+|hey+|namaste)(\s+(there|ai|coach|guide|ampriora|bro|mate))?$", stripped))
+    )
+    if is_greeting:
+        if target_lang == "hi":
+            if is_site_guide:
+                return f"नमस्ते{hi_name}! मैं बिल्कुल ठीक हूँ — आप AMPRIORA पर क्या जानना या खोजना चाहते हैं? पूछिए, मैं आपकी तुरंत मदद करूँगा।"
+            return f"नमस्ते{hi_name}! आज मैं आपकी क्या सहायता कर सकता हूँ? आप करियर रोडमैप, रिज़्यूमे, इंटरव्यू तैयारी या किसी भी विषय पर प्रश्न पूछ सकते हैं।"
         if is_site_guide:
             return f"Hi{hi_name}! I'm doing great — ask me anything or tell me what you'd like to find on AMPRIORA."
         return f"Hi{hi_name}! How can I help you today? Feel free to ask any general, technical, career, or platform question."
 
-    if re.match(r"^(thanks|thank you|thx|ty|ok|okay|cool|nice|great|bye|goodbye)(\s+.*)?$", stripped) and len(stripped.split()) <= 4:
+    if (
+        (re.match(r"^(thanks|thank you|thx|ty|ok|okay|cool|nice|great|bye|goodbye)(\s+.*)?$", stripped) and len(stripped.split()) <= 4)
+        or any(w in stripped for w in ("धन्यवाद", "शुक्रिया", "ठीक है", "अच्छा"))
+    ):
+        if target_lang == "hi":
+            return f"आपका स्वागत है{hi_name}! जब भी आपको सहायता चाहिए हो, बेझिझक पूछें।"
         return f"You're welcome{hi_name}! Let me know anytime if you need help with something else."
 
-    if re.search(r"\b(what('?s| is)?\s+(the\s+)?(current\s+)?time|time\s+now|current\s+time|tell\s+me\s+the\s+time|today'?s?\s+date|what\s+(day|date)\s+is\s+(it|today))\b", low):
+    if re.search(r"\b(what('?s| is)?\s+(the\s+)?(current\s+)?time|time\s+now|current\s+time|tell\s+me\s+the\s+time|today'?s?\s+date|what\s+(day|date)\s+is\s+(it|today))\b", low) or any(
+        w in clean_prompt for w in ("समय", "टाइम", "कितने बजे", "तारीख", "आज कौन सा दिन")
+    ):
+        now_val = ctx.get("local_time") or datetime.now().strftime("%A, %d %b %Y, %I:%M %p")
+        if target_lang == "hi":
+            return f"अभी समय है: **{now_val}**।"
         if ctx.get("local_time"):
             return f"Right now your local time is **{ctx['local_time']}**."
-        now_str = datetime.now().strftime("%A, %d %b %Y, %I:%M %p")
-        return f"Current server time is **{now_str}**."
+        return f"Current server time is **{now_val}**."
 
-    if re.search(r"\b(what('?s| is)\s+(happening|going\s+on)|live\s+status|current\s+status|where\s+am\s+i)\b", low):
+    if re.search(r"\b(what('?s| is)\s+(happening|going\s+on)|live\s+status|current\s+status|where\s+am\s+i)\b", low) or any(
+        w in clean_prompt for w in ("अभी क्या चल रहा", "लाइव स्टेटस", "मेरा स्टेटस", "मैं कहाँ हूँ")
+    ):
         raw_parts = [p.strip() for p in ctx.get("raw", "").split("|") if p.strip() and not p.strip().lower().startswith("local time:")]
         snapshot = " · ".join(raw_parts) if raw_parts else f"Signed in as {role.title()}"
+        if target_lang == "hi":
+            return f"आपका लाइव **{role.title()}** डैशबोर्ड विवरण:\n• {snapshot}"
         return f"Here is your live **{role.title()}** workspace snapshot:\n• {snapshot}"
 
     return None
+
+
+def _build_hindi_offline_reply(prompt: str, mode: str, ctx: dict) -> str:
+    """Provide rich, natural Devanagari Hindi responses when Live API keys are offline or unavailable."""
+    clean_prompt = (prompt or "").strip()
+    low = clean_prompt.lower()
+    candidate = "विद्यार्थी" if ctx["candidate"] == "there" else ctx["candidate"]
+    skills = _clean_skill_names(ctx["skills"])
+    top_skills = ", ".join(skills[:3]) if skills else "आपकी मुख्य तकनीकी एवं समस्या-समाधान क्षमताएँ"
+    primary_skill = skills[0] if skills else "आपका मुख्य कौशल"
+    target_text = ctx["target"] or "आपका लक्ष्य रोल"
+    role = ctx.get("role", "student")
+
+    if mode == "site_guide":
+        if role == "admin":
+            return (
+                "### एडमिन डैशबोर्ड त्वरित मार्गदर्शिका\n"
+                "1. **Admin Overview** में आप छात्र प्रगति फ़नल, 4-डोमेन आँकड़े, और पेंडिंग Mentor/Recruiter स्वीकृतियाँ देख सकते हैं।\n"
+                "2. **Users, Mentors & Team Admins** से खाते प्रबंधित करें और **+ Add Team Admin** से टीम के सदस्य जोड़ें।\n"
+                "3. **Announcements** से सभी उपयोगकर्ताओं को सूचना प्रसारित करें।\n"
+                "[[NAV:admin-dashboard|एडमिन ओवरव्यू]] [[NAV:admin-users|यूज़र और एडमिन]]"
+            )
+        if role == "recruiter":
+            return (
+                "### रिक्रूटर डैशबोर्ड मार्गदर्शिका\n"
+                "1. **My Job Postings** से नई नौकरी या इंटर्नशिप प्रकाशित करें।\n"
+                "2. **Applicant Pipeline** में आवेदकों के सत्यापित कौशल और QR पोर्टफ़ोलियो देखें।\n"
+                "3. **Company Profile** में अपनी कंपनी की संपूर्ण प्रोफ़ाइल अपडेट करें।\n"
+                "[[NAV:recruiter-postings|मेरी जॉब पोस्टिंग]] [[NAV:recruiter-profile|कंपनी प्रोफ़ाइल]]"
+            )
+        if role == "mentor":
+            return (
+                "### मेंटर वर्कस्पेस मार्गदर्शिका\n"
+                "1. **Submissions to Review** में छात्रों के 48h मिनी प्रोजेक्ट जाँचें।\n"
+                "2. **1-on-1 Sessions** में आगामी मेंटरिंग स्लॉट प्रबंधित करें।\n"
+                "3. **Student Messages** से छात्रों से सीधे संवाद करें।\n"
+                "[[NAV:mentor-reviews|समीक्षा कतार]] [[NAV:mentor-sessions|1-on-1 सत्र]]"
+            )
+        if role == "guest":
+            return (
+                "### AMPRIORA पर शुरुआत कैसे करें\n"
+                "1. **Create Account** पर क्लिक करके Student, Mentor या Recruiter के रूप में पंजीकरण करें।\n"
+                "2. **Log In** से अपने ईमेल/पासवर्ड या Google के ज़रिए सीधे अपने डैशबोर्ड में प्रवेश करें।\n"
+                "[[NAV:signup|नया खाता बनाएँ]] [[NAV:login|लॉग इन करें]]"
+            )
+        if any(k in low or k in clean_prompt for k in ("resume", "रिज़्यूमे", "बायोडाटा")):
+            return (
+                "### रिज़्यूमे अपलोड एवं ATS रिज़्यूमे बिल्डर\n"
+                "1. अपनी PDF/DOCX रिज़्यूमे अपलोड व विश्लेषण करने के लिए **My Profile** खोलें।\n"
+                "2. ATS-अनुकूल रिज़्यूमे तैयार करने और डाउनलोड करने के लिए **Resume Builder** का उपयोग करें।\n"
+                "[[NAV:profile|मेरी प्रोफ़ाइल]] [[NAV:resume|रिज़्यूमे बिल्डर]]"
+            )
+        if any(k in low or k in clean_prompt for k in ("test", "skill", "टेस्ट", "परीक्षा", "स्किल")):
+            return (
+                "### सत्यापित स्किल बैज कैसे प्राप्त करें\n"
+                "1. **Build & Prove → Skill Tests** खोलें।\n"
+                "2. अपने लक्ष्य के अनुसार विषय चुनें और **75%+** अंक लाकर सत्यापित बैज अर्जित करें।\n"
+                "[[NAV:assessments|स्किल टेस्ट खोलें]] [[NAV:dream-track|करियर लक्ष्य]]"
+            )
+        return (
+            f"### AMPRIORA त्वरित मार्गदर्शन ({target_text})\n"
+            "1. **Dashboard** और **Career Goal** में अपनी कौशल प्रगति और साप्ताहिक लक्ष्य देखें।\n"
+            "2. **Skill Tests**, **Mini Projects** और **Interview & Speaking** से वास्तविक प्रमाण तैयार करें।\n"
+            "3. अपना लाइव **Portfolio & QR** साझा करें और **Community & Chat** में मेंटर्स से जुड़ें।\n"
+            "[[NAV:dashboard|डैशबोर्ड खोलें]] [[NAV:dream-track|करियर लक्ष्य]] [[NAV:portfolio|QR पोर्टफ़ोलियो]]"
+        )
+
+    if mode == "interview_hr" or any(k in clean_prompt for k in ("इंटरव्यू", "परिचय", "कमज़ोरी", "ताकत", "सवाल")):
+        return (
+            f"### HR और STAR इंटरव्यू मार्गदर्शन ({target_text})\n\n"
+            "अपने उत्तर को 60–90 सेकंड में 4 चरणों (STAR विधि) में प्रस्तुत करें:\n"
+            "1. **परिस्थिति (Situation - 10 सेकंड):** अपने प्रोजेक्ट या कार्य का संदर्भ स्पष्ट बताएँ।\n"
+            "2. **कार्य (Task - 10 सेकंड):** आपकी मुख्य ज़िम्मेदारी क्या थी।\n"
+            f"3. **कार्रवाई (Action - 35 सेकंड):** आपने {primary_skill} का उपयोग करके समस्या को कैसे हल किया।\n"
+            "4. **परिणाम (Result - 15 सेकंड):** आँकड़ों के साथ अंतिम परिणाम बताएँ (जैसे समय में बचत या सटीकता में सुधार)।"
+        )
+
+    if mode == "dream_track" or any(k in low or k in clean_prompt for k in ("roadmap", "रोडमैप", "तैयारी", "प्लान", "कैसे सीख")):
+        return (
+            f"### 7-दिवसीय करियर रोडमैप — {target_text}\n\n"
+            f"प्रोफ़ाइल सारांश: **{candidate}** | मुख्य कौशल: {top_skills}\n\n"
+            f"• **दिन 1–2 (मुख्य कौशल मज़बूत करें):** {primary_skill} की मूल अवधारणाएँ दोहराएँ और 2 छोटे अभ्यास पूरे करें।\n"
+            f"• **दिन 3 (सत्यापित प्रमाणपत्र):** **Skill Tests** में जाकर {primary_skill} की परीक्षा 75%+ से पास करें।\n"
+            "• **दिन 4–5 (प्रूफ़ ऑफ़ वर्क):** **Mini Projects** से 48 घंटे का एक प्रोजेक्ट पूरा करके प्रोफ़ाइल में जोड़ें।\n"
+            "• **दिन 6–7 (रिज़्यूमे और मॉक इंटरव्यू):** **Resume Builder** अपडेट करें और **Interview & Speaking** में अभ्यास करें।"
+        )
+
+    if mode == "resume_jd":
+        return (
+            f"### ATS रिज़्यूमे सुधार सूत्र (XYZ फ़ॉर्मूला) — {target_text}\n\n"
+            "• संरचना: **[प्रभावशाली क्रिया (Action Verb)] + [आपने क्या बनाया] + [उपयोग किए गए टूल] + [मापने योग्य परिणाम %]**\n"
+            f"• उदाहरण: \"{primary_skill} का उपयोग करके मॉड्यूल तैयार किया जिससे प्रक्रिया की गति [X%] बेहतर हुई।\"\n"
+            "• सुझाव: **Resume Builder** में **+ Inject Verified Proof** का उपयोग अवश्य करें।"
+        )
+
+    if role in ("admin", "recruiter", "mentor"):
+        return (
+            f"### आपके प्रश्न \"{clean_prompt}\" का उत्तर\n\n"
+            "• मैं आपकी पूरी सहायता के लिए तैयार हूँ। कृपया स्पष्ट पूछें कि आप डैशबोर्ड संचालन, उपयोगकर्ता प्रबंधन, जॉब पोस्टिंग या समीक्षा प्रक्रिया में से किस विषय पर मार्गदर्शन चाहते हैं।"
+        )
+
+    return (
+        f"### \"{clean_prompt}\" पर आपका मार्गदर्शन\n\n"
+        f"• {candidate}, आपके लक्ष्य (**{target_text}**) और कौशल ({top_skills}) के अनुसार आप इसे छोटे चरणों में लागू कर सकते हैं।\n"
+        "• यदि आप किसी विशेष विषय, कोडिंग प्रश्न, रिज़्यूमे बुलेट या इंटरव्यू उत्तर का उदाहरण चाहते हैं, तो कृपया विस्तार से लिखें — मैं पूरा उत्तर हिंदी में दूँगा।"
+    )
 
 
 def _clean_skill_names(skills: list[str]) -> list[str]:
@@ -319,10 +456,11 @@ def _clean_skill_names(skills: list[str]) -> list[str]:
     return cleaned
 
 
-def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = "") -> dict:
+def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = "", language: str = "auto") -> dict:
     clean_prompt = (prompt or "").strip()
     low = clean_prompt.lower()
     ctx = _parse_coach_context(context)
+    target_lang = resolve_target_language(clean_prompt, language)
     candidate = "Student" if ctx["candidate"] == "there" else ctx["candidate"]
     skills = _clean_skill_names(ctx["skills"])
     top_skills = ", ".join(skills[:3]) if skills else "your core technical & problem-solving skills"
@@ -331,12 +469,26 @@ def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = 
     target_text = ctx["target"] or "your target role"
 
     # Handle greetings, casual chat, and time/date/status questions directly across ALL roles.
-    general_hit = _general_conversational_reply(clean_prompt, ctx, is_site_guide=(mode == "site_guide"))
+    general_hit = _general_conversational_reply(clean_prompt, ctx, is_site_guide=(mode == "site_guide"), target_lang=target_lang)
     if general_hit:
         return {
             "reply": general_hit,
             "provider_used": "offline-fallback",
             "model_used": "smart-local-coach-v2",
+            "errors": errors,
+        }
+
+    if target_lang == "hi":
+        hi_reply = _build_hindi_offline_reply(clean_prompt, mode, ctx)
+        status_note = (
+            "\n\n---\nमोड: स्मार्ट स्थानीय AI कोच (लाइव Gemini/Groq के लिए backend/.env में API कुंजी सेट करें।)"
+            if not errors
+            else f"\n\n---\nमोड: स्मार्ट स्थानीय AI कोच ({errors[-1][:120]})"
+        )
+        return {
+            "reply": hi_reply + status_note,
+            "provider_used": "offline-fallback",
+            "model_used": "smart-local-coach-v2-hi",
             "errors": errors,
         }
 
@@ -634,10 +786,12 @@ def generate_ai_response(
     provider: str = "auto",
     user_id: Optional[int] = None,
     history: Optional[list[dict]] = None,
+    language: str = "auto",
 ) -> dict:
     """Route an AI request through Gemini and/or Groq/Grok with clean failover."""
     req_provider = (provider or "auto").strip().lower()
     clean_mode = (mode or "career_coach").strip().lower()
+    clean_lang = (language or "auto").strip().lower()
     errors: list[str] = []
 
     if req_provider == "gemini":
@@ -655,7 +809,7 @@ def generate_ai_response(
     for target in order:
         try:
             if target == "gemini":
-                text, model_used = call_gemini(prompt, mode=clean_mode, context=context, history=history)
+                text, model_used = call_gemini(prompt, mode=clean_mode, context=context, history=history, language=clean_lang)
                 result = {
                     "reply": text,
                     "provider_used": "gemini",
@@ -664,7 +818,7 @@ def generate_ai_response(
                 }
                 break
             if target == "grok":
-                text, flavor, model_used = call_grok(prompt, mode=clean_mode, context=context, history=history)
+                text, flavor, model_used = call_grok(prompt, mode=clean_mode, context=context, history=history, language=clean_lang)
                 result = {
                     "reply": text,
                     "provider_used": flavor,
@@ -676,7 +830,7 @@ def generate_ai_response(
             errors.append(str(exc))
 
     if result is None:
-        result = _offline_fallback(prompt, clean_mode, errors, context=context)
+        result = _offline_fallback(prompt, clean_mode, errors, context=context, language=clean_lang)
 
     # Best-effort audit log to MySQL (non-fatal if DB isn't initialized in unit tests)
     try:

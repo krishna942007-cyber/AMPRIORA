@@ -315,6 +315,22 @@ def _ensure_schema_upgrades() -> None:
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         """,
+        """
+        CREATE TABLE IF NOT EXISTS ai_chat_history (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            user_id BIGINT UNSIGNED NOT NULL,
+            assistant_type ENUM('coach', 'guide') NOT NULL DEFAULT 'coach',
+            session_id VARCHAR(120) NOT NULL,
+            title VARCHAR(220) NOT NULL DEFAULT 'New Conversation',
+            language VARCHAR(16) NOT NULL DEFAULT 'en',
+            messages_json JSON NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_ai_hist_user_sess (user_id, session_id),
+            INDEX idx_ai_hist_lookup (user_id, assistant_type, updated_at),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        """,
     ]
     with db_cursor() as cur:
         for ddl in upgrades:

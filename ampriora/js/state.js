@@ -6457,10 +6457,14 @@ window.AMPRIORA_STATE = (function () {
     publishAdminAnnouncement,
     deleteAdminAnnouncement,
     buildAdminCsvReport,
-    askAI: (mode, prompt, context = '', provider = 'auto', history = []) =>
-      _apiPost('/ai/coach', { mode, prompt, context, provider, history }),
+    askAI: (mode, prompt, context = '', provider = 'auto', history = [], language = 'auto') =>
+      _apiPost('/ai/coach', { mode, prompt, context, provider, history, language }),
     getAIStatus: () => _apiGet('/ai/status'),
     rateAICoach: (payload) => _apiPost('/ai/coach-feedback', payload),
+    fetchAIHistory: (assistantType = '') =>
+      _apiGet('/ai/history' + (assistantType ? '?assistant_type=' + encodeURIComponent(assistantType) : '')),
+    saveAIHistorySession: (payload) => _apiPost('/ai/history', payload, 'POST'),
+    deleteAIHistorySession: (sessionId) => _apiPost('/ai/history/' + encodeURIComponent(sessionId), null, 'DELETE'),
     registerWithBackend,
     authenticateAdminWithBackend,
     fetchOtpConfig,

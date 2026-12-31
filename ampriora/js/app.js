@@ -27,7 +27,12 @@ window.AMPRIORA_UI = (function () {
   let pendingAuthAction = null;
   let siteAssistantOpen = false;
   let siteAssistantBusy = false;
+  let siteAssistantHistoryOpen = false;
+  let siteAssistantSessionId = '';
+  let lastAssistantUserScope = '';
+  let activeSpeechRecognition = null;
   const siteAssistantTurns = [];
+  const aiRemoteHistoryCache = { coach: null, guide: null };
   let loginRole = (() => {
     try {
       const r = new URLSearchParams(window.location.search).get('role');
@@ -3337,52 +3342,369 @@ window.AMPRIORA_UI = (function () {
     return false;
   }
 
-  function _buildGeneralAssistantReply(prompt, st, isSiteGuide = false) {
+  function _getAIUserScopeKey(st = S.get()) {
+    if (!st?.isAuthenticated) return 'guest:visitor';
+    const { role, name } = _getActiveRoleProfile(st);
+    const email =
+      role === 'admin'
+        ? st.adminProfile?.email
+        : role === 'recruiter'
+        ? st.recruiterProfile?.email
+        : role === 'mentor'
+        ? st.mentorProfile?.email
+        : st.profile?.email;
+    const uid =
+      role === 'recruiter'
+        ? st.recruiterProfile?.userId
+        : role === 'student'
+        ? st.profile?.userId
+        : '';
+    const rawId = `${role}:${uid || ''}:${String(email || name || 'user').trim().toLowerCase()}`;
+    return rawId.replace(/[^a-z0-9:._@-]+/g, '_');
+  }
+
+  function _getAILangPref(st = S.get()) {
+    try {
+      const val = localStorage.getItem(`ampriora_ai_lang_v1:${_getAIUserScopeKey(st)}`);
+      return val === 'hi' ? 'hi' : 'en';
+    } catch (_) {
+      return 'en';
+    }
+  }
+
+  function _setAILangPref(lang, st = S.get()) {
+    const clean = lang === 'hi' ? 'hi' : 'en';
+    try { localStorage.setItem(`ampriora_ai_lang_v1:${_getAIUserScopeKey(st)}`, clean); } catch (_) {}
+    return clean;
+  }
+
+  function _detectPromptLanguage(prompt = '', preferredLang = 'en') {
+    const text = String(prompt || '');
+    if (preferredLang === 'hi') return 'hi';
+    if (/[\u0900-\u097F]/.test(text)) return 'hi';
+    const low = ` ${text.toLowerCase()} `;
+    if (
+      /\b(in\s+hindi|hindi\s+me|hindi\s+mein|hindi\s+language|reply\s+in\s+hindi)\b/i.test(low) ||
+      /(^|\s)(kaise|kya|batao|samjhao|mujhe|mera|meri|madad|chahiye|kaunsa|kahan|kab|kyu|kyon|namaste|shukriya|dhanyawad)(\s|$)/i.test(low)
+    ) {
+      return 'hi';
+    }
+    return 'en';
+  }
+
+  function _aiStorageKey(type, st = S.get()) {
+    return `ampriora_ai_hist_v1:${_getAIUserScopeKey(st)}:${type === 'guide' ? 'guide' : 'coach'}`;
+  }
+
+  function _loadAIHistoryList(type, st = S.get()) {
+    const key = _aiStorageKey(type, st);
+    let localItems = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+      if (Array.isArray(parsed)) localItems = parsed;
+    } catch (_) {}
+    const remote = aiRemoteHistoryCache[type]?.scope === _getAIUserScopeKey(st)
+      ? aiRemoteHistoryCache[type].items || []
+      : [];
+    if (!remote.length) return localItems;
+    const byId = new Map();
+    [...localItems, ...remote].forEach((item) => {
+      if (!item || !item.session_id) return;
+      const prev = byId.get(item.session_id);
+      if (!prev || String(item.updated_at || '') >= String(prev.updated_at || '')) {
+        byId.set(item.session_id, item);
+      }
+    });
+    return Array.from(byId.values())
+      .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))
+      .slice(0, 30);
+  }
+
+  function _writeLocalAIHistory(type, items, st = S.get()) {
+    try { localStorage.setItem(_aiStorageKey(type, st), JSON.stringify((items || []).slice(0, 30))); } catch (_) {}
+  }
+
+  function _saveAIHistorySession(type, session, st = S.get()) {
+    if (!session || !session.session_id || !Array.isArray(session.messages) || !session.messages.length) return;
+    const cleanType = type === 'guide' ? 'guide' : 'coach';
+    const firstUserMsg = session.messages.find((m) => m.role === 'user')?.content || 'New Chat';
+    const cleanSession = {
+      session_id: String(session.session_id),
+      assistant_type: cleanType,
+      title: String(session.title || firstUserMsg).trim().slice(0, 90),
+      language: session.language === 'hi' ? 'hi' : 'en',
+      messages: session.messages.slice(-40),
+      updated_at: new Date().toISOString()
+    };
+    const existing = _loadAIHistoryList(cleanType, st).filter((s) => s.session_id !== cleanSession.session_id);
+    const updated = [cleanSession, ...existing].slice(0, 30);
+    _writeLocalAIHistory(cleanType, updated, st);
+    if (aiRemoteHistoryCache[cleanType]?.scope === _getAIUserScopeKey(st)) {
+      aiRemoteHistoryCache[cleanType].items = updated;
+    }
+    try {
+      const hasToken = typeof localStorage !== 'undefined' && Boolean(localStorage.getItem('ampriora_api_token'));
+      if (hasToken && st?.isAuthenticated && typeof S.saveAIHistorySession === 'function') {
+        S.saveAIHistorySession(cleanSession);
+      }
+    } catch (_) {}
+  }
+
+  function _deleteAIHistorySession(type, sessionId, st = S.get()) {
+    const cleanType = type === 'guide' ? 'guide' : 'coach';
+    const remaining = _loadAIHistoryList(cleanType, st).filter((s) => s.session_id !== sessionId);
+    _writeLocalAIHistory(cleanType, remaining, st);
+    if (aiRemoteHistoryCache[cleanType]?.scope === _getAIUserScopeKey(st)) {
+      aiRemoteHistoryCache[cleanType].items = remaining;
+    }
+    try {
+      const hasToken = typeof localStorage !== 'undefined' && Boolean(localStorage.getItem('ampriora_api_token'));
+      if (hasToken && st?.isAuthenticated && typeof S.deleteAIHistorySession === 'function') {
+        S.deleteAIHistorySession(sessionId);
+      }
+    } catch (_) {}
+  }
+
+  function _hydrateAIHistoryFromServer(type, st = S.get(), onLoaded = null) {
+    const cleanType = type === 'guide' ? 'guide' : 'coach';
+    const scope = _getAIUserScopeKey(st);
+    try {
+      const hasToken = typeof localStorage !== 'undefined' && Boolean(localStorage.getItem('ampriora_api_token'));
+      if (!hasToken || !st?.isAuthenticated || typeof S.fetchAIHistory !== 'function') return;
+      if (aiRemoteHistoryCache[cleanType]?.scope === scope && aiRemoteHistoryCache[cleanType]?.loading) return;
+      aiRemoteHistoryCache[cleanType] = {
+        scope,
+        loading: true,
+        items: aiRemoteHistoryCache[cleanType]?.scope === scope ? aiRemoteHistoryCache[cleanType].items || [] : []
+      };
+      S.fetchAIHistory(cleanType).then((res) => {
+        if (scope !== _getAIUserScopeKey(S.get())) return;
+        const remoteItems = Array.isArray(res?.items) ? res.items : [];
+        aiRemoteHistoryCache[cleanType] = { scope, loading: false, items: remoteItems };
+        const merged = _loadAIHistoryList(cleanType, S.get());
+        _writeLocalAIHistory(cleanType, merged, S.get());
+        if (typeof onLoaded === 'function') onLoaded();
+      }).catch(() => {
+        if (aiRemoteHistoryCache[cleanType]) aiRemoteHistoryCache[cleanType].loading = false;
+      });
+    } catch (_) {}
+  }
+
+  function _formatHistoryTime(iso) {
+    if (!iso) return 'Recent';
+    try {
+      const d = new Date(iso.replace(' ', 'T'));
+      if (Number.isNaN(d.getTime())) return String(iso).slice(0, 16);
+      return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    } catch (_) {
+      return String(iso).slice(0, 16);
+    }
+  }
+
+  function _renderHistoryDrawerHtml({ list, activeSessionId, lang, userLabel, listId, newBtnId }) {
+    const isHi = lang === 'hi';
+    return `
+      <div class="ai-history-head">
+        <strong style="font-size:0.84rem; color:var(--ink);">${isHi ? 'आपकी सहेजी गई चैट' : 'Saved Chat History'}</strong>
+        <button type="button" id="${newBtnId}" class="btn btn-primary btn-sm" style="padding:3px 9px; font-size:0.71rem;">
+          ${isHi ? '+ नई चैट' : '+ New'}
+        </button>
+      </div>
+      <div class="ai-history-scope-note">
+        🔒 ${isHi ? `निजी इतिहास · केवल <strong>${esc(userLabel)}</strong>` : `Private to <strong>${esc(userLabel)}</strong>`}
+      </div>
+      <div id="${listId}" class="ai-history-list">
+        ${
+          !list.length
+            ? `<div style="font-size:0.77rem; color:var(--ink-muted); padding:14px 8px; text-align:center; border:1px dashed var(--border); border-radius:10px;">
+                ${isHi ? 'अभी कोई पुरानी चैट सहेजी नहीं गई है। अपना पहला सवाल पूछें!' : 'No saved chats yet. Ask a question to start your personal history.'}
+              </div>`
+            : list
+                .map((s) => {
+                  const activeCls = s.session_id === activeSessionId ? 'is-active' : '';
+                  const msgCount = Array.isArray(s.messages) ? Math.ceil(s.messages.length / 2) : 1;
+                  const langPill = s.language === 'hi' ? 'हिंदी' : 'EN';
+                  return `
+                    <div class="ai-history-item ${activeCls}" data-hist-load="${esc(s.session_id)}">
+                      <div style="min-width:0; flex:1;">
+                        <div class="ai-history-item-title">${esc(s.title || 'Chat')}</div>
+                        <div class="ai-history-item-meta">
+                          <span>${esc(_formatHistoryTime(s.updated_at))}</span>
+                          <span>· ${msgCount} Q&amp;A</span>
+                          <span class="pill" style="padding:1px 5px; font-size:0.63rem;">${langPill}</span>
+                        </div>
+                      </div>
+                      <button type="button" class="ai-history-del" data-hist-del="${esc(s.session_id)}" title="Delete">🗑</button>
+                    </div>
+                  `;
+                })
+                .join('')
+        }
+      </div>
+    `;
+  }
+
+  function _toggleVoiceInput(inputId, btnId, lang = 'en') {
+    if (typeof window === 'undefined') return;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      toast(lang === 'hi' ? 'इस ब्राउज़र में वॉइस टाइपिंग समर्थित नहीं है।' : 'Voice input is not supported in this browser.');
+      return;
+    }
+    const btn = document.getElementById(btnId);
+    if (activeSpeechRecognition) {
+      try { activeSpeechRecognition.stop(); } catch (_) {}
+      activeSpeechRecognition = null;
+      if (btn) btn.classList.remove('is-listening');
+      return;
+    }
+    const rec = new SR();
+    rec.lang = lang === 'hi' ? 'hi-IN' : 'en-IN';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    activeSpeechRecognition = rec;
+    if (btn) btn.classList.add('is-listening');
+    rec.onresult = (ev) => {
+      const spoken = ev?.results?.[0]?.[0]?.transcript || '';
+      const el = document.getElementById(inputId);
+      if (el && spoken) {
+        el.value = el.value ? `${el.value.trim()} ${spoken}` : spoken;
+        el.focus();
+      }
+    };
+    rec.onerror = () => {
+      if (btn) btn.classList.remove('is-listening');
+      activeSpeechRecognition = null;
+    };
+    rec.onend = () => {
+      if (btn) btn.classList.remove('is-listening');
+      activeSpeechRecognition = null;
+    };
+    try {
+      rec.start();
+    } catch (_) {
+      activeSpeechRecognition = null;
+      if (btn) btn.classList.remove('is-listening');
+    }
+  }
+
+  function _speakAIText(rawText, lang = 'en') {
+    if (typeof window === 'undefined' || !window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
+      toast(lang === 'hi' ? 'ब्राउज़र में वॉइस प्लेबैक उपलब्ध नहीं है।' : 'Speech playback is not available in this browser.');
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const clean = String(rawText || '')
+        .replace(/\[\[NAV:[^\]]+\]\]/g, '')
+        .replace(/```[\s\S]*?```/g, ' code snippet ')
+        .replace(/[#*_`>|]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 1200);
+      if (!clean) return;
+      const utt = new SpeechSynthesisUtterance(clean);
+      const isHi = lang === 'hi' || /[\u0900-\u097F]/.test(clean);
+      utt.lang = isHi ? 'hi-IN' : 'en-IN';
+      utt.rate = 0.98;
+      window.speechSynthesis.speak(utt);
+    } catch (_) {}
+  }
+
+  function _buildGeneralAssistantReply(prompt, st, isSiteGuide = false, lang = 'en') {
     const low = String(prompt || '').trim().toLowerCase();
-    const stripped = low.replace(/[!?.,'"`]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const stripped = low.replace(/[!?.,'"`।]+/g, ' ').replace(/\s+/g, ' ').trim();
     const { role, name } = _getActiveRoleProfile(st);
     const firstName = st?.isAuthenticated && name ? String(name).trim().split(/\s+/)[0] : '';
     const hiName = firstName ? ` ${firstName}` : '';
+    const targetLang = _detectPromptLanguage(prompt, lang);
 
-    if (/^(hi+|hello+|hey+|heyy+|hiya|yo|namaste|good morning|good afternoon|good evening|gm|ge|how are you|how r u|whats up|what's up|sup)(\s+(there|ai|coach|guide|ampriora|bro|mate))?$/.test(stripped)) {
+    const isGreeting =
+      /^(hi+|hello+|hey+|heyy+|hiya|yo|namaste|good morning|good afternoon|good evening|gm|ge|how are you|how r u|whats up|what's up|sup)(\s+(there|ai|coach|guide|ampriora|bro|mate))?$/.test(stripped) ||
+      /^(नमस्ते|प्रणाम|नमस्कार|कैसे हो|कैसे हैं|आप कैसे हैं|क्या हाल है)/.test(stripped);
+
+    if (isGreeting) {
+      if (targetLang === 'hi') {
+        return isSiteGuide
+          ? `नमस्ते${hiName}! मैं बिल्कुल ठीक हूँ — आप AMPRIORA पर क्या जानना या खोजना चाहते हैं? पूछिए, मैं तुरंत मदद करूँगा।`
+          : `नमस्ते${hiName}! आज मैं आपकी क्या सहायता कर सकता हूँ? आप करियर, कोडिंग, रिज़्यूमे या किसी भी विषय पर हिंदी में पूछ सकते हैं।`;
+      }
       return isSiteGuide
         ? `Hi${hiName}! I'm doing great — ask me anything or tell me what you'd like to do on AMPRIORA.`
         : `Hi${hiName}! How can I help you today? Ask me any general question, platform question, or career/coding topic.`;
     }
-    if (/^(thanks|thank you|thx|ty|ok|okay|cool|nice|great|bye|goodbye)(\s+.*)?$/.test(stripped) && stripped.split(' ').length <= 4) {
+    if (
+      (/^(thanks|thank you|thx|ty|ok|okay|cool|nice|great|bye|goodbye)(\s+.*)?$/.test(stripped) && stripped.split(' ').length <= 4) ||
+      /(धन्यवाद|शुक्रिया|ठीक है)/.test(stripped)
+    ) {
+      if (targetLang === 'hi') return `आपका स्वागत है${hiName}! जब भी सहायता चाहिए हो, बेझिझक पूछें।`;
       return `You're welcome${hiName}! Let me know whenever you need help.`;
     }
-    if (/\b(what('?s| is)?\s+(the\s+)?(current\s+)?time|time\s+now|current\s+time|tell\s+me\s+the\s+time|today'?s?\s+date|what\s+(day|date)\s+is\s+(it|today))\b/.test(low)) {
-      return `Right now it is **${_formatLocalDateTime(new Date())}** (your local device time).`;
+    if (
+      /\b(what('?s| is)?\s+(the\s+)?(current\s+)?time|time\s+now|current\s+time|tell\s+me\s+the\s+time|today'?s?\s+date|what\s+(day|date)\s+is\s+(it|today))\b/.test(low) ||
+      /(समय|टाइम|कितने बजे|तारीख)/.test(String(prompt || ''))
+    ) {
+      const nowStr = _formatLocalDateTime(new Date());
+      if (targetLang === 'hi') return `अभी आपका स्थानीय समय है: **${nowStr}**।`;
+      return `Right now it is **${nowStr}** (your local device time).`;
     }
-    if (/\b(what('?s| is)\s+(happening|going\s+on)|live\s+status|current\s+status|where\s+am\s+i)\b/.test(low)) {
+    if (
+      /\b(what('?s| is)\s+(happening|going\s+on)|live\s+status|current\s+status|where\s+am\s+i)\b/.test(low) ||
+      /(अभी क्या चल रहा|लाइव स्टेटस|मेरा स्टेटस|मैं कहाँ हूँ)/.test(String(prompt || ''))
+    ) {
       if (!st?.isAuthenticated) {
-        return `You are currently on the **${st?.publicPage || 'landing'}** page as a visitor. You can sign up as Student, Mentor, or Recruiter anytime.`;
+        return targetLang === 'hi'
+          ? `आप अभी **${st?.publicPage || 'landing'}** पेज पर अतिथि (Visitor) के रूप में हैं। आप Student, Mentor या Recruiter के रूप में साइन अप कर सकते हैं।`
+          : `You are currently on the **${st?.publicPage || 'landing'}** page as a visitor. You can sign up as Student, Mentor, or Recruiter anytime.`;
       }
       if (role === 'admin') {
         const usersCount = (st.adminData?.users || []).length;
         const pendingM = (st.adminData?.mentorApplications || []).filter((a) => a.status === 'Pending').length;
         const pendingR = (st.adminData?.recruiterApplications || []).filter((a) => a.status === 'Pending').length;
-        return `Here is what's happening on your **Admin Dashboard** right now:\n• **${usersCount}** registered accounts\n• **${pendingM} Mentor** & **${pendingR} Recruiter** approvals pending\n• **${(st.postedOpportunities || []).length}** live company postings`;
+        return targetLang === 'hi'
+          ? `आपके **Admin Dashboard** की लाइव स्थिति:\n• कुल पंजीकृत खाते: **${usersCount}**\n• पेंडिंग स्वीकृतियाँ: **${pendingM} Mentor** व **${pendingR} Recruiter**\n• लाइव जॉब पोस्टिंग: **${(st.postedOpportunities || []).length}**`
+          : `Here is what's happening on your **Admin Dashboard** right now:\n• **${usersCount}** registered accounts\n• **${pendingM} Mentor** & **${pendingR} Recruiter** approvals pending\n• **${(st.postedOpportunities || []).length}** live company postings`;
       }
       if (role === 'recruiter') {
         const appsCount = (st.recruiterData?.applicants || []).length;
-        return `Here is what's happening in your **Recruiter Hub** (${st.recruiterProfile?.org || 'Company'}):\n• **${appsCount}** candidate application(s) in pipeline\n• **${(st.postedOpportunities || []).length}** total jobs live on portal\n• Verification status: **${st.recruiterProfile?.verificationStatus || 'pending'}**`;
+        return targetLang === 'hi'
+          ? `आपके **Recruiter Hub** (${st.recruiterProfile?.org || 'Company'}) की स्थिति:\n• **${appsCount}** आवेदक पाइपलाइन में\n• **${(st.postedOpportunities || []).length}** पोर्टल पर सक्रिय अवसर\n• सत्यापन स्थिति: **${st.recruiterProfile?.verificationStatus || 'pending'}**`
+          : `Here is what's happening in your **Recruiter Hub** (${st.recruiterProfile?.org || 'Company'}):\n• **${appsCount}** candidate application(s) in pipeline\n• **${(st.postedOpportunities || []).length}** total jobs live on portal\n• Verification status: **${st.recruiterProfile?.verificationStatus || 'pending'}**`;
       }
       if (role === 'mentor') {
         const pendingRev = (st.mentorData?.reviewQueue || []).filter((r) => r.status === 'Pending').length;
-        return `Here is what's happening in your **Mentor Home**:\n• **${pendingRev}** 48h Mini Project review(s) pending\n• **${(st.mentorData?.mentees || []).length}** students in your roster\n• **${(st.mentorData?.sessions || []).length}** 1-on-1 session(s)`;
+        return targetLang === 'hi'
+          ? `आपके **Mentor Home** की स्थिति:\n• **${pendingRev}** 48h मिनी प्रोजेक्ट समीक्षा हेतु पेंडिंग\n• **${(st.mentorData?.mentees || []).length}** छात्र आपकी सूची में\n• **${(st.mentorData?.sessions || []).length}** 1-on-1 सत्र`
+          : `Here is what's happening in your **Mentor Home**:\n• **${pendingRev}** 48h Mini Project review(s) pending\n• **${(st.mentorData?.mentees || []).length}** students in your roster\n• **${(st.mentorData?.sessions || []).length}** 1-on-1 session(s)`;
       }
       const company = S.getDreamCompany();
       const readiness = S.computeReadiness(company);
-      return `Here is your **Student Dashboard** snapshot:\n• **${st.profile?.xp || 0} XP** · **${st.profile?.streakDays || 1}d streak**\n• Target: **${readiness.hasTarget ? `${company.company} (${readiness.overallPct}% fit)` : 'Not selected yet'}**\n• Active View: **${st.currentView || 'dashboard'}**`;
+      return targetLang === 'hi'
+        ? `आपके **Student Dashboard** की स्थिति:\n• **${st.profile?.xp || 0} XP** · **${st.profile?.streakDays || 1} दिन स्ट्रीक**\n• लक्ष्य: **${readiness.hasTarget ? `${company.company} (${readiness.overallPct}% फिट)` : 'अभी चुना नहीं गया'}**`
+        : `Here is your **Student Dashboard** snapshot:\n• **${st.profile?.xp || 0} XP** · **${st.profile?.streakDays || 1}d streak**\n• Target: **${readiness.hasTarget ? `${company.company} (${readiness.overallPct}% fit)` : 'Not selected yet'}**\n• Active View: **${st.currentView || 'dashboard'}**`;
     }
     return '';
   }
 
-  function _buildOfflineAICoachReply(mode, prompt, st, company, readiness) {
-    const generalReply = _buildGeneralAssistantReply(prompt, st, false);
+  function _buildOfflineAICoachReply(mode, prompt, st, company, readiness, lang = 'en') {
+    const targetLang = _detectPromptLanguage(prompt, lang);
+    const generalReply = _buildGeneralAssistantReply(prompt, st, false, targetLang);
     if (generalReply) return generalReply;
+
+    if (targetLang === 'hi') {
+      const { role } = _getActiveRoleProfile(st);
+      if (role === 'admin' || role === 'recruiter' || role === 'mentor') {
+        return `### "${prompt}" पर त्वरित मार्गदर्शन\n• आपका **${role.toUpperCase()}** कार्यक्षेत्र सक्रिय है। यदि आप किसी विशेष चरण, फ़ॉर्म, या रणनीति पर हिंदी में विस्तृत सुझाव चाहते हैं तो कृपया पूछें।`;
+      }
+      const gaps = (readiness?.gaps || []).filter((g) => g.remainingNeeded > 0 || !g.verified).slice(0, 3);
+      const g1 = gaps[0]?.name || (st.profile?.skills?.[0]?.name || 'मुख्य कौशल');
+      return (
+        `### "${prompt}" के लिए हिंदी करियर मार्गदर्शन\n\n` +
+        `• **प्राथमिक कौशल फोकस (${g1}):** सबसे पहले मूल अवधारणाएँ दोहराएँ और 2 छोटे अभ्यास प्रोजेक्ट बनाएँ।\n` +
+        `• **सत्यापित प्रमाण (Skill Test):** *Skill Tests* में **75%+** अंक लाकर अपना बैज अनलॉक करें।\n` +
+        `• **प्रूफ़ ऑफ़ वर्क:** *Mini Projects* और *Interview & Speaking* के माध्यम से अपने उत्तर और प्रोजेक्ट को मजबूत करें।`
+      );
+    }
 
     const { role } = _getActiveRoleProfile(st);
     const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
@@ -3505,17 +3827,12 @@ ${gapLines}
     const cal = st.profile?.calibration || null;
     const defaultPrompt = prefillPrompt || '';
     const firstName = st.isAuthenticated && activeName ? String(activeName).trim().split(/\s+/)[0] : '';
-    const welcomeTitle = firstName ? `Hi ${firstName}! How can I assist you today?` : 'Hi! How can I assist you today?';
-    const welcomeDesc =
-      role === 'admin'
-        ? 'Your AI Admin Operations Coach is ready — ask about platform analytics, mentor/recruiter approvals, moderation, or announcements.'
-        : role === 'recruiter'
-        ? 'Your AI Hiring & Talent Coach is ready — ask about writing role descriptions, screening verified skills, or evaluating applicants.'
-        : role === 'mentor'
-        ? 'Your AI Mentor Coach is ready — ask for project review rubrics, session feedback ideas, or student guidance.'
-        : readiness.hasTarget
-        ? `Your AI Career Coach is ready — ask about your ${company.company} roadmap, coding or domain concepts, resume bullets, or paste a draft answer for instant feedback.`
-        : 'Your AI Career Coach is ready — ask about career roadmaps, skill gaps, interview prep, resume bullets, or anything else.';
+    const userDisplayLabel = activeName || (role ? role.toUpperCase() : 'Guest');
+
+    let aiLang = _getAILangPref(st);
+    let historyOpen = false;
+    let currentSessionId = `coach-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const coachTurns = [];
 
     const localTimeStr = _formatLocalDateTime(new Date());
     let autoContext = extraContext;
@@ -3543,62 +3860,135 @@ ${gapLines}
       }
     }
 
-    const coachTurns = [];
+    const welcomeCopyFor = (lang) => {
+      if (lang === 'hi') {
+        return {
+          headline: firstName ? `नमस्ते ${firstName}! मैं आपकी क्या सहायता कर सकता हूँ?` : 'नमस्ते! मैं आपकी क्या सहायता कर सकता हूँ?',
+          desc:
+            role === 'admin'
+              ? 'आपका AI एडमिन कोच तैयार है — प्लेटफ़ॉर्म एनालिटिक्स, मेंटर/रिक्रूटर स्वीकृतियों या घोषणाओं के बारे में हिंदी में पूछें।'
+              : role === 'recruiter'
+              ? 'आपका AI हायरिंग कोच तैयार है — जॉब विवरण, कौशल जांच या उम्मीदवारों के मूल्यांकन के बारे में हिंदी में पूछें।'
+              : role === 'mentor'
+              ? 'आपका AI मेंटर कोच तैयार है — प्रोजेक्ट समीक्षा, 1-on-1 सत्र या छात्र मार्गदर्शन के बारे में हिंदी में पूछें।'
+              : 'आपका AI करियर कोच तैयार है — करियर रोडमैप, स्किल टेस्ट, रिज़्यूमे, इंटरव्यू तैयारी या कोई भी सवाल हिंदी में पूछें।',
+          subHint: 'नीचे अपना प्रश्न लिखें या 🎤 माइक बटन से हिंदी में बोलें। आपकी चैट केवल आपके खाते में सुरक्षित रहती है।'
+        };
+      }
+      return {
+        headline: firstName ? `Hi ${firstName}! How can I assist you today?` : 'Hi! How can I assist you today?',
+        desc:
+          role === 'admin'
+            ? 'Your AI Admin Operations Coach is ready — ask about platform analytics, mentor/recruiter approvals, moderation, or announcements.'
+            : role === 'recruiter'
+            ? 'Your AI Hiring & Talent Coach is ready — ask about writing role descriptions, screening verified skills, or evaluating applicants.'
+            : role === 'mentor'
+            ? 'Your AI Mentor Coach is ready — ask for project review rubrics, session feedback ideas, or student guidance.'
+            : readiness.hasTarget
+            ? `Your AI Career Coach is ready — ask about your ${company.company} roadmap, coding or domain concepts, resume bullets, or paste a draft answer for instant feedback.`
+            : 'Your AI Career Coach is ready — ask about career roadmaps, skill gaps, interview prep, resume bullets, or anything else.',
+        subHint: 'Type or use 🎤 Voice below to start. Your chat history is saved privately to your account.'
+      };
+    };
+
+    const initialW = welcomeCopyFor(aiLang);
+    const initialHistList = _loadAIHistoryList('coach', st);
 
     openModal(`
       <div class="modal-card ai-coach-modal">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+        <div class="ai-studio-head">
           <div>
-            <span class="pill pill-lime">Grounded AI Career Coach · Context-Aware</span>
-            <h2 style="font-size:1.3rem; margin-top:6px;">AMPRIORA AI Career &amp; Interview Coach</h2>
+            <span class="pill pill-lime" id="ai-coach-kicker">AMPRIORA AI Studio · Context-Aware</span>
+            <h2 id="ai-coach-title" style="font-size:1.25rem; margin-top:5px; margin-bottom:0;">AMPRIORA AI Career &amp; Interview Coach</h2>
           </div>
-          <div style="display:flex; gap:8px; align-items:center;">
+          <div class="ai-studio-controls">
+            <div class="ai-lang-switch" role="group" aria-label="AI Language">
+              <button type="button" class="ai-lang-btn ${aiLang === 'en' ? 'is-active' : ''}" id="ai-coach-lang-en">English</button>
+              <button type="button" class="ai-lang-btn ${aiLang === 'hi' ? 'is-active' : ''}" id="ai-coach-lang-hi">हिंदी</button>
+            </div>
+            <button type="button" id="ai-coach-hist-toggle" class="btn btn-outline btn-sm">
+              📜 History (${initialHistList.length})
+            </button>
             <button type="button" id="ai-coach-clear-btn" class="btn btn-outline btn-sm" style="display:none;">New Chat</button>
             <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
           </div>
         </div>
 
-        <div id="ai-coach-welcome">
-          ${_renderAIWelcomeCard({
-            iconName: 'sparkles',
-            headline: welcomeTitle,
-            desc: welcomeDesc,
-            subHint: 'Type any question below to start.'
-          })}
-        </div>
+        <div id="ai-coach-shell" class="ai-studio-shell ${historyOpen ? 'with-history' : ''}">
+          <aside id="ai-coach-history-drawer" class="ai-history-drawer">
+            ${_renderHistoryDrawerHtml({
+              list: initialHistList,
+              activeSessionId: currentSessionId,
+              lang: aiLang,
+              userLabel: userDisplayLabel,
+              listId: 'ai-coach-hist-list',
+              newBtnId: 'ai-coach-hist-new'
+            })}
+          </aside>
 
-        <div id="ai-coach-thread" class="ai-coach-thread hidden"></div>
+          <div class="ai-studio-main">
+            <div id="ai-coach-welcome">
+              ${_renderAIWelcomeCard({
+                iconName: 'sparkles',
+                headline: initialW.headline,
+                desc: initialW.desc,
+                subHint: initialW.subHint
+              })}
+            </div>
 
-        <form id="ai-coach-form" style="display:flex; flex-direction:column; gap:10px;">
-          <div>
-            <label class="field-label">Your Question or Draft Answer</label>
-            <textarea class="textarea" id="ai-coach-prompt" rows="3" placeholder="Ask anything or paste an interview answer to get feedback..." required>${esc(defaultPrompt)}</textarea>
-          </div>
+            <div id="ai-coach-thread" class="ai-coach-thread hidden"></div>
 
-          <input type="hidden" id="ai-coach-context" value="${esc(autoContext)}" />
+            <form id="ai-coach-form" style="display:flex; flex-direction:column; gap:8px;">
+              <div>
+                <label class="field-label" id="ai-coach-prompt-label" style="margin-bottom:4px;">Your Question or Draft Answer</label>
+                <textarea class="textarea" id="ai-coach-prompt" rows="3" placeholder="Ask anything or paste an interview answer to get feedback..." required>${esc(defaultPrompt)}</textarea>
+              </div>
 
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-            <span id="ai-coach-provider-badge" style="font-size:0.78rem; color:${isFileProto ? 'var(--amber)' : 'var(--ink-muted)'};">
-              ${
-                isFileProto
-                  ? 'Local preview mode — Personalized Career Coach ready'
-                  : 'Connecting to AMPRIORA AI…'
-              }
-            </span>
-            <button type="submit" id="ai-coach-submit" class="btn btn-primary btn-sm">${ico('sparkles', 14)} Ask AI Coach →</button>
-          </div>
-        </form>
+              <input type="hidden" id="ai-coach-context" value="${esc(autoContext)}" />
 
-        <div id="ai-coach-feedback-bar" class="hidden" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.76rem; color:var(--ink-muted); padding-top:4px; border-top:1px solid var(--border);">
-          <span id="ai-coach-model-pill" class="mono pill pill-emerald" style="font-size:0.72rem;"></span>
-          <div style="display:flex; gap:6px; align-items:center;">
-            <span>Was this helpful?</span>
-            <button type="button" id="ai-rate-up" class="btn btn-outline btn-sm" style="padding:3px 9px; font-size:0.74rem;">👍 Helpful</button>
-            <button type="button" id="ai-rate-down" class="btn btn-outline btn-sm" style="padding:3px 9px; font-size:0.74rem;">👎 Needs Work</button>
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span id="ai-coach-provider-badge" style="font-size:0.78rem; color:${isFileProto ? 'var(--amber)' : 'var(--ink-muted)'};">
+                  ${
+                    isFileProto
+                      ? 'Local preview mode — Personalized Career Coach ready'
+                      : 'Connecting to AMPRIORA AI…'
+                  }
+                </span>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <button type="button" id="ai-coach-mic" class="ai-mic-btn" title="Voice Input">🎤 <span id="ai-coach-mic-lbl">Speak</span></button>
+                  <button type="submit" id="ai-coach-submit" class="btn btn-primary btn-sm">${ico('sparkles', 14)} <span id="ai-coach-submit-lbl">Ask AI Coach →</span></button>
+                </div>
+              </div>
+            </form>
+
+            <div id="ai-coach-feedback-bar" class="hidden" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.76rem; color:var(--ink-muted); padding-top:4px; border-top:1px solid var(--border);">
+              <span id="ai-coach-model-pill" class="mono pill pill-emerald" style="font-size:0.72rem;"></span>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <span>Was this helpful?</span>
+                <button type="button" id="ai-rate-up" class="btn btn-outline btn-sm" style="padding:3px 9px; font-size:0.74rem;">👍 Helpful</button>
+                <button type="button" id="ai-rate-down" class="btn btn-outline btn-sm" style="padding:3px 9px; font-size:0.74rem;">👎 Needs Work</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     `);
+
+    const shellEl = document.getElementById('ai-coach-shell');
+    const drawerEl = document.getElementById('ai-coach-history-drawer');
+    const histToggleBtn = document.getElementById('ai-coach-hist-toggle');
+    const langEnBtn = document.getElementById('ai-coach-lang-en');
+    const langHiBtn = document.getElementById('ai-coach-lang-hi');
+    const threadEl = document.getElementById('ai-coach-thread');
+    const welcomeEl = document.getElementById('ai-coach-welcome');
+    const clearBtn = document.getElementById('ai-coach-clear-btn');
+    const fbBar = document.getElementById('ai-coach-feedback-bar');
+    const pillEl = document.getElementById('ai-coach-model-pill');
+    const promptEl = document.getElementById('ai-coach-prompt');
+    const micBtn = document.getElementById('ai-coach-mic');
+    const rateUpBtn = document.getElementById('ai-rate-up');
+    const rateDownBtn = document.getElementById('ai-rate-down');
+    let lastExchange = null;
 
     if (!isFileProto && typeof S.getAIStatus === 'function') {
       S.getAIStatus().then((stInfo) => {
@@ -3608,25 +3998,116 @@ ${gapLines}
         const grokOn = Boolean(stInfo.grok_or_groq?.configured);
         if (gemOn || grokOn) {
           badge.style.color = 'var(--emerald)';
-          badge.textContent = '● AMPRIORA AI Online · Personalized to your profile';
+          badge.textContent = aiLang === 'hi'
+            ? '● AMPRIORA AI ऑनलाइन · आपकी प्रोफ़ाइल के अनुसार'
+            : '● AMPRIORA AI Online · Personalized to your profile';
         } else {
           badge.style.color = 'var(--amber)';
-          badge.textContent = '● Smart Local Coach active · Personalized to your profile';
+          badge.textContent = aiLang === 'hi'
+            ? '● स्मार्ट लोकल AI सक्रिय · आपकी प्रोफ़ाइल के अनुसार'
+            : '● Smart Local Coach active · Personalized to your profile';
         }
       });
     }
 
-    const threadEl = document.getElementById('ai-coach-thread');
-    const welcomeEl = document.getElementById('ai-coach-welcome');
-    const clearBtn = document.getElementById('ai-coach-clear-btn');
-    const fbBar = document.getElementById('ai-coach-feedback-bar');
-    const pillEl = document.getElementById('ai-coach-model-pill');
-    const promptEl = document.getElementById('ai-coach-prompt');
-    const rateUpBtn = document.getElementById('ai-rate-up');
-    const rateDownBtn = document.getElementById('ai-rate-down');
-    let lastExchange = null;
+    const syncLanguageUI = () => {
+      if (langEnBtn) langEnBtn.classList.toggle('is-active', aiLang === 'en');
+      if (langHiBtn) langHiBtn.classList.toggle('is-active', aiLang === 'hi');
+      const titleEl = document.getElementById('ai-coach-title');
+      const lblEl = document.getElementById('ai-coach-prompt-label');
+      const subLblEl = document.getElementById('ai-coach-submit-lbl');
+      const micLblEl = document.getElementById('ai-coach-mic-lbl');
+      if (titleEl) {
+        titleEl.textContent = aiLang === 'hi'
+          ? 'AMPRIORA AI करियर और इंटरव्यू कोच'
+          : 'AMPRIORA AI Career & Interview Coach';
+      }
+      if (lblEl) {
+        lblEl.textContent = aiLang === 'hi' ? 'आपका प्रश्न या उत्तर ड्राफ़्ट' : 'Your Question or Draft Answer';
+      }
+      if (subLblEl) {
+        subLblEl.textContent = aiLang === 'hi' ? 'AI कोच से पूछें →' : 'Ask AI Coach →';
+      }
+      if (micLblEl) {
+        micLblEl.textContent = aiLang === 'hi' ? 'बोलें' : 'Speak';
+      }
+      if (clearBtn) clearBtn.textContent = aiLang === 'hi' ? 'नई चैट' : 'New Chat';
+      if (promptEl) {
+        promptEl.placeholder = aiLang === 'hi'
+          ? 'हिंदी या अंग्रेजी में कोई भी सवाल लिखें…'
+          : (coachTurns.length ? 'Ask a follow-up question…' : 'Ask anything or paste an interview answer to get feedback...');
+      }
+      if (welcomeEl) {
+        const w = welcomeCopyFor(aiLang);
+        welcomeEl.innerHTML = _renderAIWelcomeCard({
+          iconName: 'sparkles',
+          headline: w.headline,
+          desc: w.desc,
+          subHint: w.subHint
+        });
+      }
+    };
 
-    if (promptEl) setTimeout(() => promptEl.focus(), 40);
+    const renderHistoryDrawer = () => {
+      const list = _loadAIHistoryList('coach', S.get());
+      if (histToggleBtn) {
+        histToggleBtn.textContent = aiLang === 'hi'
+          ? `📜 इतिहास (${list.length})`
+          : `📜 History (${list.length})`;
+      }
+      if (shellEl) shellEl.classList.toggle('with-history', historyOpen);
+      if (!drawerEl) return;
+      drawerEl.innerHTML = _renderHistoryDrawerHtml({
+        list,
+        activeSessionId: currentSessionId,
+        lang: aiLang,
+        userLabel: userDisplayLabel,
+        listId: 'ai-coach-hist-list',
+        newBtnId: 'ai-coach-hist-new'
+      });
+      const newBtn = document.getElementById('ai-coach-hist-new');
+      if (newBtn) {
+        newBtn.onclick = () => {
+          coachTurns.length = 0;
+          lastExchange = null;
+          currentSessionId = `coach-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+          renderThread();
+          renderHistoryDrawer();
+          if (promptEl) { promptEl.value = ''; promptEl.focus(); }
+        };
+      }
+      drawerEl.querySelectorAll('[data-hist-load]').forEach((card) => {
+        card.onclick = (ev) => {
+          if (ev.target?.closest('[data-hist-del]')) return;
+          const sid = card.getAttribute('data-hist-load');
+          const found = list.find((item) => item.session_id === sid);
+          if (!found) return;
+          currentSessionId = found.session_id;
+          coachTurns.length = 0;
+          (found.messages || []).forEach((m) => coachTurns.push({ role: m.role, content: m.content }));
+          if (found.language === 'hi' || found.language === 'en') {
+            aiLang = _setAILangPref(found.language, S.get());
+          }
+          syncLanguageUI();
+          renderThread();
+          renderHistoryDrawer();
+        };
+      });
+      drawerEl.querySelectorAll('[data-hist-del]').forEach((delBtn) => {
+        delBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          const sid = delBtn.getAttribute('data-hist-del');
+          _deleteAIHistorySession('coach', sid, S.get());
+          if (sid === currentSessionId) {
+            coachTurns.length = 0;
+            lastExchange = null;
+            currentSessionId = `coach-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            renderThread();
+          }
+          renderHistoryDrawer();
+        };
+      });
+    };
 
     const renderThread = () => {
       if (!threadEl) return;
@@ -3649,20 +4130,30 @@ ${gapLines}
           const bodyHtml = isUser
             ? `<div class="ai-coach-user-text">${esc(t.content)}</div>`
             : formatAICoachMarkdown(t.content);
-          const copyBtn = isUser
+          const actionBtns = isUser
             ? ''
-            : `<button type="button" class="ai-coach-copy-btn" data-copy-turn="${idx}">Copy</button>`;
-          return `<div class="ai-coach-bubble ${isUser ? 'user' : 'assistant'}"><div class="ai-coach-bubble-head"><span class="ai-coach-bubble-role">${isUser ? 'You' : 'AMPRIORA AI Coach'}</span>${copyBtn}</div>${bodyHtml}</div>`;
+            : `<div style="display:flex; gap:6px; align-items:center;">
+                 <button type="button" class="ai-coach-copy-btn" data-speak-turn="${idx}">🔊 ${aiLang === 'hi' ? 'सुनें' : 'Listen'}</button>
+                 <button type="button" class="ai-coach-copy-btn" data-copy-turn="${idx}">${aiLang === 'hi' ? 'कॉपी' : 'Copy'}</button>
+               </div>`;
+          const roleLabel = isUser ? (aiLang === 'hi' ? 'आप' : 'You') : (aiLang === 'hi' ? 'AMPRIORA AI कोच' : 'AMPRIORA AI Coach');
+          return `<div class="ai-coach-bubble ${isUser ? 'user' : 'assistant'}"><div class="ai-coach-bubble-head"><span class="ai-coach-bubble-role">${roleLabel}</span>${actionBtns}</div>${bodyHtml}</div>`;
         })
         .join('');
+      threadEl.querySelectorAll('[data-speak-turn]').forEach((btn) => {
+        btn.onclick = () => {
+          const turn = coachTurns[Number(btn.getAttribute('data-speak-turn'))];
+          if (turn) _speakAIText(turn.content, aiLang);
+        };
+      });
       threadEl.querySelectorAll('[data-copy-turn]').forEach((btn) => {
         btn.onclick = async () => {
           const turn = coachTurns[Number(btn.getAttribute('data-copy-turn'))];
           if (!turn) return;
           try {
             await navigator.clipboard.writeText(turn.content || '');
-            btn.textContent = 'Copied!';
-            setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+            btn.textContent = aiLang === 'hi' ? 'कॉपी हुआ!' : 'Copied!';
+            setTimeout(() => { btn.textContent = aiLang === 'hi' ? 'कॉपी' : 'Copy'; }, 1500);
           } catch (_) {
             toast('Copy failed — select text manually.');
           }
@@ -3683,11 +4174,46 @@ ${gapLines}
       threadEl.scrollTop = threadEl.scrollHeight;
     };
 
+    if (langEnBtn) {
+      langEnBtn.onclick = () => {
+        aiLang = _setAILangPref('en', S.get());
+        syncLanguageUI();
+        renderThread();
+        renderHistoryDrawer();
+      };
+    }
+    if (langHiBtn) {
+      langHiBtn.onclick = () => {
+        aiLang = _setAILangPref('hi', S.get());
+        syncLanguageUI();
+        renderThread();
+        renderHistoryDrawer();
+      };
+    }
+    if (histToggleBtn) {
+      histToggleBtn.onclick = () => {
+        historyOpen = !historyOpen;
+        renderHistoryDrawer();
+      };
+    }
+    if (micBtn) {
+      micBtn.onclick = () => _toggleVoiceInput('ai-coach-prompt', 'ai-coach-mic', aiLang);
+    }
+
+    syncLanguageUI();
+    renderHistoryDrawer();
+    _hydrateAIHistoryFromServer('coach', st, () => {
+      if (document.getElementById('ai-coach-shell')) renderHistoryDrawer();
+    });
+    if (promptEl) setTimeout(() => promptEl.focus(), 40);
+
     if (clearBtn) {
       clearBtn.onclick = () => {
         coachTurns.length = 0;
         lastExchange = null;
+        currentSessionId = `coach-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         renderThread();
+        renderHistoryDrawer();
         if (promptEl) {
           promptEl.value = prefillPrompt || '';
           promptEl.focus();
@@ -3731,30 +4257,34 @@ ${gapLines}
         const prompt = (promptEl?.value || '').trim();
         const context = document.getElementById('ai-coach-context')?.value || '';
         const btn = document.getElementById('ai-coach-submit');
+        const subLblEl = document.getElementById('ai-coach-submit-lbl');
         if (!prompt) return;
 
+        const effectiveLang = _detectPromptLanguage(prompt, aiLang);
         const historySnapshot = coachTurns.slice(-6).map((t) => ({ role: t.role, content: t.content }));
         coachTurns.push({ role: 'user', content: prompt });
         renderThread();
         if (promptEl) promptEl.value = '';
 
-        if (btn) {
-          btn.disabled = true;
-          btn.textContent = 'Thinking…';
-        }
-        const res = await S.askAI(mode, prompt, context, provider, historySnapshot);
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = 'Ask AI Coach →';
-        }
+        if (btn) btn.disabled = true;
+        if (subLblEl) subLblEl.textContent = effectiveLang === 'hi' ? 'सोच रहा हूँ…' : 'Thinking…';
+        const res = await S.askAI(mode, prompt, context, provider, historySnapshot, effectiveLang);
+        if (btn) btn.disabled = false;
+        if (subLblEl) subLblEl.textContent = aiLang === 'hi' ? 'AI कोच से पूछें →' : 'Ask AI Coach →';
 
         const replyText =
-          res && res.reply ? res.reply : _buildOfflineAICoachReply(mode, prompt, st, company, readiness);
+          res && res.reply ? res.reply : _buildOfflineAICoachReply(mode, prompt, st, company, readiness, effectiveLang);
         const usedProvider = res?.provider_used || (isFileProto ? 'offline-file' : 'offline-fallback');
         const usedModel = res?.model_used || 'smart-local-coach-v2';
 
         coachTurns.push({ role: 'assistant', content: replyText });
+        _saveAIHistorySession('coach', {
+          session_id: currentSessionId,
+          language: effectiveLang,
+          messages: coachTurns
+        }, S.get());
         renderThread();
+        renderHistoryDrawer();
 
         lastExchange = { mode, prompt, reply: replyText, provider_used: usedProvider, model_used: usedModel };
         if (fbBar) fbBar.classList.remove('hidden');
@@ -3763,10 +4293,10 @@ ${gapLines}
         if (pillEl) {
           pillEl.textContent =
             usedProvider === 'offline-fallback' || usedProvider === 'offline-file'
-              ? 'Smart Local Coach · Personalized'
-              : 'AMPRIORA AI · Context Grounded';
+              ? (effectiveLang === 'hi' ? 'स्मार्ट लोकल AI · हिंदी' : 'Smart Local Coach · Personalized')
+              : (effectiveLang === 'hi' ? 'AMPRIORA AI · हिंदी' : 'AMPRIORA AI · Context Grounded');
         }
-        if (promptEl) promptEl.placeholder = 'Ask a follow-up question…';
+        if (promptEl) promptEl.placeholder = aiLang === 'hi' ? 'अगला प्रश्न पूछें…' : 'Ask a follow-up question…';
       };
     }
   }
@@ -3954,10 +4484,28 @@ ${gapLines}
     return `Role: student | Local Time: ${localTimeStr} | Current View: ${st.currentView || 'dashboard'} | Name: ${name || 'Student'} | Skills: ${(st.profile?.skills || []).length} | Calibrated: ${Boolean(st.profile?.calibrationCompleted)} | Target: ${readiness.hasTarget ? `${company.company} (${readiness.overallPct}% fit)` : 'Not selected yet'}`;
   }
 
-  function _buildOfflineSiteGuideReply(prompt, st) {
-    const generalHit = _buildGeneralAssistantReply(prompt, st, true);
+  function _buildOfflineSiteGuideReply(prompt, st, lang = 'en') {
+    const targetLang = _detectPromptLanguage(prompt, lang);
+    const generalHit = _buildGeneralAssistantReply(prompt, st, true, targetLang);
     if (generalHit) return generalHit;
     const low = (prompt || '').toLowerCase();
+
+    if (targetLang === 'hi') {
+      if (st.isAuthenticated && st.authRole === 'admin') {
+        return `### एडमिन त्वरित मार्गदर्शिका\n1. **Admin Overview** में फ़नल, 4-डोमेन गतिविधि और पेंडिंग Mentor/Recruiter स्वीकृतियाँ देखें।\n2. **Users, Mentors & Team Admins** में किसी भी रिक्रूटर की पूरी प्रोफ़ाइल देखें या नया टीम एडमिन जोड़ें।\n[[NAV:admin-dashboard|एडमिन ओवरव्यू]] [[NAV:admin-users|यूज़र और एडमिन]]`;
+      }
+      if (st.isAuthenticated && st.authRole === 'recruiter') {
+        return `### रिक्रूटर त्वरित मार्गदर्शिका\n1. **My Job Postings** में कंपनी के नए अवसर प्रकाशित करें।\n2. **Company Profile** में अपनी पूरी कंपनी प्रोफ़ाइल अपडेट करें।\n[[NAV:recruiter-postings|जॉब पोस्टिंग]] [[NAV:recruiter-profile|कंपनी प्रोफ़ाइल]]`;
+      }
+      if (st.isAuthenticated && st.authRole === 'mentor') {
+        return `### मेंटर त्वरित मार्गदर्शिका\n1. **Submissions to Review** में छात्रों के 48h मिनी प्रोजेक्ट जाँचें।\n2. **Student Messages** में छात्रों से सीधे चैट करें।\n[[NAV:mentor-reviews|समीक्षा कतार]] [[NAV:community|छात्र संदेश]]`;
+      }
+      if (!st.isAuthenticated) {
+        return `### AMPRIORA पर शुरुआत कैसे करें\n1. **Create Account** से Student, Mentor या Recruiter खाता बनाएँ।\n2. **Log In** से सीधे अपने डैशबोर्ड में प्रवेश करें।\n[[NAV:signup|नया खाता बनाएँ]] [[NAV:login|लॉग इन]]`;
+      }
+      return `### AMPRIORA आसान मार्गदर्शिका\n1. **Dashboard** और **Career Goal** में अपने लक्ष्य और कौशल अंतर देखें।\n2. **Skill Tests**, **Mini Projects** और **Interview & Speaking** से अभ्यास करें।\n3. अपना **Portfolio & QR** साझा करें और **Community & Chat** में जुड़ें।\n[[NAV:dashboard|डैशबोर्ड]] [[NAV:dream-track|करियर लक्ष्य]] [[NAV:portfolio|QR पोर्टफ़ोलियो]]`;
+    }
+
     if (st.isAuthenticated && st.authRole === 'admin') {
       return `### Admin Quick Guide\n1. **Admin Overview** tracks Student Conversion Funnel, Domain Pulse, Top Verified Talent, and pending Mentor/Recruiter approvals.\n2. **Users, Mentors & Team Admins** manages account access and lets you add teammates via **+ Add Team Admin**.\n3. **Jobs & Content** and **Announcements** moderate postings and broadcast platform notices.\n[[NAV:admin-dashboard|Admin Overview]] [[NAV:admin-users|Users & Team Admins]] [[NAV:admin-announcements|Announcements]]`;
     }
@@ -4017,6 +4565,16 @@ ${gapLines}
   function syncSiteAssistantWidget() {
     if (typeof document === 'undefined' || !document.body) return;
     const st = S.get();
+    const curScope = _getAIUserScopeKey(st);
+    if (lastAssistantUserScope && lastAssistantUserScope !== curScope) {
+      siteAssistantTurns.length = 0;
+      siteAssistantSessionId = '';
+    }
+    lastAssistantUserScope = curScope;
+    if (!siteAssistantSessionId) {
+      siteAssistantSessionId = `guide-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    }
+    let guideLang = _getAILangPref(st);
 
     let fab = document.getElementById('amp-site-ai-fab');
     if (!fab) {
@@ -4028,6 +4586,7 @@ ${gapLines}
         siteAssistantOpen = !siteAssistantOpen;
         syncSiteAssistantWidget();
         if (siteAssistantOpen) {
+          _hydrateAIHistoryFromServer('guide', S.get(), () => syncSiteAssistantWidget());
           setTimeout(() => document.getElementById('site-ai-input')?.focus(), 40);
         }
       };
@@ -4045,52 +4604,95 @@ ${gapLines}
           <div class="site-ai-head-title">
             <div class="site-ai-badge-icon">${ico('compass', 17)}</div>
             <div style="min-width:0;">
-              <div style="font-weight:700; font-size:0.92rem; color:var(--ink); line-height:1.2;">AMPRIORA AI Guide</div>
-              <div id="site-ai-subtitle" style="font-size:0.73rem; color:var(--ink-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Ask anything or jump to any page</div>
+              <div id="site-ai-title" style="font-weight:700; font-size:0.95rem; color:var(--ink); line-height:1.2;">AMPRIORA AI Guide</div>
+              <div id="site-ai-subtitle" style="font-size:0.74rem; color:var(--ink-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Ask anything or jump to any page</div>
             </div>
           </div>
-          <div style="display:flex; align-items:center; gap:6px;">
-            <button type="button" id="site-ai-clear" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:0.72rem; display:none;">Clear</button>
+          <div class="ai-studio-controls">
+            <div class="ai-lang-switch" role="group" aria-label="AI Guide Language">
+              <button type="button" class="ai-lang-btn" id="site-ai-lang-en">English</button>
+              <button type="button" class="ai-lang-btn" id="site-ai-lang-hi">हिंदी</button>
+            </div>
+            <button type="button" id="site-ai-hist-toggle" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:0.72rem;">📜 History (0)</button>
+            <button type="button" id="site-ai-clear" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:0.72rem; display:none;">New</button>
             <button type="button" id="site-ai-close" class="btn btn-ghost btn-sm" aria-label="Close AI Guide" style="padding:4px 8px;">✕</button>
           </div>
         </div>
-        <div id="site-ai-body" class="site-ai-body"></div>
-        <form id="site-ai-form" class="site-ai-form">
-          <input id="site-ai-input" class="site-ai-input" type="text" placeholder="Ask how to find or do anything..." autocomplete="off" />
-          <button type="submit" id="site-ai-send" class="btn btn-primary btn-sm" style="padding:8px 12px; display:inline-flex; align-items:center; gap:5px;">
-            ${ico('sparkles', 14)}<span>Ask</span>
-          </button>
-        </form>
+        <div id="site-ai-shell" class="site-ai-shell">
+          <aside id="site-ai-history-drawer" class="ai-history-drawer"></aside>
+          <div class="site-ai-main">
+            <div id="site-ai-body" class="site-ai-body"></div>
+            <form id="site-ai-form" class="site-ai-form">
+              <input id="site-ai-input" class="site-ai-input" type="text" placeholder="Ask how to find or do anything..." autocomplete="off" />
+              <button type="button" id="site-ai-mic" class="ai-mic-btn" title="Voice Input">🎤</button>
+              <button type="submit" id="site-ai-send" class="btn btn-primary btn-sm" style="padding:8px 14px; display:inline-flex; align-items:center; gap:5px;">
+                ${ico('sparkles', 14)}<span id="site-ai-send-lbl">Ask</span>
+              </button>
+            </form>
+          </div>
+        </div>
       `;
       document.body.appendChild(panel);
 
-      panel.querySelector('#site-ai-close').onclick = () => {
-        siteAssistantOpen = false;
-        syncSiteAssistantWidget();
-      };
-      panel.querySelector('#site-ai-clear').onclick = () => {
-        siteAssistantTurns.length = 0;
-        syncSiteAssistantWidget();
-      };
-      panel.querySelector('#site-ai-form').onsubmit = (e) => {
-        e.preventDefault();
-        const inputEl = document.getElementById('site-ai-input');
-        const q = (inputEl?.value || '').trim();
-        if (!q || siteAssistantBusy) return;
-        inputEl.value = '';
-        askSiteAssistant(q);
-      };
+      const closeBtn = panel.querySelector('#site-ai-close');
+      if (closeBtn) closeBtn.onclick = () => { siteAssistantOpen = false; syncSiteAssistantWidget(); };
+      const clrBtn = panel.querySelector('#site-ai-clear');
+      if (clrBtn) {
+        clrBtn.onclick = () => {
+          siteAssistantTurns.length = 0;
+          siteAssistantSessionId = `guide-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+          syncSiteAssistantWidget();
+        };
+      }
+      const histBtn = panel.querySelector('#site-ai-hist-toggle');
+      if (histBtn) {
+        histBtn.onclick = () => {
+          siteAssistantHistoryOpen = !siteAssistantHistoryOpen;
+          syncSiteAssistantWidget();
+        };
+      }
+      const langEnBtn = panel.querySelector('#site-ai-lang-en');
+      if (langEnBtn) {
+        langEnBtn.onclick = () => {
+          _setAILangPref('en', S.get());
+          syncSiteAssistantWidget();
+        };
+      }
+      const langHiBtn = panel.querySelector('#site-ai-lang-hi');
+      if (langHiBtn) {
+        langHiBtn.onclick = () => {
+          _setAILangPref('hi', S.get());
+          syncSiteAssistantWidget();
+        };
+      }
+      const micBtn = panel.querySelector('#site-ai-mic');
+      if (micBtn) {
+        micBtn.onclick = () => _toggleVoiceInput('site-ai-input', 'site-ai-mic', _getAILangPref(S.get()));
+      }
+      const formEl = panel.querySelector('#site-ai-form');
+      if (formEl) {
+        formEl.onsubmit = (e) => {
+          e.preventDefault();
+          const inputEl = document.getElementById('site-ai-input');
+          const q = (inputEl?.value || '').trim();
+          if (!q || siteAssistantBusy) return;
+          inputEl.value = '';
+          askSiteAssistant(q);
+        };
+      }
     }
 
     fab.classList.toggle('is-open', siteAssistantOpen);
     fab.innerHTML = siteAssistantOpen
-      ? `${ico('compass', 16)}<span>Close Guide</span>`
-      : `${ico('sparkles', 16)}<span>AI Guide</span>`;
+      ? `${ico('compass', 16)}<span>${guideLang === 'hi' ? 'गाइड बंद करें' : 'Close Guide'}</span>`
+      : `${ico('sparkles', 16)}<span>${guideLang === 'hi' ? 'AI गाइड' : 'AI Guide'}</span>`;
     panel.classList.toggle('hidden', !siteAssistantOpen);
 
     const subEl = document.getElementById('site-ai-subtitle');
     if (subEl) {
-      if (!st.isAuthenticated) {
+      if (guideLang === 'hi') {
+        subEl.textContent = !st.isAuthenticated ? 'विज़िटर सहायता · सेटअप व नेविगेशन' : 'आपका व्यक्तिगत AMPRIORA AI गाइड (हिंदी)';
+      } else if (!st.isAuthenticated) {
         subEl.textContent = 'Visitor Helper · Setup & Navigation';
       } else if (st.authRole === 'admin') {
         subEl.textContent = 'Admin Helper · Approvals & Analytics';
@@ -4106,42 +4708,136 @@ ${gapLines}
 
     if (!siteAssistantOpen) return;
 
+    const titleEl = document.getElementById('site-ai-title');
+    if (titleEl) titleEl.textContent = guideLang === 'hi' ? 'AMPRIORA AI गाइड' : 'AMPRIORA AI Guide';
+    const sendLblEl = document.getElementById('site-ai-send-lbl');
+    if (sendLblEl) sendLblEl.textContent = guideLang === 'hi' ? 'पूछें' : 'Ask';
+    const inputEl = document.getElementById('site-ai-input');
+    if (inputEl) {
+      inputEl.placeholder = guideLang === 'hi'
+        ? 'हिंदी या अंग्रेजी में पूछें — कहाँ जाना है या क्या करना है…'
+        : 'Ask how to find or do anything...';
+    }
+    const langEnBtn = document.getElementById('site-ai-lang-en');
+    const langHiBtn = document.getElementById('site-ai-lang-hi');
+    if (langEnBtn) langEnBtn.classList.toggle('is-active', guideLang === 'en');
+    if (langHiBtn) langHiBtn.classList.toggle('is-active', guideLang === 'hi');
+
+    const guideHistList = _loadAIHistoryList('guide', st);
+    const histToggleBtn = document.getElementById('site-ai-hist-toggle');
+    if (histToggleBtn) {
+      histToggleBtn.textContent = guideLang === 'hi'
+        ? `📜 इतिहास (${guideHistList.length})`
+        : `📜 History (${guideHistList.length})`;
+    }
+    const guideShell = document.getElementById('site-ai-shell');
+    if (guideShell) guideShell.classList.toggle('with-history', siteAssistantHistoryOpen);
+
+    const { role: activeRole, name: activeUserName } = _getActiveRoleProfile(st);
+    const guideUserLabel = activeUserName || (st.isAuthenticated ? activeRole.toUpperCase() : 'Guest');
+    const histDrawerEl = document.getElementById('site-ai-history-drawer');
+    if (histDrawerEl) {
+      histDrawerEl.innerHTML = _renderHistoryDrawerHtml({
+        list: guideHistList,
+        activeSessionId: siteAssistantSessionId,
+        lang: guideLang,
+        userLabel: guideUserLabel,
+        listId: 'site-ai-hist-list',
+        newBtnId: 'site-ai-hist-new'
+      });
+      const newGuideBtn = document.getElementById('site-ai-hist-new');
+      if (newGuideBtn) {
+        newGuideBtn.onclick = () => {
+          siteAssistantTurns.length = 0;
+          siteAssistantSessionId = `guide-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+          syncSiteAssistantWidget();
+        };
+      }
+      histDrawerEl.querySelectorAll('[data-hist-load]').forEach((card) => {
+        card.onclick = (ev) => {
+          if (ev.target?.closest('[data-hist-del]')) return;
+          const sid = card.getAttribute('data-hist-load');
+          const found = guideHistList.find((item) => item.session_id === sid);
+          if (!found) return;
+          siteAssistantSessionId = found.session_id;
+          siteAssistantTurns.length = 0;
+          (found.messages || []).forEach((m) =>
+            siteAssistantTurns.push({ role: m.role, content: m.content, actions: m.actions || [] })
+          );
+          if (found.language === 'hi' || found.language === 'en') {
+            _setAILangPref(found.language, S.get());
+          }
+          syncSiteAssistantWidget();
+        };
+      });
+      histDrawerEl.querySelectorAll('[data-hist-del]').forEach((delBtn) => {
+        delBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          const sid = delBtn.getAttribute('data-hist-del');
+          _deleteAIHistorySession('guide', sid, S.get());
+          if (sid === siteAssistantSessionId) {
+            siteAssistantTurns.length = 0;
+            siteAssistantSessionId = `guide-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+          }
+          syncSiteAssistantWidget();
+        };
+      });
+    }
+
     const clearBtn = document.getElementById('site-ai-clear');
-    if (clearBtn) clearBtn.style.display = siteAssistantTurns.length ? 'inline-flex' : 'none';
+    if (clearBtn) {
+      clearBtn.style.display = siteAssistantTurns.length ? 'inline-flex' : 'none';
+      clearBtn.textContent = guideLang === 'hi' ? 'नई चैट' : 'New';
+    }
 
     const bodyEl = document.getElementById('site-ai-body');
     if (!bodyEl) return;
 
-    const { name: activeUserName } = _getActiveRoleProfile(st);
     const guideFirstName = st.isAuthenticated && activeUserName ? String(activeUserName).trim().split(/\s+/)[0] : '';
-    const guideHeadline = guideFirstName ? `Hi ${guideFirstName}! How can I assist you?` : 'Hi! How can I assist you?';
-    const guideDesc = !st.isAuthenticated
-      ? 'I can help you create your account, log in, upload your resume, or explore how AMPRIORA works — and give you instant buttons to jump right there.'
-      : st.authRole === 'admin'
-      ? 'Ask me where to approve mentors/recruiters, add Team Admins, export CSV reports, or publish platform announcements.'
-      : st.authRole === 'recruiter'
-      ? 'Ask me where to post jobs, review your applicant pipeline, scout verified students, or message candidates.'
-      : st.authRole === 'mentor'
-      ? 'Ask me where to review student 48h Mini Projects, manage 1-on-1 sessions, or post opportunities.'
-      : 'Ask me where anything is — your resume, career roadmap, skill tests, interview practice, 30s pitch, or QR portfolio — and jump right there in one click.';
+    const guideHeadline =
+      guideLang === 'hi'
+        ? (guideFirstName ? `नमस्ते ${guideFirstName}! मैं आपकी क्या सहायता कर सकता हूँ?` : 'नमस्ते! मैं आपकी क्या सहायता कर सकता हूँ?')
+        : (guideFirstName ? `Hi ${guideFirstName}! How can I assist you?` : 'Hi! How can I assist you?');
+    const guideDesc =
+      guideLang === 'hi'
+        ? (!st.isAuthenticated
+            ? 'आप नया खाता बना सकते हैं, लॉग इन कर सकते हैं या जान सकते हैं कि AMPRIORA कैसे काम करता है — एक क्लिक में सही पेज पर जाएँ।'
+            : 'पूछें कि कोई भी फ़ीचर कहाँ मिलेगा (प्रोफ़ाइल, रोडमैप, स्किल टेस्ट, इंटरव्यू, QR पोर्टफ़ोलियो या डैशबोर्ड) — मैं हिंदी में पूरा मार्गदर्शन दूँगा।')
+        : (!st.isAuthenticated
+            ? 'I can help you create your account, log in, upload your resume, or explore how AMPRIORA works — and give you instant buttons to jump right there.'
+            : st.authRole === 'admin'
+            ? 'Ask me where to approve mentors/recruiters, view complete recruiter profiles, add Team Admins, or publish announcements.'
+            : st.authRole === 'recruiter'
+            ? 'Ask me where to post jobs, review your applicant pipeline, scout verified students, or update your complete recruiter profile.'
+            : st.authRole === 'mentor'
+            ? 'Ask me where to review student 48h Mini Projects, manage 1-on-1 sessions, or post opportunities.'
+            : 'Ask me where anything is — your resume, career roadmap, skill tests, interview practice, 30s pitch, or QR portfolio — and jump right there in one click.');
 
     const welcomeHtml = _renderAIWelcomeCard({
       iconName: 'compass',
       headline: guideHeadline,
       desc: guideDesc,
-      subHint: 'Type any question below — I am ready to help.'
+      subHint:
+        guideLang === 'hi'
+          ? 'नीचे प्रश्न लिखें या 🎤 माइक से बोलें। आपका चैट इतिहास केवल आपके खाते में सुरक्षित रहता है।'
+          : 'Type any question below or tap 🎤 to speak. History is saved privately per user.'
     });
 
-    const turnsHtml = siteAssistantTurns.map((t) => {
+    const turnsHtml = siteAssistantTurns.map((t, idx) => {
       if (t.role === 'user') {
-        return `<div class="ai-coach-bubble user"><div class="ai-coach-user-text">${esc(t.content)}</div></div>`;
+        const youLbl = guideLang === 'hi' ? 'आप' : 'You';
+        return `<div class="ai-coach-bubble user"><div class="ai-coach-bubble-head"><span class="ai-coach-bubble-role">${youLbl}</span></div><div class="ai-coach-user-text">${esc(t.content)}</div></div>`;
       }
       const btns = (t.actions || [])
         .map((a) => `<button type="button" class="site-ai-nav-btn" data-nav-target="${esc(a.target)}">${ico(SITE_NAV_ACTIONS[a.target]?.icon || 'compass', 13)}<span>${esc(a.label)} →</span></button>`)
         .join('');
+      const guideRoleLbl = guideLang === 'hi' ? 'AMPRIORA AI गाइड' : 'AMPRIORA AI Guide';
       return `
         <div class="ai-coach-bubble assistant">
-          <div class="ai-coach-bubble-head"><span class="ai-coach-bubble-role">AMPRIORA AI Guide</span></div>
+          <div class="ai-coach-bubble-head">
+            <span class="ai-coach-bubble-role">${guideRoleLbl}</span>
+            <button type="button" class="ai-coach-copy-btn" data-guide-speak="${idx}">🔊 ${guideLang === 'hi' ? 'सुनें' : 'Listen'}</button>
+          </div>
           ${formatAICoachMarkdown(t.content)}
           ${btns ? `<div class="site-ai-actions">${btns}</div>` : ''}
         </div>
@@ -4149,11 +4845,17 @@ ${gapLines}
     }).join('');
 
     const busyHtml = siteAssistantBusy
-      ? `<div class="ai-coach-bubble assistant"><div class="ai-md-p" style="color:var(--ink-muted);">Finding the easiest path for you…</div></div>`
+      ? `<div class="ai-coach-bubble assistant"><div class="ai-md-p" style="color:var(--ink-muted);">${guideLang === 'hi' ? 'आपके लिए सबसे आसान रास्ता खोज रहा हूँ…' : 'Finding the easiest path for you…'}</div></div>`
       : '';
 
     bodyEl.innerHTML = (siteAssistantTurns.length ? '' : welcomeHtml) + turnsHtml + busyHtml;
 
+    bodyEl.querySelectorAll('[data-guide-speak]').forEach((btn) => {
+      btn.onclick = () => {
+        const turn = siteAssistantTurns[Number(btn.getAttribute('data-guide-speak'))];
+        if (turn) _speakAIText(turn.content, guideLang);
+      };
+    });
     bodyEl.querySelectorAll('[data-nav-target]').forEach((btn) => {
       btn.onclick = () => _executeAssistantNav(btn.getAttribute('data-nav-target') || '');
     });
@@ -4164,6 +4866,10 @@ ${gapLines}
     const prompt = String(promptText || '').trim();
     if (!prompt || siteAssistantBusy) return;
     const st = S.get();
+    if (!siteAssistantSessionId) {
+      siteAssistantSessionId = `guide-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    }
+    const effectiveLang = _detectPromptLanguage(prompt, _getAILangPref(st));
     const historySnapshot = siteAssistantTurns.slice(-6).map((t) => ({ role: t.role, content: t.content }));
     siteAssistantTurns.push({ role: 'user', content: prompt });
     siteAssistantBusy = true;
@@ -4172,11 +4878,11 @@ ${gapLines}
     let rawReply = '';
     const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
     if (!isFileProto && typeof S.askAI === 'function') {
-      const res = await S.askAI('site_guide', prompt, _buildSiteAssistantContext(st), 'auto', historySnapshot);
+      const res = await S.askAI('site_guide', prompt, _buildSiteAssistantContext(st), 'auto', historySnapshot, effectiveLang);
       if (res && res.reply) rawReply = res.reply;
     }
     if (!rawReply) {
-      rawReply = _buildOfflineSiteGuideReply(prompt, st);
+      rawReply = _buildOfflineSiteGuideReply(prompt, st, effectiveLang);
     }
 
     const parsed = _extractAssistantActions(rawReply, prompt, st);
@@ -4186,6 +4892,11 @@ ${gapLines}
       actions: parsed.actions
     });
     siteAssistantBusy = false;
+    _saveAIHistorySession('guide', {
+      session_id: siteAssistantSessionId,
+      language: effectiveLang,
+      messages: siteAssistantTurns
+    }, S.get());
     syncSiteAssistantWidget();
   }
 

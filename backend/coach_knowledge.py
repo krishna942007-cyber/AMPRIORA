@@ -78,17 +78,63 @@ def infer_domain_from_context(prompt: str, context: str) -> str:
     return "Tech"
 
 
-def build_coach_system_prompt(base_mode_prompt: str, prompt: str, context: str = "", mode: str = "") -> str:
-    """Assemble grounded system instructions combining role prompt, domain playbook, and guardrails."""
+def resolve_target_language(prompt: str, language: str = "auto") -> str:
+    """Detect whether the AI should respond in proper Hindi ('hi') or English ('en')."""
+    req = str(language or "auto").strip().lower()
+    if req.startswith("hi"):
+        return "hi"
+    if req == "en":
+        # Even if toggle is English, honor explicit user request or Devanagari script in prompt
+        text = str(prompt or "")
+        if any("\u0900" <= ch <= "\u097f" for ch in text):
+            return "hi"
+        low = text.lower()
+        if any(p in low for p in ("in hindi", "hindi me", "hindi mein", "hindi language", "reply in hindi")):
+            return "hi"
+        return "en"
+    text = str(prompt or "")
+    if any("\u0900" <= ch <= "\u097f" for ch in text):
+        return "hi"
+    low = f" {text.lower()} "
+    if any(p in low for p in ("in hindi", "hindi me", "hindi mein", "hindi language")):
+        return "hi"
+    hinglish_markers = (
+        " kaise ", " kya ", " batao ", " samjhao ", " mujhe ", " mera ", " meri ",
+        " madad ", " chahiye ", " kaunsa ", " kahan ", " kab ", " kyu ", " kyon ",
+        " namaste ", " shukriya ", " dhanyawad ", " karein ", " karu ", " sikhao ",
+    )
+    if any(m in low for m in hinglish_markers):
+        return "hi"
+    return "en"
+
+
+def build_coach_system_prompt(
+    base_mode_prompt: str,
+    prompt: str,
+    context: str = "",
+    mode: str = "",
+    language: str = "auto",
+) -> str:
+    """Assemble grounded system instructions combining role prompt, domain playbook, guardrails, and language."""
     clean_mode = (mode or "").strip().lower()
+    target_lang = resolve_target_language(prompt, language)
+    hindi_rule = (
+        "\n\nLANGUAGE REQUIREMENT (MANDATORY):\n"
+        "- The user wants to communicate in **Hindi**. Write your ENTIRE response in clear, natural, respectful, proper Devanagari Hindi (शुद्ध एवं सहज हिंदी).\n"
+        "- Keep essential technical keywords, programming identifiers, or AMPRIORA module titles accurate (you may put English tech terms in brackets if helpful), while writing all headings, explanations, greetings, and step-by-step guidance in proper Hindi.\n"
+        "- If using navigation shortcut tags in site_guide mode, keep the target ID in English (`[[NAV:target|हिंदी बटन लेबल]]`) with a concise Hindi button label."
+        if target_lang == "hi"
+        else ""
+    )
     if clean_mode == "site_guide":
         return (
             f"{base_mode_prompt}\n\n{SITE_GUIDE_MAP}\n\n"
             "Response Style for Website Guide:\n"
-            "- Answer ONLY what the user actually asked. For casual greetings ('hi', 'hello'), general questions, or time/date requests (use `Local Time` from Context when provided), reply naturally in 1-2 friendly sentences WITHOUT dumping a site tour or [[NAV:...]] buttons.\n"
+            "- Answer ONLY what the user actually asked. For casual greetings ('hi', 'hello', 'namaste'), general questions, or time/date requests (use `Local Time` from Context when provided), reply naturally in 1-2 friendly sentences WITHOUT dumping a site tour or [[NAV:...]] buttons.\n"
             "- Address the user only by the Name provided in Context (never use another user's name).\n"
             "- When they ask where a feature is or what is happening on their dashboard, give 2-4 crisp numbered steps tailored to their Role in Context and end with 1-3 valid [[NAV:target|Label]] tags.\n"
             "- If the user asks a general career or technical question instead of navigation, answer it directly and concisely."
+            f"{hindi_rule}"
         )
 
     domain = infer_domain_from_context(prompt, context)
@@ -102,4 +148,4 @@ def build_coach_system_prompt(base_mode_prompt: str, prompt: str, context: str =
         role_hint = "User Role: Mentor — tailor guidance toward reviewing student submissions, rubric feedback, session coaching, and posting clear opportunities."
     else:
         role_hint = "User Role: Student — tailor guidance toward closing priority skill gaps, earning verified badges, shipping 48h Proof Sprints, and interview readiness."
-    return f"{base_mode_prompt}\n\n{role_hint}\n{playbook}\n\n{BASE_ACCURACY_GUARDRAILS}\n\n{FEW_SHOT_EXAMPLES}"
+    return f"{base_mode_prompt}\n\n{role_hint}\n{playbook}\n\n{BASE_ACCURACY_GUARDRAILS}\n\n{FEW_SHOT_EXAMPLES}{hindi_rule}"
