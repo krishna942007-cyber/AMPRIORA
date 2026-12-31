@@ -892,6 +892,7 @@ window.AMPRIORA_STATE = (function () {
       };
       state.recruiterProfile = {
         ...state.recruiterProfile,
+        userId: null,
         name: '',
         email: '',
         title: '',
@@ -901,8 +902,12 @@ window.AMPRIORA_STATE = (function () {
         location: '',
         website: '',
         hiringFocus: [],
+        companySize: '',
+        hiringMode: '',
+        contactPhone: '',
         proofUrl: '',
-        verificationNote: ''
+        verificationNote: '',
+        verificationStatus: 'pending'
       };
       state.recruiterData = { applicants: [], talentDirectory: [] };
       state.studentSessions = [];
@@ -5649,20 +5654,53 @@ window.AMPRIORA_STATE = (function () {
     const cleanEmail = String(rawEmail || '').trim().toLowerCase();
 
     if (API_BASE && typeof fetch === 'function') {
-      try {
-        const tok = localStorage.getItem(TOKEN_KEY) || '';
-        if (tok) {
-          const res = await fetch(`${API_BASE}/auth/account`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${tok}` }
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            return { ok: false, detail: data?.detail || 'Could not delete account on server.' };
+      let tok = '';
+      try { tok = localStorage.getItem(TOKEN_KEY) || ''; } catch (_) {}
+      if (tok) {
+        const headers = { Authorization: `Bearer ${tok}` };
+        const attemptDelete = async () => {
+          const candidates = [
+            { url: `${API_BASE}/auth/account`, method: 'DELETE' },
+            { url: `${API_BASE}/auth/delete-account`, method: 'POST' }
+          ];
+          let lastRes = null;
+          let lastErr = null;
+          for (let round = 0; round < 2; round += 1) {
+            if (round > 0) {
+              try { await fetch(`${API_BASE}/health`); } catch (_) {}
+              await new Promise((r) => setTimeout(r, 1500));
+            }
+            for (const cand of candidates) {
+              try {
+                const res = await fetch(cand.url, { method: cand.method, headers });
+                if (res.status === 405 || res.status === 502 || res.status === 503 || res.status === 504) {
+                  lastRes = res;
+                  continue;
+                }
+                return { res, err: null };
+              } catch (err) {
+                lastErr = err;
+              }
+            }
           }
+          return { res: lastRes, err: lastErr };
+        };
+
+        const { res } = await attemptDelete();
+        if (!res) {
+          const host = typeof window !== 'undefined' ? String(window.location?.hostname || '') : '';
+          const isLocal = /^(127\.0\.0\.1|localhost)$/i.test(host);
+          return {
+            ok: false,
+            detail: isLocal
+              ? 'Authentication server unreachable. Make sure run_server.py is running on port 8000.'
+              : 'Server is waking up or temporarily unreachable. Please wait 15–30 seconds and click Delete again.'
+          };
         }
-      } catch (_) {
-        return { ok: false, detail: 'Authentication server unreachable. Make sure run_server.py is running.' };
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, detail: data?.detail || `Could not delete account on server (HTTP ${res.status}).` };
+        }
       }
     }
 

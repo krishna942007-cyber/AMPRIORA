@@ -946,6 +946,7 @@ def change_password(
 
 
 @router.delete("/account")
+@router.post("/delete-account")
 def delete_own_account(user: dict = Depends(get_current_user)) -> dict:
     if user.get("role") == "admin":
         raise HTTPException(
@@ -953,8 +954,35 @@ def delete_own_account(user: dict = Depends(get_current_user)) -> dict:
             detail="Admin accounts cannot be deleted via the public UI.",
         )
     uid = int(user["id"])
-    execute("DELETE FROM auth_sessions WHERE user_id = %s", (uid,))
-    execute("DELETE FROM users WHERE id = %s", (uid,))
+    clean_email = str(user.get("email") or "").strip().lower()
+    try:
+        # Detach optional foreign keys or non-cascading references before deleting the user row
+        for sql, params in [
+            ("UPDATE opportunities SET posted_by_user_id = NULL WHERE posted_by_user_id = %s", (uid,)),
+            ("UPDATE mentor_sessions SET mentor_user_id = NULL WHERE mentor_user_id = %s", (uid,)),
+            ("UPDATE custom_sprints SET created_by_user_id = NULL WHERE created_by_user_id = %s", (uid,)),
+            ("UPDATE admin_announcements SET author_user_id = NULL WHERE author_user_id = %s", (uid,)),
+            ("DELETE FROM auth_sessions WHERE user_id = %s", (uid,)),
+            ("DELETE FROM proctor_audit_logs WHERE user_id = %s", (uid,)),
+            ("DELETE FROM ai_request_logs WHERE user_id = %s", (uid,)),
+            ("DELETE FROM ai_resume_feedback WHERE user_id = %s", (uid,)),
+            ("DELETE FROM ai_coach_feedback WHERE user_id = %s", (uid,)),
+        ]:
+            try:
+                execute(sql, params)
+            except Exception:
+                pass
+        if clean_email:
+            try:
+                execute("DELETE FROM email_otps WHERE LOWER(email) = %s", (clean_email,))
+            except Exception:
+                pass
+        execute("DELETE FROM users WHERE id = %s", (uid,))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Database could not delete this account cleanly: {exc}",
+        ) from exc
     return {"ok": True, "deleted_email": user.get("email", "")}
 
 
