@@ -73,6 +73,9 @@ class Settings:
 
         self.GOOGLE_CLIENT_ID: str = _clean_env("GOOGLE_CLIENT_ID", DEFAULT_GOOGLE_CLIENT_ID) or DEFAULT_GOOGLE_CLIENT_ID
         self.ADMIN_ACCESS_KEY: str = _clean_env("ADMIN_ACCESS_KEY")
+        self.TURN_SERVER_URL: str = _clean_env("TURN_SERVER_URL")
+        self.TURN_USERNAME: str = _clean_env("TURN_USERNAME")
+        self.TURN_CREDENTIAL: str = _clean_env("TURN_CREDENTIAL")
 
         # Email OTP delivery providers (Google Apps Script Gmail relay, Brevo API, Resend API, or SMTP)
         self.APPS_SCRIPT_EMAIL_URL: str = _clean_env("APPS_SCRIPT_EMAIL_URL")

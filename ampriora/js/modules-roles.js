@@ -850,12 +850,13 @@ window.AMPRIORA_ROLES = (function () {
               ${s.notes ? `<div style="font-size:0.82rem; color:var(--emerald); margin-top:4px;"><strong>Session Summary:</strong> ${esc(s.notes)}</div>` : ''}
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              ${safeMeet && s.status !== 'Completed' ? `<a class="btn btn-outline btn-sm" href="${esc(safeMeet)}" target="_blank" rel="noopener">Join Meeting ↗</a>` : ''}
+              ${s.status !== 'Completed' ? `<button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_BRIDGE.openBridgeRoom('${esc(s.id)}', 'mentor')">🎥 Join AMPRIORA Bridge</button>` : ''}
+              ${safeMeet && s.status !== 'Completed' ? `<a class="btn btn-outline btn-sm" href="${esc(safeMeet)}" target="_blank" rel="noopener">External Link ↗</a>` : ''}
               ${
                 s.status === 'Completed'
                   ? `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.toggleSession('${esc(s.id)}', 'reopen')">Reopen Session</button>`
                   : s.status === 'Pending'
-                    ? `<button class="btn btn-primary btn-sm" onclick="AMPRIORA_ROLES.openArrangeSessionModal('${esc(s.id)}')">Arrange &amp; Confirm Slot ✓</button>`
+                    ? `<button class="btn btn-outline btn-sm" onclick="AMPRIORA_ROLES.openArrangeSessionModal('${esc(s.id)}')">Arrange &amp; Confirm Slot ✓</button>`
                     : `<button class="btn btn-lime btn-sm" onclick="AMPRIORA_ROLES.openCompleteSessionModal('${esc(s.id)}')">Mark Completed ✓</button>`
               }
             </div>
@@ -909,6 +910,7 @@ window.AMPRIORA_ROLES = (function () {
             <div>
               <label class="field-label">Format</label>
               <select class="select" id="ms-mode">
+                <option>AMPRIORA Bridge Video Call</option>
                 <option>Video + Whiteboard</option>
                 <option>Live Coding</option>
                 <option>HR &amp; Resume Audit</option>
@@ -2412,7 +2414,7 @@ window.AMPRIORA_ROLES = (function () {
             <div>
               <label class="field-label">Session Format</label>
               <select class="select" id="as-mode">
-                ${['Video + Whiteboard', 'Live Coding', 'HR & Resume Audit', 'Portfolio Review']
+                ${['AMPRIORA Bridge Video Call', 'Video + Whiteboard', 'Live Coding', 'HR & Resume Audit', 'Portfolio Review']
                   .map((m) => `<option value="${m}" ${(sess.mode || mp.defaultMode) === m ? 'selected' : ''}>${m}</option>`)
                   .join('')}
               </select>

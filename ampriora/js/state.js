@@ -6529,6 +6529,10 @@ window.AMPRIORA_STATE = (function () {
     resetCalibrationStatus,
     openCalibrationView,
     refreshOpportunities,
+    getApiBase: () => API_BASE,
+    getApiToken: () => {
+      try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (_) { return ''; }
+    },
     syncProfileToBackend: _syncProfileToBackend,
     notify
   };

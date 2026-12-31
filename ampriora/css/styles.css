@@ -4858,3 +4858,323 @@ body.amp-portal-shielded #modal-root {
     display: none !important;
   }
 }
+
+/* ---------------- AMPRIORA BRIDGE LIVE 1-ON-1 VIDEO ROOM ---------------- */
+.amp-bridge-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1600;
+  background: #020617;
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+}
+
+.amp-bridge-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  padding: 14px 18px;
+  gap: 12px;
+}
+
+.amp-bridge-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.amp-bridge-timer {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+}
+
+.amp-bridge-leave-top {
+  background: #dc2626;
+  color: #fff;
+  border: none;
+}
+
+.amp-bridge-notice {
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+  font-size: 0.82rem;
+}
+
+.amp-bridge-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+.amp-bridge-main.with-side {
+  grid-template-columns: 1fr 330px;
+}
+
+.amp-bridge-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.amp-bridge-remote-stage {
+  position: relative;
+  flex: 1;
+  min-height: 280px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: radial-gradient(circle at top, #1e293b, #0f172a 70%);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.amp-bridge-remote-stage video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: none;
+}
+
+.amp-bridge-remote-stage.has-video video {
+  display: block;
+}
+
+.amp-bridge-remote-stage.has-video .amp-bridge-avatar-fallback {
+  display: none;
+}
+
+.amp-bridge-avatar-fallback {
+  text-align: center;
+  padding: 20px;
+}
+
+.amp-bridge-avatar-circle {
+  width: 82px;
+  height: 82px;
+  border-radius: 999px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  font-weight: 800;
+  background: linear-gradient(135deg, #2563eb, #06b6d4);
+  color: #fff;
+}
+
+.amp-bridge-local-pip {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  width: 210px;
+  height: 130px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #0f172a;
+  border: 2px solid rgba(59, 130, 246, 0.65);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.amp-bridge-local-pip video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: none;
+}
+
+.amp-bridge-local-pip.has-video video {
+  display: block;
+}
+
+.amp-bridge-local-pip.has-video .amp-bridge-local-fallback {
+  display: none;
+}
+
+.amp-bridge-local-fallback {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: #1d4ed8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+}
+
+.amp-bridge-pip-tag {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  font-size: 0.68rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.78);
+  color: #e2e8f0;
+}
+
+.amp-bridge-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.amp-bridge-ctrl {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.95);
+  color: #f8fafc;
+  padding: 9px 15px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.amp-bridge-ctrl.is-off {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+}
+
+.amp-bridge-ctrl.is-sharing {
+  background: rgba(16, 185, 129, 0.25);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #a7f3d0;
+}
+
+.amp-bridge-ctrl.is-danger {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+
+.amp-bridge-unread {
+  background: #2563eb;
+  color: #fff;
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.amp-bridge-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 16px;
+  padding: 12px;
+  min-height: 0;
+}
+
+.amp-bridge-side-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.amp-bridge-chat-feed {
+  flex: 1;
+  min-height: 120px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.amp-bridge-chat-empty {
+  color: #94a3b8;
+  font-size: 0.8rem;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(148, 163, 184, 0.25);
+}
+
+.amp-bridge-chat-msg {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.9);
+  font-size: 0.82rem;
+}
+
+.amp-bridge-chat-msg.is-self {
+  background: rgba(37, 99, 235, 0.28);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+
+.amp-bridge-chat-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: #94a3b8;
+  margin-bottom: 3px;
+}
+
+.amp-bridge-chat-text {
+  color: #f1f5f9;
+  word-break: break-word;
+}
+
+.amp-bridge-chat-form {
+  display: flex;
+  gap: 6px;
+}
+
+.amp-bridge-chat-form .input {
+  background: #0f172a;
+  color: #f8fafc;
+  border-color: rgba(148, 163, 184, 0.3);
+}
+
+.amp-bridge-mentor-box {
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.amp-bridge-mentor-box .textarea {
+  background: #0f172a;
+  color: #f8fafc;
+  border-color: rgba(148, 163, 184, 0.3);
+}
+
+@media (max-width: 900px) {
+  .amp-bridge-main.with-side {
+    grid-template-columns: 1fr;
+  }
+  .amp-bridge-local-pip {
+    width: 140px;
+    height: 92px;
+  }
+}

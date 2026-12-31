@@ -14,6 +14,7 @@ from config import FRONTEND_DIR, settings
 from database import check_connection, init_database
 from routes.ai import router as ai_router
 from routes.auth import router as auth_router
+from routes.live import router as live_router
 from routes.platform import router as platform_router
 from routes.student import router as student_router
 
@@ -90,6 +91,7 @@ app.include_router(auth_router)
 app.include_router(student_router)
 app.include_router(platform_router)
 app.include_router(ai_router)
+app.include_router(live_router)
 
 if FRONTEND_DIR.exists():
     @app.get("/u/{slug}", include_in_schema=False)

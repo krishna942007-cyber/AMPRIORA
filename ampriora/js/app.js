@@ -3132,6 +3132,11 @@ window.AMPRIORA_UI = (function () {
                             <div style="font-weight:700; font-size:0.88rem; margin-top:4px;">${esc(ms.topic)}</div>
                             <div style="font-size:0.78rem; color:var(--ink-muted);">Mentor: ${esc(ms.mentorName)}${ms.mode && ms.status !== 'Pending' ? ` · ${esc(ms.mode)}` : ''}</div>
                             ${ms.notes ? `<div style="font-size:0.78rem; color:var(--emerald); margin-top:4px;"><strong>Mentor Note:</strong> ${esc(ms.notes)}</div>` : ''}
+                            ${
+                              ms.status === 'Confirmed' || ms.status === 'Upcoming'
+                                ? `<div style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_BRIDGE.openBridgeRoom('${esc(ms.id)}', 'student')">🎥 Join AMPRIORA Bridge</button></div>`
+                                : ''
+                            }
                           </div>
                         `).join('')
                         : `<div style="padding:14px; border-radius:12px; background:var(--bg-subtle); border:1px dashed var(--border-strong); font-size:0.84rem; color:var(--ink-muted);">
