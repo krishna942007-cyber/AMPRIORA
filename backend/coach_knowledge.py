@@ -79,29 +79,23 @@ def infer_domain_from_context(prompt: str, context: str) -> str:
 
 
 def resolve_target_language(prompt: str, language: str = "auto") -> str:
-    """Detect whether the AI should respond in proper Hindi ('hi') or English ('en')."""
+    """Detect whether the AI should respond in Hinglish ('hi', Hindi words in English script) or English ('en')."""
     req = str(language or "auto").strip().lower()
     if req.startswith("hi"):
         return "hi"
-    if req == "en":
-        # Even if toggle is English, honor explicit user request or Devanagari script in prompt
-        text = str(prompt or "")
-        if any("\u0900" <= ch <= "\u097f" for ch in text):
-            return "hi"
-        low = text.lower()
-        if any(p in low for p in ("in hindi", "hindi me", "hindi mein", "hindi language", "reply in hindi")):
-            return "hi"
-        return "en"
     text = str(prompt or "")
+    low = f" {text.lower()} "
     if any("\u0900" <= ch <= "\u097f" for ch in text):
         return "hi"
-    low = f" {text.lower()} "
-    if any(p in low for p in ("in hindi", "hindi me", "hindi mein", "hindi language")):
+    if any(p in low for p in ("in hindi", "in hinglish", "hinglish", "hindi me", "hindi mein", "hindi language", "reply in hindi")):
         return "hi"
+    if req == "en":
+        return "en"
     hinglish_markers = (
         " kaise ", " kya ", " batao ", " samjhao ", " mujhe ", " mera ", " meri ",
         " madad ", " chahiye ", " kaunsa ", " kahan ", " kab ", " kyu ", " kyon ",
         " namaste ", " shukriya ", " dhanyawad ", " karein ", " karu ", " sikhao ",
+        " bhai ", " yaar ", " kaisa ", " kaisi ", " btao ", " smjhao ", " kro ", " karo ",
     )
     if any(m in low for m in hinglish_markers):
         return "hi"
@@ -119,10 +113,12 @@ def build_coach_system_prompt(
     clean_mode = (mode or "").strip().lower()
     target_lang = resolve_target_language(prompt, language)
     hindi_rule = (
-        "\n\nLANGUAGE REQUIREMENT (MANDATORY):\n"
-        "- The user wants to communicate in **Hindi**. Write your ENTIRE response in clear, natural, respectful, proper Devanagari Hindi (शुद्ध एवं सहज हिंदी).\n"
-        "- Keep essential technical keywords, programming identifiers, or AMPRIORA module titles accurate (you may put English tech terms in brackets if helpful), while writing all headings, explanations, greetings, and step-by-step guidance in proper Hindi.\n"
-        "- If using navigation shortcut tags in site_guide mode, keep the target ID in English (`[[NAV:target|हिंदी बटन लेबल]]`) with a concise Hindi button label."
+        "\n\nLANGUAGE REQUIREMENT (MANDATORY — HINGLISH ONLY):\n"
+        "- The user wants to communicate in **Hinglish** (conversational Hindi words written in the English/Roman alphabet).\n"
+        "- Write your ENTIRE response in natural, friendly, clear Hinglish using English letters ONLY (for example: 'Namaste! Main aapki kaise madad kar sakta hoon? Aap pehle apna primary skill strong karein aur 1 Skill Test clear karein.').\n"
+        "- STRICTLY DO NOT use Devanagari Hindi script (no Hindi Unicode letters like अ, आ, क, ख). Everything must be readable in English/Roman letters.\n"
+        "- Keep essential technical keywords, programming terms, and AMPRIORA module names crisp in English, wrapped cleanly inside Hinglish sentences.\n"
+        "- If using navigation shortcut tags in site_guide mode, keep the target ID in English and a short Hinglish/English label (`[[NAV:target|Profile Kholein]]`)."
         if target_lang == "hi"
         else ""
     )

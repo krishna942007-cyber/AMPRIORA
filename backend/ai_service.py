@@ -292,6 +292,7 @@ def _general_conversational_reply(
 
     hindi_greetings = (
         "नमस्ते", "प्रणाम", "नमस्कार", "कैसे हो", "कैसे हैं", "आप कैसे हैं", "क्या हाल है",
+        "kaise ho", "kaise hain", "aap kaise hain", "kya haal", "kya hal", "namaskar",
     )
     is_greeting = (
         stripped in {
@@ -300,150 +301,150 @@ def _general_conversational_reply(
             "how are you", "how r u", "whats up", "what's up", "sup",
         }
         or any(stripped == g or stripped.startswith(g + " ") for g in hindi_greetings)
-        or bool(re.match(r"^(hi+|hello+|hey+|namaste)(\s+(there|ai|coach|guide|ampriora|bro|mate))?$", stripped))
+        or bool(re.match(r"^(hi+|hello+|hey+|namaste)(\s+(there|ai|coach|guide|ampriora|bro|mate|bhai|yaar))?$", stripped))
     )
     if is_greeting:
         if target_lang == "hi":
             if is_site_guide:
-                return f"नमस्ते{hi_name}! मैं बिल्कुल ठीक हूँ — आप AMPRIORA पर क्या जानना या खोजना चाहते हैं? पूछिए, मैं आपकी तुरंत मदद करूँगा।"
-            return f"नमस्ते{hi_name}! आज मैं आपकी क्या सहायता कर सकता हूँ? आप करियर रोडमैप, रिज़्यूमे, इंटरव्यू तैयारी या किसी भी विषय पर प्रश्न पूछ सकते हैं।"
+                return f"Namaste{hi_name}! Main bilkul theek hoon — bataiye AMPRIORA par aapko kya dekhna ya dhoondhna hai? Poochiye, main turant help karunga."
+            return f"Namaste{hi_name}! Aaj main aapki kya madad kar sakta hoon? Aap career roadmap, resume, interview prep ya koi bhi question Hinglish mein pooch sakte hain."
         if is_site_guide:
             return f"Hi{hi_name}! I'm doing great — ask me anything or tell me what you'd like to find on AMPRIORA."
         return f"Hi{hi_name}! How can I help you today? Feel free to ask any general, technical, career, or platform question."
 
     if (
         (re.match(r"^(thanks|thank you|thx|ty|ok|okay|cool|nice|great|bye|goodbye)(\s+.*)?$", stripped) and len(stripped.split()) <= 4)
-        or any(w in stripped for w in ("धन्यवाद", "शुक्रिया", "ठीक है", "अच्छा"))
+        or any(w in stripped for w in ("धन्यवाद", "शुक्रिया", "ठीक है", "अच्छा", "shukriya", "dhanyawad", "theek hai", "thik hai"))
     ):
         if target_lang == "hi":
-            return f"आपका स्वागत है{hi_name}! जब भी आपको सहायता चाहिए हो, बेझिझक पूछें।"
+            return f"Aapka swagat hai{hi_name}! Jab bhi madad chahiye ho, bejhijhak poochiye."
         return f"You're welcome{hi_name}! Let me know anytime if you need help with something else."
 
     if re.search(r"\b(what('?s| is)?\s+(the\s+)?(current\s+)?time|time\s+now|current\s+time|tell\s+me\s+the\s+time|today'?s?\s+date|what\s+(day|date)\s+is\s+(it|today))\b", low) or any(
-        w in clean_prompt for w in ("समय", "टाइम", "कितने बजे", "तारीख", "आज कौन सा दिन")
+        w in low or w in clean_prompt for w in ("समय", "टाइम", "कितने बजे", "तारीख", "kitne baje", "abhi kya time", "aaj ki tareekh")
     ):
         now_val = ctx.get("local_time") or datetime.now().strftime("%A, %d %b %Y, %I:%M %p")
         if target_lang == "hi":
-            return f"अभी समय है: **{now_val}**।"
+            return f"Abhi aapka local time hai: **{now_val}**."
         if ctx.get("local_time"):
             return f"Right now your local time is **{ctx['local_time']}**."
         return f"Current server time is **{now_val}**."
 
     if re.search(r"\b(what('?s| is)\s+(happening|going\s+on)|live\s+status|current\s+status|where\s+am\s+i)\b", low) or any(
-        w in clean_prompt for w in ("अभी क्या चल रहा", "लाइव स्टेटस", "मेरा स्टेटस", "मैं कहाँ हूँ")
+        w in low or w in clean_prompt for w in ("अभी क्या चल रहा", "लाइव स्टेटस", "मेरा स्टेटस", "abhi kya chal raha", "mera status", "kahan hoon")
     ):
         raw_parts = [p.strip() for p in ctx.get("raw", "").split("|") if p.strip() and not p.strip().lower().startswith("local time:")]
         snapshot = " · ".join(raw_parts) if raw_parts else f"Signed in as {role.title()}"
         if target_lang == "hi":
-            return f"आपका लाइव **{role.title()}** डैशबोर्ड विवरण:\n• {snapshot}"
+            return f"Aapke live **{role.title()}** dashboard ka status:\n• {snapshot}"
         return f"Here is your live **{role.title()}** workspace snapshot:\n• {snapshot}"
 
     return None
 
 
 def _build_hindi_offline_reply(prompt: str, mode: str, ctx: dict) -> str:
-    """Provide rich, natural Devanagari Hindi responses when Live API keys are offline or unavailable."""
+    """Provide clear, natural Hinglish (Hindi words in English script) replies when Live AI is offline."""
     clean_prompt = (prompt or "").strip()
     low = clean_prompt.lower()
-    candidate = "विद्यार्थी" if ctx["candidate"] == "there" else ctx["candidate"]
+    candidate = "Student" if ctx["candidate"] == "there" else ctx["candidate"]
     skills = _clean_skill_names(ctx["skills"])
-    top_skills = ", ".join(skills[:3]) if skills else "आपकी मुख्य तकनीकी एवं समस्या-समाधान क्षमताएँ"
-    primary_skill = skills[0] if skills else "आपका मुख्य कौशल"
-    target_text = ctx["target"] or "आपका लक्ष्य रोल"
+    top_skills = ", ".join(skills[:3]) if skills else "aapke core technical aur problem-solving skills"
+    primary_skill = skills[0] if skills else "aapka main skill"
+    target_text = ctx["target"] or "aapka target role"
     role = ctx.get("role", "student")
 
     if mode == "site_guide":
         if role == "admin":
             return (
-                "### एडमिन डैशबोर्ड त्वरित मार्गदर्शिका\n"
-                "1. **Admin Overview** में आप छात्र प्रगति फ़नल, 4-डोमेन आँकड़े, और पेंडिंग Mentor/Recruiter स्वीकृतियाँ देख सकते हैं।\n"
-                "2. **Users, Mentors & Team Admins** से खाते प्रबंधित करें और **+ Add Team Admin** से टीम के सदस्य जोड़ें।\n"
-                "3. **Announcements** से सभी उपयोगकर्ताओं को सूचना प्रसारित करें।\n"
-                "[[NAV:admin-dashboard|एडमिन ओवरव्यू]] [[NAV:admin-users|यूज़र और एडमिन]]"
+                "### Admin Dashboard Quick Guide (Hinglish)\n"
+                "1. **Admin Overview** mein aap Student Funnel, 4-Domain stats, aur pending Mentor/Recruiter approvals dekh sakte hain.\n"
+                "2. **Users, Mentors & Team Admins** se accounts manage karein, kisi bhi Recruiter ki complete profile dekhein, ya **+ Add Team Admin** se teammate add karein.\n"
+                "3. **Announcements** se sabhi users ko notice bhej sakte hain.\n"
+                "[[NAV:admin-dashboard|Admin Overview]] [[NAV:admin-users|Users & Admins]]"
             )
         if role == "recruiter":
             return (
-                "### रिक्रूटर डैशबोर्ड मार्गदर्शिका\n"
-                "1. **My Job Postings** से नई नौकरी या इंटर्नशिप प्रकाशित करें।\n"
-                "2. **Applicant Pipeline** में आवेदकों के सत्यापित कौशल और QR पोर्टफ़ोलियो देखें।\n"
-                "3. **Company Profile** में अपनी कंपनी की संपूर्ण प्रोफ़ाइल अपडेट करें।\n"
-                "[[NAV:recruiter-postings|मेरी जॉब पोस्टिंग]] [[NAV:recruiter-profile|कंपनी प्रोफ़ाइल]]"
+                "### Recruiter Dashboard Quick Guide (Hinglish)\n"
+                "1. **My Job Postings** se nayi job ya internship post karein.\n"
+                "2. **Applicant Pipeline** mein candidates ke verified skills aur QR portfolio check karein.\n"
+                "3. **Company Profile** mein apni complete organization details update karein.\n"
+                "[[NAV:recruiter-postings|Job Postings]] [[NAV:recruiter-profile|Company Profile]]"
             )
         if role == "mentor":
             return (
-                "### मेंटर वर्कस्पेस मार्गदर्शिका\n"
-                "1. **Submissions to Review** में छात्रों के 48h मिनी प्रोजेक्ट जाँचें।\n"
-                "2. **1-on-1 Sessions** में आगामी मेंटरिंग स्लॉट प्रबंधित करें।\n"
-                "3. **Student Messages** से छात्रों से सीधे संवाद करें।\n"
-                "[[NAV:mentor-reviews|समीक्षा कतार]] [[NAV:mentor-sessions|1-on-1 सत्र]]"
+                "### Mentor Workspace Quick Guide (Hinglish)\n"
+                "1. **Submissions to Review** mein students ke 48h Mini Projects check aur grade karein.\n"
+                "2. **1-on-1 Sessions** mein apne coaching slots manage karein.\n"
+                "3. **Student Messages** se students ke saath seedha chat karein.\n"
+                "[[NAV:mentor-reviews|Review Queue]] [[NAV:mentor-sessions|1-on-1 Sessions]]"
             )
         if role == "guest":
             return (
-                "### AMPRIORA पर शुरुआत कैसे करें\n"
-                "1. **Create Account** पर क्लिक करके Student, Mentor या Recruiter के रूप में पंजीकरण करें।\n"
-                "2. **Log In** से अपने ईमेल/पासवर्ड या Google के ज़रिए सीधे अपने डैशबोर्ड में प्रवेश करें।\n"
-                "[[NAV:signup|नया खाता बनाएँ]] [[NAV:login|लॉग इन करें]]"
+                "### AMPRIORA par Shuruat Kaise Karein\n"
+                "1. **Create Account** par click karke Student, Mentor ya Recruiter account banayein.\n"
+                "2. **Log In** se apne email/password ya Google ke through seedha apne dashboard mein jaayein.\n"
+                "[[NAV:signup|Account Banayein]] [[NAV:login|Log In Karein]]"
             )
-        if any(k in low or k in clean_prompt for k in ("resume", "रिज़्यूमे", "बायोडाटा")):
+        if any(k in low or k in clean_prompt for k in ("resume", "cv", "रिज़्यूमे")):
             return (
-                "### रिज़्यूमे अपलोड एवं ATS रिज़्यूमे बिल्डर\n"
-                "1. अपनी PDF/DOCX रिज़्यूमे अपलोड व विश्लेषण करने के लिए **My Profile** खोलें।\n"
-                "2. ATS-अनुकूल रिज़्यूमे तैयार करने और डाउनलोड करने के लिए **Resume Builder** का उपयोग करें।\n"
-                "[[NAV:profile|मेरी प्रोफ़ाइल]] [[NAV:resume|रिज़्यूमे बिल्डर]]"
+                "### Resume Upload aur ATS Resume Builder\n"
+                "1. Apna PDF/DOCX resume upload aur scan karne ke liye **My Profile** kholein.\n"
+                "2. ATS-friendly resume banane aur download karne ke liye **Resume Builder** use karein.\n"
+                "[[NAV:profile|My Profile Kholein]] [[NAV:resume|Resume Builder]]"
             )
-        if any(k in low or k in clean_prompt for k in ("test", "skill", "टेस्ट", "परीक्षा", "स्किल")):
+        if any(k in low or k in clean_prompt for k in ("test", "skill", "badge", "टेस्ट", "परीक्षा")):
             return (
-                "### सत्यापित स्किल बैज कैसे प्राप्त करें\n"
-                "1. **Build & Prove → Skill Tests** खोलें।\n"
-                "2. अपने लक्ष्य के अनुसार विषय चुनें और **75%+** अंक लाकर सत्यापित बैज अर्जित करें।\n"
-                "[[NAV:assessments|स्किल टेस्ट खोलें]] [[NAV:dream-track|करियर लक्ष्य]]"
+                "### Verified Skill Badges Kaise Paayein\n"
+                "1. **Build & Prove -> Skill Tests** section kholein.\n"
+                "2. Apne target ke hisaab se test chunein aur **75%+** score laakar Verified Badge unlock karein.\n"
+                "[[NAV:assessments|Skill Tests Kholein]] [[NAV:dream-track|Career Goal]]"
             )
         return (
-            f"### AMPRIORA त्वरित मार्गदर्शन ({target_text})\n"
-            "1. **Dashboard** और **Career Goal** में अपनी कौशल प्रगति और साप्ताहिक लक्ष्य देखें।\n"
-            "2. **Skill Tests**, **Mini Projects** और **Interview & Speaking** से वास्तविक प्रमाण तैयार करें।\n"
-            "3. अपना लाइव **Portfolio & QR** साझा करें और **Community & Chat** में मेंटर्स से जुड़ें।\n"
-            "[[NAV:dashboard|डैशबोर्ड खोलें]] [[NAV:dream-track|करियर लक्ष्य]] [[NAV:portfolio|QR पोर्टफ़ोलियो]]"
+            f"### AMPRIORA Aasaan Guide ({target_text})\n"
+            "1. **Dashboard** aur **Career Goal** mein apni skill progress aur weekly plan dekhein.\n"
+            "2. **Skill Tests**, **Mini Projects** aur **Interview & Speaking** se apna real proof banayein.\n"
+            "3. Apna live **Portfolio & QR** share karein aur **Community & Chat** mein mentors se baat karein.\n"
+            "[[NAV:dashboard|Dashboard Kholein]] [[NAV:dream-track|Career Goal]] [[NAV:portfolio|QR Portfolio]]"
         )
 
-    if mode == "interview_hr" or any(k in clean_prompt for k in ("इंटरव्यू", "परिचय", "कमज़ोरी", "ताकत", "सवाल")):
+    if mode == "interview_hr" or any(k in low or k in clean_prompt for k in ("interview", "intro", "weakness", "strength", "इंटरव्यू", "परिचय")):
         return (
-            f"### HR और STAR इंटरव्यू मार्गदर्शन ({target_text})\n\n"
-            "अपने उत्तर को 60–90 सेकंड में 4 चरणों (STAR विधि) में प्रस्तुत करें:\n"
-            "1. **परिस्थिति (Situation - 10 सेकंड):** अपने प्रोजेक्ट या कार्य का संदर्भ स्पष्ट बताएँ।\n"
-            "2. **कार्य (Task - 10 सेकंड):** आपकी मुख्य ज़िम्मेदारी क्या थी।\n"
-            f"3. **कार्रवाई (Action - 35 सेकंड):** आपने {primary_skill} का उपयोग करके समस्या को कैसे हल किया।\n"
-            "4. **परिणाम (Result - 15 सेकंड):** आँकड़ों के साथ अंतिम परिणाम बताएँ (जैसे समय में बचत या सटीकता में सुधार)।"
+            f"### HR aur STAR Interview Guide ({target_text})\n\n"
+            "Apna answer 60–90 seconds mein 4 simple steps (STAR method) mein dein:\n"
+            "1. **Situation (10 sec):** Apne project ya team ka chhota context batayein.\n"
+            "2. **Task (10 sec):** Aapki exact zimmedari kya thi.\n"
+            f"3. **Action (35 sec):** Aapne {primary_skill} use karke problem ko kaise solve kiya.\n"
+            "4. **Result (15 sec):** Measurable result number ke saath batayein (jaise speed %, accuracy ya time saved)."
         )
 
-    if mode == "dream_track" or any(k in low or k in clean_prompt for k in ("roadmap", "रोडमैप", "तैयारी", "प्लान", "कैसे सीख")):
+    if mode == "dream_track" or any(k in low or k in clean_prompt for k in ("roadmap", "plan", "taiyari", "kaise seekh", "रोडमैप", "तैयारी")):
         return (
-            f"### 7-दिवसीय करियर रोडमैप — {target_text}\n\n"
-            f"प्रोफ़ाइल सारांश: **{candidate}** | मुख्य कौशल: {top_skills}\n\n"
-            f"• **दिन 1–2 (मुख्य कौशल मज़बूत करें):** {primary_skill} की मूल अवधारणाएँ दोहराएँ और 2 छोटे अभ्यास पूरे करें।\n"
-            f"• **दिन 3 (सत्यापित प्रमाणपत्र):** **Skill Tests** में जाकर {primary_skill} की परीक्षा 75%+ से पास करें।\n"
-            "• **दिन 4–5 (प्रूफ़ ऑफ़ वर्क):** **Mini Projects** से 48 घंटे का एक प्रोजेक्ट पूरा करके प्रोफ़ाइल में जोड़ें।\n"
-            "• **दिन 6–7 (रिज़्यूमे और मॉक इंटरव्यू):** **Resume Builder** अपडेट करें और **Interview & Speaking** में अभ्यास करें।"
+            f"### 7-Day Career Roadmap — {target_text}\n\n"
+            f"Profile Summary: **{candidate}** | Core Skills: {top_skills}\n\n"
+            f"• **Day 1–2 (Core Skill Strong Karein):** {primary_skill} ke basics revise karein aur 2 chhote practice tasks complete karein.\n"
+            f"• **Day 3 (Verified Certificate):** **Skill Tests** mein jaakar {primary_skill} ka test 75%+ se pass karein.\n"
+            "• **Day 4–5 (Proof of Work):** **Mini Projects** se ek 48h challenge complete karke Profile mein add karein.\n"
+            "• **Day 6–7 (Resume & Mock Interview):** **Resume Builder** update karein aur **Interview & Speaking** mein practice karein."
         )
 
     if mode == "resume_jd":
         return (
-            f"### ATS रिज़्यूमे सुधार सूत्र (XYZ फ़ॉर्मूला) — {target_text}\n\n"
-            "• संरचना: **[प्रभावशाली क्रिया (Action Verb)] + [आपने क्या बनाया] + [उपयोग किए गए टूल] + [मापने योग्य परिणाम %]**\n"
-            f"• उदाहरण: \"{primary_skill} का उपयोग करके मॉड्यूल तैयार किया जिससे प्रक्रिया की गति [X%] बेहतर हुई।\"\n"
-            "• सुझाव: **Resume Builder** में **+ Inject Verified Proof** का उपयोग अवश्य करें।"
+            f"### ATS Resume Improvement Formula (XYZ Method) — {target_text}\n\n"
+            "• Format: **[Strong Action Verb] + [Aapne Kya Banaya] + [Tools Used] + [Measurable Result %]**\n"
+            f"• Example: \"{primary_skill} use karke module build kiya jisse process latency [X%] kam hui.\"\n"
+            "• Tip: **Resume Builder** mein **+ Inject Verified Proof** zaroor click karein."
         )
 
     if role in ("admin", "recruiter", "mentor"):
         return (
-            f"### आपके प्रश्न \"{clean_prompt}\" का उत्तर\n\n"
-            "• मैं आपकी पूरी सहायता के लिए तैयार हूँ। कृपया स्पष्ट पूछें कि आप डैशबोर्ड संचालन, उपयोगकर्ता प्रबंधन, जॉब पोस्टिंग या समीक्षा प्रक्रिया में से किस विषय पर मार्गदर्शन चाहते हैं।"
+            f"### Aapke Sawal \"{clean_prompt}\" ka Jawab\n\n"
+            "• Main aapki poori help karne ke liye ready hoon. Bataiye aapko dashboard operations, user verification, job posting ya review workflow mein kis cheez par detail chahiye."
         )
 
     return (
-        f"### \"{clean_prompt}\" पर आपका मार्गदर्शन\n\n"
-        f"• {candidate}, आपके लक्ष्य (**{target_text}**) और कौशल ({top_skills}) के अनुसार आप इसे छोटे चरणों में लागू कर सकते हैं।\n"
-        "• यदि आप किसी विशेष विषय, कोडिंग प्रश्न, रिज़्यूमे बुलेट या इंटरव्यू उत्तर का उदाहरण चाहते हैं, तो कृपया विस्तार से लिखें — मैं पूरा उत्तर हिंदी में दूँगा।"
+        f"### \"{clean_prompt}\" par Hinglish Guide\n\n"
+        f"• {candidate}, aapke target (**{target_text}**) aur skills ({top_skills}) ke hisaab se aap step-by-step practice kar sakte hain.\n"
+        "• Agar aap kisi specific topic, coding concept, resume bullet ya interview question ka example chahte hain toh poochiye — main poora jawab Hinglish mein dunga!"
     )
 
 
@@ -481,9 +482,9 @@ def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = 
     if target_lang == "hi":
         hi_reply = _build_hindi_offline_reply(clean_prompt, mode, ctx)
         status_note = (
-            "\n\n---\nमोड: स्मार्ट स्थानीय AI कोच (लाइव Gemini/Groq के लिए backend/.env में API कुंजी सेट करें।)"
+            "\n\n---\nMode: Smart Local AI Coach (Live Gemini/Groq ke liye backend/.env mein API key set karein.)"
             if not errors
-            else f"\n\n---\nमोड: स्मार्ट स्थानीय AI कोच ({errors[-1][:120]})"
+            else f"\n\n---\nMode: Smart Local AI Coach ({errors[-1][:120]})"
         )
         return {
             "reply": hi_reply + status_note,
