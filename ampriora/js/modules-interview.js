@@ -320,6 +320,42 @@ window.AMPRIORA_INTERVIEW = (function () {
           </div>
         </div>
       </div>
+
+      ${(() => {
+        const rounds = window.AMPRIORA_CAREER?.getHiringBlueprint?.(company) || [];
+        if (!rounds.length) return '';
+        const targetTitle = company?.isPlaceholder ? 'General Placement Rounds' : `${company.company} Hiring Rounds`;
+        return `
+          <div class="card" style="margin-top:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+              <div>
+                <span class="pill pill-accent">3 Simple Steps</span>
+                <h2 style="font-size:1.22rem; margin-top:6px;">${esc(targetTitle)} Guide</h2>
+                <p style="font-size:0.84rem; color:var(--ink-muted); margin:2px 0 0;">Practice each round in order so you are ready before applying.</p>
+              </div>
+              <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('community')">Ask Real Mentors →</button>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              ${rounds
+                .map(
+                  (rd) => `
+                <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                  <div>
+                    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                      <span class="mono pill" style="font-size:0.68rem;">${esc(rd.step)}</span>
+                      <strong style="font-size:0.9rem;">${esc(rd.name)}</strong>
+                    </div>
+                    <div style="font-size:0.8rem; color:var(--ink-muted); margin-top:3px;">${esc(rd.detail)}</div>
+                  </div>
+                  <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('${rd.view}')">${esc(rd.cta)}</button>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+          </div>
+        `;
+      })()}
     `;
   }
 

@@ -7,6 +7,7 @@ window.AMPRIORA_CAREER = (function () {
   const D = window.AMPRIORA_DATA;
 
   let profileTab = 'skills'; // 'skills' | 'projects' | 'credentials'
+  let dreamGoalTab = 'roadmap'; // 'roadmap' | 'preview'
   let skillCatFilter = 'All';
   let skillSearchQuery = '';
   let verifiedOnlyFilter = false;
@@ -1217,29 +1218,6 @@ window.AMPRIORA_CAREER = (function () {
     ];
   }
 
-  function getTrackMentorAndPeers(company) {
-    const sec = company?.sector || 'Tech';
-    const mp = S.get().mentorProfile || D.mentorProfile;
-    const mentorBySector = {
-      Tech: { name: mp.name || 'Kavya Nair', title: `${mp.company || 'Google Cloud'} · Systems & Coding Mentor`, focus: 'Architecture, DSA & 48h Sprint Verification' },
-      Banking: { name: 'Meera Iyer', title: 'HDFC Bank Alumni · Risk & FinOps Mentor', focus: 'KYC Compliance, Credit Ratios & Banking Advisory' },
-      Sports: { name: 'Vikram Rathore', title: 'SAI Certified · Athletics & League Ops Mentor', focus: 'Conditioning Periodization, Fixtures & Team Leadership' },
-      'Dance & Arts': { name: 'Nandini Rao', title: 'Stage Director · Performing Arts Mentor', focus: '8-Count Blocking, Cue Sheets & Audition Reels' }
-    };
-    const matchedMentor = mentorBySector[sec] || mentorBySector.Tech;
-
-    const reqSet = new Set((company?.requiredSkills || []).map((r) => r.name.toLowerCase()));
-    const matchedPeers = (D.teammates || [])
-      .map((tm) => {
-        const overlap = tm.hasSkills.filter((s) => reqSet.has(s.toLowerCase()) || s.toLowerCase().includes(sec.toLowerCase()));
-        return { ...tm, overlap };
-      })
-      .sort((a, b) => b.overlap.length - a.overlap.length)
-      .slice(0, 2);
-
-    return { mentor: matchedMentor, peers: matchedPeers };
-  }
-
   function renderDreamTrack() {
     const st = S.get();
     const allTracks = S.getAllTracks();
@@ -1514,7 +1492,60 @@ window.AMPRIORA_CAREER = (function () {
         </div>
       `
           : `
-      <div class="bento-asymmetric" style="margin-bottom:24px;">
+      <div class="tab-strip" style="margin-bottom:18px;">
+        <button class="tab-btn ${dreamGoalTab === 'roadmap' ? 'active' : ''}" onclick="AMPRIORA_CAREER.setDreamGoalTab('roadmap')">
+          ${ico('compass', 14)} My Roadmap &amp; Gaps
+        </button>
+        <button class="tab-btn ${dreamGoalTab === 'preview' ? 'active' : ''}" onclick="AMPRIORA_CAREER.setDreamGoalTab('preview')">
+          ${ico('sparkles', 14)} Score Preview
+        </button>
+      </div>
+
+      ${
+        dreamGoalTab === 'preview'
+          ? `
+      <div class="card" style="margin-bottom:24px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+          <div>
+            <span class="pill pill-accent">Score Preview · ${esc(company.company)}</span>
+            <h2 style="font-size:1.3rem; margin-top:6px;">What Happens If I Improve These Skills?</h2>
+            <p style="font-size:0.86rem; color:var(--ink-muted);">Tap any skill below to preview how much your <strong>${esc(company.company)}</strong> readiness score grows.</p>
+          </div>
+          <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+            <div style="padding:10px 16px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); text-align:center;">
+              <div style="font-size:0.72rem; color:var(--ink-muted);">PREVIEW SCORE</div>
+              <div class="mono gradient-text" style="font-size:1.35rem; font-weight:800;">${simPct}% ${simGain > 0 ? `<span style="font-size:0.85rem; color:var(--emerald);">(+${simGain}%)</span>` : ''}</div>
+            </div>
+            <div style="padding:10px 16px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); text-align:center;">
+              <div style="font-size:0.72rem; color:var(--ink-muted);">ROLES READY (75%+)</div>
+              <div class="mono" style="font-size:1.35rem; font-weight:800;">${unlockedRoles} / ${allTracks.length}</div>
+            </div>
+            <div style="padding:10px 16px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); text-align:center;">
+              <div style="font-size:0.72rem; color:var(--ink-muted);">EST. TIME</div>
+              <div class="mono" style="font-size:1.35rem; font-weight:800;">${simWeeks}w</div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;">
+          ${activeScenarios.map((sc) => {
+            const active = simBoosts.includes(sc.id);
+            return `
+              <button type="button" class="btn btn-sm ${active ? 'btn-lime' : 'btn-outline'}"
+                onclick="AMPRIORA_CAREER.toggleGpsSim('${sc.id}')">${esc(sc.label)}</button>
+            `;
+          }).join('')}
+        </div>
+        <div style="display:flex; gap:10px; justify-content:space-between; align-items:center; flex-wrap:wrap;">
+          <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_CAREER.setDreamGoalTab('roadmap')">← Back to My Roadmap</button>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_CAREER.resetGpsSim()">Clear</button>
+            <button class="btn btn-primary btn-sm" onclick="AMPRIORA_CAREER.commitGpsPlan()">Add Selected Skills to Profile →</button>
+          </div>
+        </div>
+      </div>
+      `
+          : `
+      <div class="bento-asymmetric" style="margin-bottom:20px;">
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:14px; margin-bottom:14px;">
             <div>
@@ -1678,118 +1709,19 @@ window.AMPRIORA_CAREER = (function () {
         </div>
       </div>
 
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
-          <div>
-            <span class="pill pill-accent">Interactive Simulator · ${esc(company.company)}</span>
-            <h2 style="font-size:1.3rem; margin-top:6px;">Score Simulator (What-If Tool · ${esc(company.sector || 'Tech')})</h2>
-            <p style="font-size:0.86rem; color:var(--ink-muted);">Toggle <strong>${esc(company.company)}</strong> target skills below to preview how your readiness changes.</p>
-          </div>
-          <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-            <div style="padding:10px 16px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); text-align:center;">
-              <div style="font-size:0.72rem; color:var(--ink-muted);">SIMULATED FIT</div>
-              <div class="mono gradient-text" style="font-size:1.35rem; font-weight:800;">${simPct}% ${simGain > 0 ? `<span style="font-size:0.85rem; color:var(--emerald);">(+${simGain}%)</span>` : ''}</div>
-            </div>
-            <div style="padding:10px 16px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); text-align:center;">
-              <div style="font-size:0.72rem; color:var(--ink-muted);">UNLOCKED TRACKS</div>
-              <div class="mono" style="font-size:1.35rem; font-weight:800;">${unlockedRoles} / ${allTracks.length}</div>
-            </div>
-            <div style="padding:10px 16px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); text-align:center;">
-              <div style="font-size:0.72rem; color:var(--ink-muted);">EST. SPRINT</div>
-              <div class="mono" style="font-size:1.35rem; font-weight:800;">${simWeeks}w</div>
-            </div>
-          </div>
+      <div class="card" style="padding:16px 20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+          <strong style="font-size:0.95rem;">Ready to practice ${esc(company.company)} rounds or ask a mentor?</strong>
+          <div style="font-size:0.82rem; color:var(--ink-muted);">See your 3-step Interview Rounds Guide in Interview &amp; Speaking, or talk to verified mentors in Community &amp; Chat.</div>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
-          ${activeScenarios.map((sc) => {
-            const active = simBoosts.includes(sc.id);
-            return `
-              <button type="button" class="btn btn-sm ${active ? 'btn-lime' : 'btn-outline'}"
-                onclick="AMPRIORA_CAREER.toggleGpsSim('${sc.id}')">${esc(sc.label)}</button>
-            `;
-          }).join('')}
-        </div>
-        <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
-          <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_CAREER.resetGpsSim()">Reset Simulation</button>
-          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_CAREER.commitGpsPlan()">Commit Selected Goals to Profile →</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_CAREER.setDreamGoalTab('preview')">Score Preview →</button>
+          <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('interview')">Interview Rounds →</button>
+          <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('community')">Mentors &amp; Community →</button>
         </div>
       </div>
-
-      ${(() => {
-        const rounds = getHiringBlueprint(company);
-        const match = getTrackMentorAndPeers(company);
-        return `
-      <div class="grid-2" style="margin-top:24px; gap:20px;">
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-            <div>
-              <span class="pill pill-accent">Selection Pipeline</span>
-              <h3 style="font-size:1.2rem; margin-top:6px;">${esc(company.company)} Interview Rounds Guide</h3>
-            </div>
-            <span class="mono pill pill-lime">${rounds.length} Rounds</span>
-          </div>
-          <div style="display:flex; flex-direction:column; gap:10px;">
-            ${rounds
-              .map(
-                (rd) => `
-              <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-                <div>
-                  <div style="display:flex; gap:6px; align-items:center;">
-                    <span class="mono pill" style="font-size:0.68rem;">${esc(rd.step)}</span>
-                    <strong style="font-size:0.88rem;">${esc(rd.name)}</strong>
-                  </div>
-                  <div style="font-size:0.78rem; color:var(--ink-muted); margin-top:3px;">${esc(rd.detail)}</div>
-                </div>
-                <button class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.setView('${rd.view}')">${esc(rd.cta)}</button>
-              </div>
-            `
-              )
-              .join('')}
-          </div>
-        </div>
-
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-            <div>
-              <span class="pill pill-lime">Track Network</span>
-              <h3 style="font-size:1.2rem; margin-top:6px;">Matched Mentor &amp; Peers</h3>
-            </div>
-            <button class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.setView('community')">Open Chat →</button>
-          </div>
-
-          <div style="padding:14px; border-radius:14px; background:var(--bg-subtle); border:1px solid var(--border-strong); margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-            <div>
-              <span class="pill pill-emerald" style="font-size:0.68rem; margin-bottom:4px;">Verified ${esc(company.sector || 'Tech')} Mentor</span>
-              <div style="font-weight:800; font-size:0.96rem;">${esc(match.mentor.name)}</div>
-              <div style="font-size:0.8rem; color:var(--ink-muted);">${esc(match.mentor.title)}</div>
-              <div style="font-size:0.76rem; color:var(--accent-2); margin-top:2px;">Guides: ${esc(match.mentor.focus)}</div>
-            </div>
-            <button class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('community')">Ask Mentor →</button>
-          </div>
-
-          <div style="font-size:0.78rem; font-weight:700; color:var(--ink-muted); margin-bottom:8px;">PEERS TARGETING SIMILAR SKILLS</div>
-          <div style="display:flex; flex-direction:column; gap:8px;">
-            ${match.peers
-              .map((tm) => {
-                const requested = st.requestedTeammates.includes(tm.id);
-                return `
-              <div style="padding:10px 12px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-                <div>
-                  <strong style="font-size:0.86rem;">${esc(tm.name)}</strong>
-                  <div style="font-size:0.76rem; color:var(--ink-muted);">${esc(tm.college)} · ${esc(tm.hackathon)}</div>
-                </div>
-                <button class="btn btn-sm ${requested ? 'btn-lime' : 'btn-outline'}" onclick="AMPRIORA_CAREER.requestTeammate('${tm.id}')">
-                  ${requested ? '✓ Connected' : 'Connect →'}
-                </button>
-              </div>
-            `;
-              })
-              .join('')}
-          </div>
-        </div>
-      </div>
-      `;
-      })()}
+      `
+      }
       `
       }
     `;
@@ -3338,6 +3270,8 @@ window.AMPRIORA_CAREER = (function () {
     setSprintStatusFilter: (val) => { sprintStatusFilter = val; window.AMPRIORA_UI.render(); },
     setSprintDiffFilter: (val) => { sprintDiffFilter = val; window.AMPRIORA_UI.render(); },
     resetSprintFilters: () => { sprintSectorFilter = 'All'; sprintStatusFilter = 'All'; sprintDiffFilter = 'All'; window.AMPRIORA_UI.render(); },
+    setDreamGoalTab: (t) => { dreamGoalTab = t; window.AMPRIORA_UI.render(); },
+    getHiringBlueprint,
     toggleGpsSim: (id) => {
       const idx = simBoosts.indexOf(id);
       if (idx === -1) simBoosts.push(id);
