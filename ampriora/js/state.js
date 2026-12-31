@@ -4317,12 +4317,26 @@ window.AMPRIORA_STATE = (function () {
     };
   }
 
+  const PROTECTED_PORTAL_VIEWS = new Set([
+    'assessments',
+    'interview',
+    'interview-aptitude',
+    'interview-gd',
+    'interview-hr',
+    'interview-tech',
+    'personality'
+  ]);
   let _portalShieldBound = false;
   let _portalCurtainTimer = null;
 
+  function _isPortalShieldNeeded() {
+    if (typeof document === 'undefined' || !document.body || !document.body.classList) return false;
+    if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return false;
+    return PROTECTED_PORTAL_VIEWS.has(state.currentView);
+  }
+
   function _showPortalCurtain(msg, sticky = false) {
-    if (typeof document === 'undefined' || !document.body || !document.body.classList) return;
-    if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
+    if (!_isPortalShieldNeeded()) return;
     const curtain = document.getElementById('amp-portal-curtain');
     const msgEl = document.getElementById('amp-portal-curtain-msg');
     if (msgEl && msg) msgEl.textContent = msg;
@@ -4347,7 +4361,11 @@ window.AMPRIORA_STATE = (function () {
 
   function syncPortalSecurityShield() {
     if (typeof document === 'undefined' || !document.body || !document.body.classList) return;
-    if (!state.isAuthenticated) {
+    if (!state.isAuthenticated || !PROTECTED_PORTAL_VIEWS.has(state.currentView)) {
+      if (_portalCurtainTimer) {
+        clearTimeout(_portalCurtainTimer);
+        _portalCurtainTimer = null;
+      }
       document.body.classList.remove('amp-portal-protected', 'amp-portal-shielded', 'amp-allow-print');
       document.getElementById('amp-portal-watermark')?.remove?.();
       document.getElementById('amp-portal-curtain')?.remove?.();
@@ -4355,7 +4373,7 @@ window.AMPRIORA_STATE = (function () {
     }
 
     document.body.classList.add('amp-portal-protected');
-    document.body.classList.toggle('amp-allow-print', state.currentView === 'resume');
+    document.body.classList.remove('amp-allow-print');
 
     const u = state.currentUser || {};
     const roleLabel = String(state.authRole || u.role || 'user').toUpperCase();
@@ -4379,10 +4397,10 @@ window.AMPRIORA_STATE = (function () {
       cEl.className = 'amp-portal-curtain';
       cEl.innerHTML = `
         <div class="amp-proctor-curtain-card">
-          <span class="pill pill-accent">Portal Privacy Shield</span>
+          <span class="pill pill-accent">Assessment &amp; Interview Shield</span>
           <h3 style="margin:12px 0 8px; color:#fff;">Screen Protected</h3>
-          <p id="amp-portal-curtain-msg" style="color:#cbd5e1; font-size:0.9rem; margin:0 0 16px;">Content blurs automatically when unfocused or when screen-capture shortcuts are triggered.</p>
-          <button type="button" class="btn btn-primary btn-sm" id="amp-portal-curtain-resume">Resume Portal View →</button>
+          <p id="amp-portal-curtain-msg" style="color:#cbd5e1; font-size:0.9rem; margin:0 0 16px;">Content blurs automatically during Skill Tests and Interview rounds when unfocused or when screen-capture shortcuts are triggered.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="amp-portal-curtain-resume">Resume View →</button>
         </div>
       `;
       document.body.appendChild(cEl);
@@ -4395,54 +4413,56 @@ window.AMPRIORA_STATE = (function () {
 
     if (typeof navigator !== 'undefined' && navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
       try {
-        navigator.mediaDevices.getDisplayMedia = () => {
-          _showPortalCurtain('Browser screen recording is disabled inside the AMPRIORA portal.');
-          return Promise.reject(new DOMException('Screen recording is blocked on AMPRIORA.', 'NotAllowedError'));
+        const origGetDisplayMedia = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getDisplayMedia = function (...args) {
+          if (_isPortalShieldNeeded() || document.body?.classList?.contains('amp-exam-locked')) {
+            _showPortalCurtain('Browser screen recording is disabled during Skill Tests and Interview sections.');
+            return Promise.reject(new DOMException('Screen recording is blocked in Skill Assessments and Interviews.', 'NotAllowedError'));
+          }
+          return origGetDisplayMedia(...args);
         };
       } catch (_) {}
     }
 
     document.addEventListener('keydown', (ev) => {
-      if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
+      if (!_isPortalShieldNeeded()) return;
       const k = String(ev.key || '').toLowerCase();
       const ctrl = Boolean(ev.ctrlKey || ev.metaKey);
       const isMetaKey = ev.key === 'Meta' || ev.key === 'OS';
-      const allowPrint = state.currentView === 'resume';
       const isCaptureOrDev =
         isMetaKey ||
         ev.key === 'PrintScreen' ||
         ev.key === 'F12' ||
         (ev.metaKey && ev.shiftKey && ['3', '4', '5', 's'].includes(k)) ||
         (ctrl && ev.shiftKey && ['i', 'j', 'c', 'k', 's'].includes(k)) ||
-        (ctrl && ['s', 'u'].includes(k)) ||
-        (ctrl && k === 'p' && !allowPrint);
+        (ctrl && ['s', 'u', 'p'].includes(k));
       if (isCaptureOrDev) {
         if (!isMetaKey) {
           ev.preventDefault();
           ev.stopPropagation();
         }
-        _showPortalCurtain('Screen capture, saving, and inspect shortcuts are blocked inside the portal.');
+        _showPortalCurtain('Screen capture, saving, and inspect shortcuts are blocked inside Skill Assessments and Interviews.');
         try { navigator.clipboard?.writeText?.('').catch(() => {}); } catch (_) {}
       }
     }, true);
 
     document.addEventListener('touchstart', (ev) => {
-      if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
+      if (!_isPortalShieldNeeded()) return;
       if (ev.touches && ev.touches.length >= 3) {
-        _showPortalCurtain('Multi-finger screen capture gesture blocked for portal privacy.');
+        _showPortalCurtain('Multi-finger screen capture gesture blocked during Skill Assessments and Interviews.');
       }
     }, { passive: true });
 
     document.addEventListener('keyup', (ev) => {
-      if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
+      if (!_isPortalShieldNeeded()) return;
       if (ev.key === 'PrintScreen') {
-        _showPortalCurtain('Screenshot key blocked for portal privacy.');
+        _showPortalCurtain('Screenshot key blocked inside Skill Assessments and Interviews.');
         try { navigator.clipboard?.writeText?.('').catch(() => {}); } catch (_) {}
       }
     }, true);
 
     document.addEventListener('contextmenu', (ev) => {
-      if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
+      if (!_isPortalShieldNeeded()) return;
       const t = ev.target;
       if (t && /^(IMG|CANVAS|SVG)$/i.test(t.tagName)) {
         ev.preventDefault();
@@ -4450,7 +4470,7 @@ window.AMPRIORA_STATE = (function () {
     });
 
     document.addEventListener('dragstart', (ev) => {
-      if (!state.isAuthenticated) return;
+      if (!_isPortalShieldNeeded()) return;
       const t = ev.target;
       if (t && /^(IMG|CANVAS|SVG)$/i.test(t.tagName)) {
         ev.preventDefault();
@@ -4458,15 +4478,18 @@ window.AMPRIORA_STATE = (function () {
     });
 
     document.addEventListener('visibilitychange', () => {
-      if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
-      if (document.hidden) _showPortalCurtain('Portal hidden while tab is in the background.', true);
+      if (!_isPortalShieldNeeded()) {
+        _hidePortalCurtain();
+        return;
+      }
+      if (document.hidden) _showPortalCurtain('Assessment/Interview view hidden while tab is in the background.', true);
       else _hidePortalCurtain();
     });
 
     if (typeof window !== 'undefined') {
       window.addEventListener('blur', () => {
-        if (!state.isAuthenticated || document.body.classList.contains('amp-exam-locked')) return;
-        _showPortalCurtain('Portal blurred while window is unfocused.', true);
+        if (!_isPortalShieldNeeded()) return;
+        _showPortalCurtain('Assessment/Interview view blurred while window is unfocused.', true);
       });
       window.addEventListener('focus', _hidePortalCurtain);
     }

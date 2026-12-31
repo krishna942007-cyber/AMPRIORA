@@ -4794,7 +4794,7 @@ body.amp-exam-locked .bix-rough-note {
   }
 }
 
-/* ---------------- PORTAL-WIDE SECURITY SHIELD (ALL LOGGED-IN USERS) ---------------- */
+/* ---------------- SCOPED PRIVACY SHIELD (SKILL ASSESSMENTS & INTERVIEWS ONLY) ---------------- */
 body.amp-portal-protected img,
 body.amp-portal-protected canvas,
 body.amp-portal-protected svg {
