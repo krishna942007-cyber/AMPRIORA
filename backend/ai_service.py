@@ -342,72 +342,158 @@ def _general_conversational_reply(
     return None
 
 
+_PORTAL_QUERY_KEYWORDS = (
+    "ampriora", "dashboard", "portal", "website", "site", "page", "sidebar",
+    "nav", "navigate", "menu", "where is", "kahan", "kholein", "kaise use",
+    "profile", "resume", "cv", "skill test", "badge", "certificate", "mini project",
+    "sprint", "portfolio", "qr", "login", "log in", "signup", "sign up", "register",
+    "otp", "password", "admin", "recruiter", "mentor", "job posting", "applicant",
+    "approval", "announcement", "community", "chat", "1-on-1", "pitch", "onboarding",
+    "calibration", "setup question", "opportunity", "hackathon", "account",
+)
+
+
+def _is_portal_query(low: str) -> bool:
+    return any(k in low for k in _PORTAL_QUERY_KEYWORDS)
+
+
 def _build_hindi_offline_reply(prompt: str, mode: str, ctx: dict) -> str:
     """Provide clear, natural Hinglish (Hindi words in English script) replies when Live AI is offline."""
     clean_prompt = (prompt or "").strip()
     low = clean_prompt.lower()
-    candidate = "Student" if ctx["candidate"] == "there" else ctx["candidate"]
+    candidate = "User" if ctx["candidate"] == "there" else ctx["candidate"]
     skills = _clean_skill_names(ctx["skills"])
-    top_skills = ", ".join(skills[:3]) if skills else "aapke core technical aur problem-solving skills"
-    primary_skill = skills[0] if skills else "aapka main skill"
+    top_skills = ", ".join(skills[:3]) if skills else "core technical aur problem-solving skills"
+    primary_skill = skills[0] if skills else "core skill"
     target_text = ctx["target"] or "aapka target role"
     role = ctx.get("role", "student")
+    portal_hit = _is_portal_query(low)
 
     if mode == "site_guide":
-        if role == "admin":
-            return (
-                "### Admin Dashboard Quick Guide (Hinglish)\n"
-                "1. **Admin Overview** mein aap Student Funnel, 4-Domain stats, aur pending Mentor/Recruiter approvals dekh sakte hain.\n"
-                "2. **Users, Mentors & Team Admins** se accounts manage karein, kisi bhi Recruiter ki complete profile dekhein, ya **+ Add Team Admin** se teammate add karein.\n"
-                "3. **Announcements** se sabhi users ko notice bhej sakte hain.\n"
-                "[[NAV:admin-dashboard|Admin Overview]] [[NAV:admin-users|Users & Admins]]"
-            )
-        if role == "recruiter":
-            return (
-                "### Recruiter Dashboard Quick Guide (Hinglish)\n"
-                "1. **My Job Postings** se nayi job ya internship post karein.\n"
-                "2. **Applicant Pipeline** mein candidates ke verified skills aur QR portfolio check karein.\n"
-                "3. **Company Profile** mein apni complete organization details update karein.\n"
-                "[[NAV:recruiter-postings|Job Postings]] [[NAV:recruiter-profile|Company Profile]]"
-            )
-        if role == "mentor":
-            return (
-                "### Mentor Workspace Quick Guide (Hinglish)\n"
-                "1. **Submissions to Review** mein students ke 48h Mini Projects check aur grade karein.\n"
-                "2. **1-on-1 Sessions** mein apne coaching slots manage karein.\n"
-                "3. **Student Messages** se students ke saath seedha chat karein.\n"
-                "[[NAV:mentor-reviews|Review Queue]] [[NAV:mentor-sessions|1-on-1 Sessions]]"
-            )
-        if role == "guest":
-            return (
-                "### AMPRIORA par Shuruat Kaise Karein\n"
-                "1. **Create Account** par click karke Student, Mentor ya Recruiter account banayein.\n"
-                "2. **Log In** se apne email/password ya Google ke through seedha apne dashboard mein jaayein.\n"
-                "[[NAV:signup|Account Banayein]] [[NAV:login|Log In Karein]]"
-            )
-        if any(k in low or k in clean_prompt for k in ("resume", "cv", "रिज़्यूमे")):
-            return (
-                "### Resume Upload aur ATS Resume Builder\n"
-                "1. Apna PDF/DOCX resume upload aur scan karne ke liye **My Profile** kholein.\n"
-                "2. ATS-friendly resume banane aur download karne ke liye **Resume Builder** use karein.\n"
-                "[[NAV:profile|My Profile Kholein]] [[NAV:resume|Resume Builder]]"
-            )
-        if any(k in low or k in clean_prompt for k in ("test", "skill", "badge", "टेस्ट", "परीक्षा")):
-            return (
-                "### Verified Skill Badges Kaise Paayein\n"
-                "1. **Build & Prove -> Skill Tests** section kholein.\n"
-                "2. Apne target ke hisaab se test chunein aur **75%+** score laakar Verified Badge unlock karein.\n"
-                "[[NAV:assessments|Skill Tests Kholein]] [[NAV:dream-track|Career Goal]]"
-            )
+        if portal_hit or role == "guest" and any(k in low for k in ("start", "shuru", "join", "how", "kaise", "what is")):
+            if role == "admin":
+                return (
+                    "### Admin Dashboard Quick Guide (Hinglish)\n"
+                    "1. **Admin Overview** mein aap Student Funnel, 4-Domain stats, aur pending Mentor/Recruiter approvals dekh sakte hain.\n"
+                    "2. **Users, Mentors & Team Admins** se accounts manage karein, kisi bhi Recruiter ki complete profile dekhein, ya **+ Add Team Admin** se teammate add karein.\n"
+                    "3. **Announcements** se sabhi users ko notice bhej sakte hain.\n"
+                    "[[NAV:admin-dashboard|Admin Overview]] [[NAV:admin-users|Users & Admins]]"
+                )
+            if role == "recruiter":
+                return (
+                    "### Recruiter Dashboard Quick Guide (Hinglish)\n"
+                    "1. **My Job Postings** se nayi job ya internship post karein.\n"
+                    "2. **Applicant Pipeline** mein candidates ke verified skills aur QR portfolio check karein.\n"
+                    "3. **Company Profile** mein apni complete organization details update karein.\n"
+                    "[[NAV:recruiter-postings|Job Postings]] [[NAV:recruiter-profile|Company Profile]]"
+                )
+            if role == "mentor":
+                return (
+                    "### Mentor Workspace Quick Guide (Hinglish)\n"
+                    "1. **Submissions to Review** mein students ke 48h Mini Projects check aur grade karein.\n"
+                    "2. **1-on-1 Sessions** mein apne coaching slots manage karein.\n"
+                    "3. **Student Messages** se students ke saath seedha chat karein.\n"
+                    "[[NAV:mentor-reviews|Review Queue]] [[NAV:mentor-sessions|1-on-1 Sessions]]"
+                )
+            if role == "guest":
+                return (
+                    "### AMPRIORA par Shuruat Kaise Karein\n"
+                    "1. **Create Account** par click karke Student, Mentor ya Recruiter account banayein.\n"
+                    "2. **Log In** se apne email/password ya Google ke through seedha apne dashboard mein jaayein.\n"
+                    "[[NAV:signup|Account Banayein]] [[NAV:login|Log In Karein]]"
+                )
+        if role == "student":
+            if any(k in low for k in ("resume", "cv")):
+                return (
+                    "### Resume Upload aur ATS Resume Builder\n"
+                    "1. Apna PDF/DOCX resume upload aur scan karne ke liye **My Profile** kholein.\n"
+                    "2. ATS-friendly resume banane aur download karne ke liye **Resume Builder** use karein.\n"
+                    "[[NAV:profile|My Profile Kholein]] [[NAV:resume|Resume Builder]]"
+                )
+            if any(k in low for k in ("test", "skill", "badge", "certificate")):
+                return (
+                    "### Verified Skill Badges Kaise Paayein\n"
+                    "1. **Build & Prove -> Skill Tests** section kholein.\n"
+                    "2. Apne target ke hisaab se test chunein aur **75%+** score laakar Verified Badge unlock karein.\n"
+                    "[[NAV:assessments|Skill Tests Kholein]] [[NAV:dream-track|Career Goal]]"
+                )
+            if any(k in low for k in ("qr", "portfolio", "share", "link")):
+                return (
+                    "### Portfolio & QR Kaise Share Karein\n"
+                    "1. **Connect & Share -> Portfolio & QR** kholein.\n"
+                    "2. Wahan aapko apna live QR code, public profile link aur verified skills dikhenge.\n"
+                    "[[NAV:portfolio|QR Portfolio Kholein]] [[NAV:profile|My Profile]]"
+                )
+            if any(k in low for k in ("project", "sprint", "48h")):
+                return (
+                    "### 48h Mini Projects Kaise Karein\n"
+                    "1. **Build & Prove -> Mini Projects** mein ek real-world sprint chunein.\n"
+                    "2. Project submit karein taaki mentor review aur verified proof unlock ho.\n"
+                    "[[NAV:proof-sprints|Mini Projects Kholein]]"
+                )
+            if any(k in low for k in ("job", "internship", "hackathon", "team")):
+                return (
+                    "### Jobs & Hackathon Teams\n"
+                    "1. **Connect & Share -> Jobs & Teams** kholein.\n"
+                    "2. Apne skills se match hoti jobs apply karein ya hackathon team join karein.\n"
+                    "[[NAV:opportunities|Jobs & Teams Kholein]]"
+                )
+            if any(k in low for k in ("community", "chat", "dm", "mentor", "session")):
+                return (
+                    "### Mentors, Community & Direct Chat\n"
+                    "1. **Connect & Share -> Community & Chat** mein mentors aur peers se real time mein baat karein.\n"
+                    "2. **+ New DM** se seedha message bhejein ya **1-on-1 session** book karein.\n"
+                    "[[NAV:community|Community & Chat Kholein]]"
+                )
+            if any(k in low for k in ("pitch", "30s", "voice")):
+                return (
+                    "### 30-Second Voice Pitch\n"
+                    "1. **Interview & Speaking -> Speaking & 30s Pitch** mein apna 30s intro record karein.\n"
+                    "2. Record hone ke baad yeh aapke **Portfolio & QR** par play hoga.\n"
+                    "[[NAV:personality|30s Pitch Record Karein]] [[NAV:portfolio|QR Portfolio]]"
+                )
+            if portal_hit:
+                return (
+                    f"### AMPRIORA Aasaan Guide ({target_text})\n"
+                    "1. **Dashboard** aur **Career Goal** mein apni skill progress aur weekly plan dekhein.\n"
+                    "2. **Skill Tests**, **Mini Projects** aur **Interview & Speaking** se apna real proof banayein.\n"
+                    "3. Apna live **Portfolio & QR** share karein aur **Community & Chat** mein mentors se baat karein.\n"
+                    "[[NAV:dashboard|Dashboard Kholein]] [[NAV:dream-track|Career Goal]] [[NAV:portfolio|QR Portfolio]]"
+                )
+
+    if mode == "interview_gd":
         return (
-            f"### AMPRIORA Aasaan Guide ({target_text})\n"
-            "1. **Dashboard** aur **Career Goal** mein apni skill progress aur weekly plan dekhein.\n"
-            "2. **Skill Tests**, **Mini Projects** aur **Interview & Speaking** se apna real proof banayein.\n"
-            "3. Apna live **Portfolio & QR** share karein aur **Community & Chat** mein mentors se baat karein.\n"
-            "[[NAV:dashboard|Dashboard Kholein]] [[NAV:dream-track|Career Goal]] [[NAV:portfolio|QR Portfolio]]"
+            f"### Group Discussion (GD) Hinglish Strategy — \"{clean_prompt}\"\n\n"
+            "1. **30-Second PREP Opening:** Pehle apna **Point** rakhein -> 1 clear **Reason** dein -> 1 real **Example/Metric** batayein -> dubara **Point** summarize karein.\n"
+            "2. **Do's:** Doosron ki baat dhyan se sunein, \"I agree with X and would like to add...\" jaise polite bridges use karein.\n"
+            "3. **Closing:** Sabhi points ko 2 balanced takeaways mein sum up karein."
         )
 
-    if mode == "interview_hr" or any(k in low or k in clean_prompt for k in ("interview", "intro", "weakness", "strength", "इंटरव्यू", "परिचय")):
+    if mode == "interview_viva":
+        return (
+            f"### Technical Q&A / Viva Guide — \"{clean_prompt}\"\n\n"
+            "1. **Core Definition (15 sec):** Pehle concept ko simple aur accurate ek line mein define karein.\n"
+            "2. **How It Works & Tradeoffs:** Batayein yeh real project mein kaise kaam karta hai, aur iska alternative ya complexity kya hai.\n"
+            "3. **Real Example:** Apne kisi project ka short example dein jahan aapne isse use kiya."
+        )
+
+    if mode == "speech_coach":
+        return (
+            f"### Speaking & 30s Pitch Hinglish Guide — \"{clean_prompt}\"\n\n"
+            "1. **0–8 sec (Hook):** Apna naam aur main role focus clear bolein.\n"
+            f"2. **8–20 sec (Proof):** Apne top skill (**{primary_skill}**) aur ek concrete project result batayein.\n"
+            "3. **20–30 sec (Goal):** Batayein aap kis tarah ki team ya role mein value add karna chahte hain."
+        )
+
+    if mode == "sprint_review":
+        return (
+            f"### 48h Mini Project Review Checklist — \"{clean_prompt}\"\n\n"
+            "• **Working Demo:** Clear README, screenshots/video aur live link zaroor attach karein.\n"
+            "• **Clean Structure:** Edge cases handle karein aur setup commands step-by-step likhein.\n"
+            "• **Measurable Impact:** Apni description mein speed, accuracy ya user flow improvement batayein."
+        )
+
+    if mode == "interview_hr" or any(k in low for k in ("interview", "intro", "weakness", "strength")):
         return (
             f"### HR aur STAR Interview Guide ({target_text})\n\n"
             "Apna answer 60–90 seconds mein 4 simple steps (STAR method) mein dein:\n"
@@ -417,7 +503,7 @@ def _build_hindi_offline_reply(prompt: str, mode: str, ctx: dict) -> str:
             "4. **Result (15 sec):** Measurable result number ke saath batayein (jaise speed %, accuracy ya time saved)."
         )
 
-    if mode == "dream_track" or any(k in low or k in clean_prompt for k in ("roadmap", "plan", "taiyari", "kaise seekh", "रोडमैप", "तैयारी")):
+    if mode == "dream_track" or any(k in low for k in ("roadmap", "career plan", "taiyari", "kaise seekh")):
         return (
             f"### 7-Day Career Roadmap — {target_text}\n\n"
             f"Profile Summary: **{candidate}** | Core Skills: {top_skills}\n\n"
@@ -435,16 +521,16 @@ def _build_hindi_offline_reply(prompt: str, mode: str, ctx: dict) -> str:
             "• Tip: **Resume Builder** mein **+ Inject Verified Proof** zaroor click karein."
         )
 
-    if role in ("admin", "recruiter", "mentor"):
+    if portal_hit and role in ("admin", "recruiter", "mentor"):
         return (
-            f"### Aapke Sawal \"{clean_prompt}\" ka Jawab\n\n"
+            f"### Aapke {role.title()} Sawal \"{clean_prompt}\" ka Jawab\n\n"
             "• Main aapki poori help karne ke liye ready hoon. Bataiye aapko dashboard operations, user verification, job posting ya review workflow mein kis cheez par detail chahiye."
         )
 
     return (
-        f"### \"{clean_prompt}\" par Hinglish Guide\n\n"
-        f"• {candidate}, aapke target (**{target_text}**) aur skills ({top_skills}) ke hisaab se aap step-by-step practice kar sakte hain.\n"
-        "• Agar aap kisi specific topic, coding concept, resume bullet ya interview question ka example chahte hain toh poochiye — main poora jawab Hinglish mein dunga!"
+        f"### \"{clean_prompt}\" par Hinglish Help\n\n"
+        f"• {candidate}, main aapke kisi bhi sawal — jaise coding, concepts, interview prep, career planning, writing ya AMPRIORA help — mein madad kar sakta hoon.\n"
+        "• Abhi live AI key active nahi hai, isliye detailed dynamic explanation ke liye `backend/.env` mein Gemini ya Groq API key set karein, ya apna specific concept/example poochiye!"
     )
 
 
@@ -699,8 +785,15 @@ def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = 
              "[[NAV:dream-track|Open Career Goal]] [[NAV:ai-coach|Ask AI Coach]]"),
         ]
         matched = next((msg for keys, msg in guide_rules if any(k in low for k in keys)), "")
+        portal_hit = _is_portal_query(low)
         if matched:
             reply = matched
+        elif not portal_hit and not any(k in low for k in ("how to start", "get started", "what is this", "guide me", "tour", "help")):
+            reply = (
+                f"Here is a concise starting point for **\"{clean_prompt}\"**:\n\n"
+                "• I can help any user (Guest, Student, Mentor, Recruiter, or Admin) with coding, technical concepts, career prep, writing, or AMPRIORA navigation.\n"
+                "• Live Gemini/Groq AI is needed for full open-ended generation — ask about a specific portal page or configure `GEMINI_API_KEY` / `GROQ_API_KEY` in `backend/.env` for unrestricted deep answers."
+            )
         elif is_guest:
             reply = (
                 "### Welcome to AMPRIORA — Easy Quick Start\n"
@@ -743,18 +836,19 @@ def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = 
             )
     else:
         role_label = ctx.get("role", "student")
-        if role_label == "admin":
+        portal_hit = _is_portal_query(low)
+        if portal_hit and role_label == "admin":
             reply = (
                 f"Here is how I can help with \"{clean_prompt}\" on your Admin dashboard:\n\n"
                 "• Use **Admin Overview** to review Mentor/Recruiter verifications, Funnel & Domain stats, and live system telemetry.\n"
                 "• Use **Users, Mentors & Team Admins** to add teammates or manage accounts, and **Announcements** to broadcast notices."
             )
-        elif role_label == "recruiter":
+        elif portal_hit and role_label == "recruiter":
             reply = (
                 f"Here is how I can help with \"{clean_prompt}\" on your Recruiter hub:\n\n"
                 "• Publish openings in **My Job Postings**, inspect applied students in **Applicant Pipeline**, or scout candidates in **Talent Discovery**."
             )
-        elif role_label == "mentor":
+        elif portal_hit and role_label == "mentor":
             reply = (
                 f"Here is how I can help with \"{clean_prompt}\" on your Mentor workspace:\n\n"
                 "• Review pending 48h Mini Projects in **Submissions to Review**, manage **1-on-1 Sessions**, or message students in **Student Messages**."
@@ -762,8 +856,8 @@ def _offline_fallback(prompt: str, mode: str, errors: list[str], context: str = 
         else:
             reply = (
                 f"Here is a concise starting point for \"{clean_prompt}\":\n\n"
-                f"• If this is a technical or career topic, ask a specific follow-up (e.g., an example, comparison, or step-by-step plan) and I'll break it down.\n"
-                f"• Related AMPRIORA tools for {target_text}: **Skill Tests**, **Mini Projects**, and **Interview & Speaking**."
+                "• Ask any coding, technical, interview, career, writing, or platform question — every user role gets direct answers without dashboard clutter.\n"
+                "• Connect `GEMINI_API_KEY` or `GROQ_API_KEY` in `backend/.env` for full live open-ended answers on any topic."
             )
 
     status_note = (

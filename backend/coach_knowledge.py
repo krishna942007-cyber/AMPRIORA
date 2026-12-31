@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import re
+
 BASE_ACCURACY_GUARDRAILS = (
     "Accuracy, Relevance & Grounding Rules:\n"
-    "1. Answer the user's EXACT question directly and proportionally — stay 100% relevant to what they asked.\n"
-    "2. If the user sends a casual greeting ('hi', 'hello', 'hey', 'good morning'), asks how you are, or asks a general question (including time/date — read `Local Time` from Context when provided, or general knowledge/coding/math/advice), respond naturally and concisely in plain language. NEVER dump their skills, career roadmap, or gap list unless they ask for a roadmap, skill review, or career guidance.\n"
-    "3. When they DO ask for career, resume, skill, interview, or role advice, ground it in the user's Role, Name, Skills, Projects, and Target Goal from Context.\n"
+    "1. Answer the user's EXACT question directly and proportionally — stay 100% relevant to what they asked, no matter what role they have (guest, student, mentor, recruiter, or admin) and no matter what topic they ask (general knowledge, coding, math, science, writing, career, interview, or AMPRIORA navigation).\n"
+    "2. If the user sends a casual greeting ('hi', 'hello', 'hey', 'namaste', 'good morning'), asks how you are, or asks ANY general question (time/date — read `Local Time` from Context when provided — coding, debugging, math, concepts, explanations, writing, or general knowledge), answer directly, clearly, and completely in plain language without forcing dashboard checklists, role menus, skill lists, or [[NAV:...]] links unless they asked about AMPRIORA.\n"
+    "3. Only use the user's Role, Name, Skills, Projects, and Target Goal from Context when they ask for personalized career, resume, skill, interview, or AMPRIORA role guidance.\n"
     "4. NEVER invent fake companies, projects, certifications, exam dates, or metrics the user does not have; write [add metric] when numbers are missing.\n"
     "5. Recommend AMPRIORA modules only when relevant to the user's question (Career Goal, Skill Tests, Mini Projects, Resume Builder, Interview & Speaking, Portfolio & QR, Jobs & Teams, Community & Chat, or Mentor/Recruiter/Admin tools).\n"
-    "6. Formatting: Keep short answers crisp (1-3 sentences). For deeper explanations, use clean ### headings, concise bullets, and complete sentences."
+    "6. Formatting: Keep short answers crisp (1-3 sentences). For deeper explanations or coding help, use clean ### headings, concise bullets, code blocks if needed, and complete sentences."
 )
 
 DOMAIN_PLAYBOOKS: dict[str, str] = {
@@ -78,26 +80,39 @@ def infer_domain_from_context(prompt: str, context: str) -> str:
     return "Tech"
 
 
+_STRONG_HINGLISH_WORDS = {
+    "kaise", "kaisa", "kaisi", "kya", "kyu", "kyon", "kyunki", "batao", "btao", "bataye",
+    "bataiye", "batana", "samjhao", "smjhao", "samjha", "mujhe", "mujhko", "mera", "meri",
+    "hamara", "aap", "aapka", "aapki", "aapko", "tum", "tumhara", "bhai", "yaar",
+    "dost", "madad", "sahayata", "chahiye", "chahta", "chahti", "kaunsa", "kaunsi", "kahan",
+    "kaha", "kidhar", "kab", "kitna", "kitne", "kitni", "kaun", "kisko", "kiske", "namaste",
+    "namaskar", "pranam", "shukriya", "dhanyawad", "theek", "thik", "achha", "accha",
+    "bahut", "bohot", "zyada", "jyada", "nahi", "nhi", "haan", "hanji", "haanji", "karo",
+    "kro", "karein", "karu", "karna", "karni", "karne", "sikhao", "sikhna", "seekhna",
+    "seekho", "padhao", "padhna", "bhejo", "bhejna", "kholein", "kholo", "kholna", "dekho",
+    "dekhna", "dekhein", "dikhaye", "dikhao", "likho", "likhna", "bolo", "bolna", "sunao",
+    "pucho", "poocho", "poochiye", "mein", "hai", "hain", "hoon", "hoga", "hogi", "honge",
+    "wala", "wali", "wale", "abhi", "aaj", "pehle", "jaldi", "aasaan", "asaan", "mushkil",
+    "zaroor", "zaruri", "bilkul", "matlab", "tarika", "tareeka", "jankari", "jaankari",
+    "sujhav", "naukri", "taiyari", "taiyaari", "shuruat", "hinglish",
+}
+
+
 def resolve_target_language(prompt: str, language: str = "auto") -> str:
-    """Detect whether the AI should respond in Hinglish ('hi', Hindi words in English script) or English ('en')."""
+    """Detect whether the user wrote in Hinglish/Hindi ('hi') or English ('en')."""
     req = str(language or "auto").strip().lower()
     if req.startswith("hi"):
         return "hi"
     text = str(prompt or "")
-    low = f" {text.lower()} "
+    low = text.lower()
     if any("\u0900" <= ch <= "\u097f" for ch in text):
         return "hi"
-    if any(p in low for p in ("in hindi", "in hinglish", "hinglish", "hindi me", "hindi mein", "hindi language", "reply in hindi")):
+    if any(p in low for p in ("in hindi", "in hinglish", "hindi me", "hindi mein", "hindi language", "reply in hindi", "hinglish mein", "hinglish me")):
         return "hi"
     if req == "en":
         return "en"
-    hinglish_markers = (
-        " kaise ", " kya ", " batao ", " samjhao ", " mujhe ", " mera ", " meri ",
-        " madad ", " chahiye ", " kaunsa ", " kahan ", " kab ", " kyu ", " kyon ",
-        " namaste ", " shukriya ", " dhanyawad ", " karein ", " karu ", " sikhao ",
-        " bhai ", " yaar ", " kaisa ", " kaisi ", " btao ", " smjhao ", " kro ", " karo ",
-    )
-    if any(m in low for m in hinglish_markers):
+    tokens = re.findall(r"[a-z]+", low)
+    if any(tok in _STRONG_HINGLISH_WORDS for tok in tokens):
         return "hi"
     return "en"
 
@@ -112,36 +127,37 @@ def build_coach_system_prompt(
     """Assemble grounded system instructions combining role prompt, domain playbook, guardrails, and language."""
     clean_mode = (mode or "").strip().lower()
     target_lang = resolve_target_language(prompt, language)
-    hindi_rule = (
+    lang_rule = (
         "\n\nLANGUAGE REQUIREMENT (MANDATORY — HINGLISH ONLY):\n"
-        "- The user wants to communicate in **Hinglish** (conversational Hindi words written in the English/Roman alphabet).\n"
-        "- Write your ENTIRE response in natural, friendly, clear Hinglish using English letters ONLY (for example: 'Namaste! Main aapki kaise madad kar sakta hoon? Aap pehle apna primary skill strong karein aur 1 Skill Test clear karein.').\n"
-        "- STRICTLY DO NOT use Devanagari Hindi script (no Hindi Unicode letters like अ, आ, क, ख). Everything must be readable in English/Roman letters.\n"
-        "- Keep essential technical keywords, programming terms, and AMPRIORA module names crisp in English, wrapped cleanly inside Hinglish sentences.\n"
-        "- If using navigation shortcut tags in site_guide mode, keep the target ID in English and a short Hinglish/English label (`[[NAV:target|Profile Kholein]]`)."
+        "- The user wrote in Hinglish (or asked for Hindi/Hinglish). Reply completely in natural, conversational **Hinglish** (Hindi words written in English/Roman letters ONLY, e.g. 'Namaste! Aap pehle apna primary skill strong karein aur 1 Skill Test pass karein.').\n"
+        "- STRICTLY DO NOT use Devanagari script (no Hindi Unicode characters). Keep essential technical terms crisp in English inside smooth Hinglish sentences.\n"
+        "- If using navigation shortcut tags in site_guide mode, keep the target ID in English (`[[NAV:target|Profile Kholein]]`)."
         if target_lang == "hi"
-        else ""
+        else "\n\nLANGUAGE MATCHING RULE:\n"
+        "- Match the user's exact language automatically: if the user writes in English, respond in clear English; if the user writes in Hinglish (Hindi words using English letters), respond in natural Hinglish using English letters ONLY (never Devanagari script)."
     )
     if clean_mode == "site_guide":
         return (
             f"{base_mode_prompt}\n\n{SITE_GUIDE_MAP}\n\n"
             "Response Style for Website Guide:\n"
-            "- Answer ONLY what the user actually asked. For casual greetings ('hi', 'hello', 'namaste'), general questions, or time/date requests (use `Local Time` from Context when provided), reply naturally in 1-2 friendly sentences WITHOUT dumping a site tour or [[NAV:...]] buttons.\n"
+            "- Answer ANY question the user asks directly, regardless of whether they are a Guest, Student, Mentor, Recruiter, or Admin.\n"
+            "- For casual greetings ('hi', 'hello', 'namaste'), time/date requests (use `Local Time` from Context when provided), or ANY general question (coding, math, science, career concepts, interview prep, writing, factual Q&A), answer accurately and directly in the user's language WITHOUT forcing a site tour, role menus, or [[NAV:...]] buttons.\n"
             "- Address the user only by the Name provided in Context (never use another user's name).\n"
-            "- When they ask where a feature is or what is happening on their dashboard, give 2-4 crisp numbered steps tailored to their Role in Context and end with 1-3 valid [[NAV:target|Label]] tags.\n"
-            "- If the user asks a general career or technical question instead of navigation, answer it directly and concisely."
-            f"{hindi_rule}"
+            "- When they specifically ask where an AMPRIORA feature is, how to use the portal, or what is happening on their dashboard, give 2-4 crisp numbered steps tailored to their Role in Context and end with 1-3 valid [[NAV:target|Label]] tags."
+            f"{lang_rule}"
         )
 
     domain = infer_domain_from_context(prompt, context)
     playbook = DOMAIN_PLAYBOOKS.get(domain, DOMAIN_PLAYBOOKS["Tech"])
     low_ctx = (context or "").lower()
     if "role: admin" in low_ctx:
-        role_hint = "User Role: Platform Administrator — tailor guidance toward mentor/recruiter approvals, platform analytics, moderation, announcements, and team admin management."
+        role_hint = "User Role: Platform Administrator — answer ANY general/coding/technical question directly as asked; when they ask AMPRIORA-specific questions, tailor guidance toward mentor/recruiter approvals, platform analytics, moderation, announcements, and team admin management."
     elif "role: recruiter" in low_ctx:
-        role_hint = "User Role: Company Recruiter — tailor guidance toward job postings, applicant shortlisting, verified skill evaluation, and candidate outreach."
+        role_hint = "User Role: Company Recruiter — answer ANY general/coding/hiring/interview question directly as asked; when they ask AMPRIORA-specific questions, tailor guidance toward job postings, applicant shortlisting, verified skill evaluation, and candidate outreach."
     elif "role: mentor" in low_ctx:
-        role_hint = "User Role: Mentor — tailor guidance toward reviewing student submissions, rubric feedback, session coaching, and posting clear opportunities."
+        role_hint = "User Role: Mentor — answer ANY general/coding/mentoring question directly as asked; when they ask AMPRIORA-specific questions, tailor guidance toward reviewing student submissions, rubric feedback, session coaching, and posting clear opportunities."
+    elif "role: guest" in low_ctx or "guest" in low_ctx and "role:" not in low_ctx:
+        role_hint = "User Role: Guest / Explorer — answer ANY general, career, coding, or platform question directly and helpfully, and mention signing up on AMPRIORA only if they ask about portal features."
     else:
-        role_hint = "User Role: Student — tailor guidance toward closing priority skill gaps, earning verified badges, shipping 48h Proof Sprints, and interview readiness."
-    return f"{base_mode_prompt}\n\n{role_hint}\n{playbook}\n\n{BASE_ACCURACY_GUARDRAILS}\n\n{FEW_SHOT_EXAMPLES}{hindi_rule}"
+        role_hint = "User Role: Student — answer ANY general, coding, math, subject, interview, or career question directly as asked; when they ask for career/portal help, tailor guidance toward closing priority skill gaps, earning verified badges, shipping 48h Proof Sprints, and interview readiness."
+    return f"{base_mode_prompt}\n\n{role_hint}\n{playbook}\n\n{BASE_ACCURACY_GUARDRAILS}\n\n{FEW_SHOT_EXAMPLES}{lang_rule}"
