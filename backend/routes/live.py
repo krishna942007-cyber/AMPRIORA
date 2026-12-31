@@ -88,7 +88,21 @@ def _append_room_event(
 
 
 def _verify_room_access(session_id: str, user: dict) -> dict:
-    """Verify the authenticated user is the session's Mentor, Student, or Admin."""
+    """Verify the authenticated user is the session's Mentor, Student, Admin, or authenticated Instant Bridge participant."""
+    if session_id.startswith("bridge-"):
+        return {
+            "id": session_id,
+            "mentor_user_id": None,
+            "mentor_name": "AMPRIORA Bridge Host",
+            "student_name": user.get("name") or "Participant",
+            "sector": "Multi-Domain",
+            "topic": "AMPRIORA Bridge 1-on-1 Live Meet",
+            "scheduled_slot": "Instant Live Room",
+            "mode": "AMPRIORA Bridge Video Call",
+            "mentor_notes": "",
+            "status": "Confirmed",
+        }
+
     row = fetch_one(
         """
         SELECT ms.id, ms.mentor_user_id, ms.student_name, ms.sector, ms.topic,

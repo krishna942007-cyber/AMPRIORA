@@ -396,6 +396,7 @@ window.AMPRIORA_UI = (function () {
       items: [
         { id: 'opportunities', label: 'Jobs & Teams', icon: 'briefcase', badgeKey: 'opps' },
         { id: 'portfolio', label: 'Portfolio & QR', icon: 'qr' },
+        { id: 'bridge', label: 'AMPRIORA Bridge', icon: 'video' },
         { id: 'community', label: 'Community & Chat', icon: 'chat', badgeKey: 'chats' }
       ]
     }
@@ -415,6 +416,7 @@ window.AMPRIORA_UI = (function () {
     {
       label: 'Collaborate',
       items: [
+        { id: 'bridge', label: 'AMPRIORA Bridge', icon: 'video' },
         { id: 'opportunities', label: 'Live Opportunities', icon: 'briefcase', badgeKey: 'opps' },
         { id: 'community', label: 'Student Messages', icon: 'chat', badgeKey: 'chats' }
       ]
@@ -435,6 +437,7 @@ window.AMPRIORA_UI = (function () {
     {
       label: 'Connect',
       items: [
+        { id: 'bridge', label: 'AMPRIORA Bridge', icon: 'video' },
         { id: 'opportunities', label: 'All Live Jobs', icon: 'target', badgeKey: 'opps' },
         { id: 'community', label: 'Candidate Messages', icon: 'chat', badgeKey: 'chats' }
       ]
@@ -448,7 +451,8 @@ window.AMPRIORA_UI = (function () {
         { id: 'admin-dashboard', label: 'Admin Overview', icon: 'shield' },
         { id: 'admin-users', label: 'Users & Mentors', icon: 'users', badgeKey: 'usersCount' },
         { id: 'admin-content', label: 'Jobs & Content', icon: 'briefcase', badgeKey: 'opps' },
-        { id: 'admin-announcements', label: 'Announcements', icon: 'bell' }
+        { id: 'admin-announcements', label: 'Announcements', icon: 'bell' },
+        { id: 'bridge', label: 'AMPRIORA Bridge', icon: 'video' }
       ]
     }
   ];
@@ -5054,6 +5058,7 @@ ${gapLines}
         { label: 'AI Resume Builder', run: () => S.setView('resume') },
         { label: 'Skill Tests & Certificates', run: () => S.setView('assessments') },
         { label: 'Digital Portfolio & QR Code', run: () => S.setView('portfolio') },
+        { label: 'AMPRIORA Bridge (1-on-1 Live Video Room)', run: () => navigate('bridge') },
         { label: 'Community & Messenger', run: () => S.setView('community') },
         { label: 'Speaking Practice & Feedback', run: () => S.setView('personality') },
         { label: 'Interview Practice — Home', run: () => S.setView('interview') },
@@ -5157,6 +5162,7 @@ ${gapLines}
       resume: window.AMPRIORA_CAREER.renderResumeBuilder,
       assessments: window.AMPRIORA_GROWTH.renderAssessments,
       portfolio: window.AMPRIORA_GROWTH.renderSmartPortfolio,
+      bridge: () => (window.AMPRIORA_BRIDGE ? window.AMPRIORA_BRIDGE.renderBridgeView() : '<div class="card">Loading AMPRIORA Bridge…</div>'),
       community: window.AMPRIORA_GROWTH.renderCommunity,
       personality: window.AMPRIORA_GROWTH.renderPersonality,
       interview: window.AMPRIORA_INTERVIEW.renderHub,
@@ -5188,9 +5194,9 @@ ${gapLines}
         : role === 'admin'
         ? 'admin-dashboard'
         : 'dashboard';
-    const mentorAllowed = new Set(['mentor-dashboard', 'mentor-profile', 'mentor-mentees', 'mentor-reviews', 'mentor-sessions', 'opportunities', 'community']);
-    const recruiterAllowed = new Set(['recruiter-dashboard', 'recruiter-postings', 'recruiter-applicants', 'recruiter-talent', 'recruiter-profile', 'opportunities', 'community']);
-    const adminAllowed = new Set(['admin-dashboard', 'admin-users', 'admin-content', 'admin-announcements', 'opportunities']);
+    const mentorAllowed = new Set(['mentor-dashboard', 'mentor-profile', 'mentor-mentees', 'mentor-reviews', 'mentor-sessions', 'bridge', 'opportunities', 'community']);
+    const recruiterAllowed = new Set(['recruiter-dashboard', 'recruiter-postings', 'recruiter-applicants', 'recruiter-talent', 'recruiter-profile', 'bridge', 'opportunities', 'community']);
+    const adminAllowed = new Set(['admin-dashboard', 'admin-users', 'admin-content', 'admin-announcements', 'bridge', 'opportunities']);
     let resolvedView = st.currentView;
     if (role === 'mentor' && !mentorAllowed.has(resolvedView)) resolvedView = 'mentor-dashboard';
     else if (role === 'recruiter' && !recruiterAllowed.has(resolvedView)) resolvedView = 'recruiter-dashboard';
@@ -5551,6 +5557,9 @@ ${gapLines}
 
   function navigate(viewId) {
     mobileNavOpen = false;
+    if (viewId === 'bridge' && window.AMPRIORA_BRIDGE?.startLobbySequence) {
+      window.AMPRIORA_BRIDGE.startLobbySequence(true);
+    }
     S.setView(viewId);
   }
 

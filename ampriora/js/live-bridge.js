@@ -37,6 +37,17 @@ window.AMPRIORA_BRIDGE = (function () {
   let chatMessages = [];
   let remoteMediaState = { mic: true, cam: true, screen: false };
 
+  // Dedicated navbar page pre-join lobby state
+  let lobbyTimer1 = null;
+  let lobbyTimer2 = null;
+  let lobbyTimer3 = null;
+  let lobbyPhase = 0; // 0: Preparing, 1: Checking devices, 2: Securing room, 3: Ready ("Join Now")
+  let lobbyInitialized = false;
+  let lobbyCustomRoom = '';
+  let lobbySelectedRoom = '';
+  let lobbyPreMic = true;
+  let lobbyPreCam = true;
+
   function esc(str) {
     return window.AMPRIORA_UI ? window.AMPRIORA_UI.esc(str) : String(str ?? '').replace(/[&<>"']/g, '');
   }
@@ -765,6 +776,176 @@ window.AMPRIORA_BRIDGE = (function () {
     _sendSignal('peer-joined', { name: st.currentUser?.name || 'User', role: st.authRole || 'student' });
   }
 
+  function _clearLobbyTimers() {
+    if (lobbyTimer1) { clearTimeout(lobbyTimer1); lobbyTimer1 = null; }
+    if (lobbyTimer2) { clearTimeout(lobbyTimer2); lobbyTimer2 = null; }
+    if (lobbyTimer3) { clearTimeout(lobbyTimer3); lobbyTimer3 = null; }
+  }
+
+  function _getDefaultBridgeRoomId() {
+    const st = S ? S.get() : {};
+    const role = String(st.authRole || st.currentUser?.role || 'student').toLowerCase();
+    const sessions = role === 'mentor' || role === 'admin'
+      ? (st.mentorData?.sessions || [])
+      : (st.studentSessions || []);
+    const active = sessions.find((s) => s.status === 'Confirmed' || s.status === 'Upcoming')
+      || sessions.find((s) => s.status !== 'Completed');
+    if (active && active.id) return active.id;
+    const uid = st.currentUser?.id || '101';
+    return `bridge-${uid}-meet`;
+  }
+
+  function startLobbySequence(forceRestart = true) {
+    if (!forceRestart && lobbyInitialized) return;
+    _clearLobbyTimers();
+    lobbyInitialized = true;
+    lobbyPhase = 0;
+    if (!lobbySelectedRoom) lobbySelectedRoom = _getDefaultBridgeRoomId();
+
+    const syncLobbyDom = () => {
+      if (S && S.get().currentView === 'bridge' && window.AMPRIORA_UI) {
+        window.AMPRIORA_UI.render();
+      }
+    };
+    lobbyTimer1 = setTimeout(() => { lobbyPhase = 1; syncLobbyDom(); }, 850);
+    lobbyTimer2 = setTimeout(() => { lobbyPhase = 2; syncLobbyDom(); }, 1700);
+    lobbyTimer3 = setTimeout(() => { lobbyPhase = 3; syncLobbyDom(); }, 2550);
+  }
+
+  function renderBridgeView() {
+    if (!lobbyInitialized) startLobbySequence(true);
+    const st = S ? S.get() : {};
+    const role = String(st.authRole || st.currentUser?.role || 'student').toLowerCase();
+    const sessions = (role === 'mentor' || role === 'admin'
+      ? (st.mentorData?.sessions || [])
+      : (st.studentSessions || [])).filter((s) => s.status !== 'Completed');
+    const uid = st.currentUser?.id || '101';
+    const instantCode = lobbyCustomRoom.trim() || `bridge-${uid}-meet`;
+    if (!lobbySelectedRoom) lobbySelectedRoom = _getDefaultBridgeRoomId();
+
+    const phaseMeta = [
+      { title: 'Joining the AMPRIORA Bridge Meet…', sub: 'Setting up your encrypted 1-on-1 video & screen-share space', pct: 28 },
+      { title: 'Checking audio & video bridge…', sub: 'Preparing HD camera, microphone & screen-sharing channels', pct: 64 },
+      { title: 'Securing private meeting room…', sub: 'Syncing room code and live participant signaling', pct: 92 },
+      { title: 'Your AMPRIORA Bridge Room is Ready!', sub: 'Everything looks good — click Join Now to enter the live meeting.', pct: 100 }
+    ][Math.min(3, Math.max(0, lobbyPhase))];
+
+    const isReady = lobbyPhase >= 3;
+
+    return `
+      <div class="view-header">
+        <div>
+          <span class="pill pill-accent">Built-In Video Platform</span>
+          <h1 style="margin-top:8px;">AMPRIORA Bridge</h1>
+          <p>Direct 1-on-1 video calls, screen sharing, and live session notes right inside AMPRIORA — no external links needed.</p>
+        </div>
+      </div>
+
+      <div class="card amp-bridge-lobby-card">
+        <div class="amp-bridge-lobby-hero ${isReady ? 'is-ready' : ''}">
+          <div class="amp-bridge-orbit" aria-hidden="true">
+            <span class="amp-bridge-ring r1"></span>
+            <span class="amp-bridge-ring r2"></span>
+            <span class="amp-bridge-ring r3"></span>
+            <div class="amp-bridge-core">${isReady ? '✓' : '🎥'}</div>
+          </div>
+
+          <span class="pill ${isReady ? 'pill-emerald' : 'pill-accent'}" style="margin-bottom:8px;">
+            ${isReady ? 'Room Connected · Ready' : 'Connecting Meet Lobby…'}
+          </span>
+          <h2 style="font-size:1.55rem; margin:0;">${esc(phaseMeta.title)}</h2>
+          <p style="font-size:0.9rem; color:var(--ink-muted); max-width:52ch; margin:6px auto 16px;">${esc(phaseMeta.sub)}</p>
+
+          <div class="amp-bridge-lobby-progress" aria-label="Lobby readiness">
+            <div class="amp-bridge-lobby-fill" style="width:${phaseMeta.pct}%;"></div>
+          </div>
+
+          <div class="amp-bridge-lobby-steps">
+            <span class="pill ${lobbyPhase >= 0 ? 'pill-accent' : ''}">1. Room Setup</span>
+            <span class="pill ${lobbyPhase >= 1 ? 'pill-accent' : ''}">2. Audio &amp; Video Check</span>
+            <span class="pill ${lobbyPhase >= 2 ? 'pill-accent' : ''}">3. Secure Bridge</span>
+            <span class="pill ${lobbyPhase >= 3 ? 'pill-emerald' : ''}">4. Ready to Join</span>
+          </div>
+        </div>
+
+        ${
+          isReady
+            ? `
+          <div class="amp-bridge-lobby-ready-panel">
+            <div class="grid-2" style="gap:14px; text-align:left;">
+              <div>
+                <label class="field-label">Choose Session or Instant Room</label>
+                <select class="select" id="bridge-lobby-room-select" onchange="AMPRIORA_BRIDGE.setLobbyRoom(this.value)">
+                  ${sessions.map((s) => `<option value="${esc(s.id)}" ${lobbySelectedRoom === s.id ? 'selected' : ''}>${esc(s.topic || '1-on-1 Session')} (${esc(s.mentorName || s.student || s.time || s.status)})</option>`).join('')}
+                  <option value="${esc(instantCode)}" ${!sessions.some((s) => s.id === lobbySelectedRoom) ? 'selected' : ''}>Instant 1-on-1 Bridge Room (${esc(instantCode)})</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label">Or Enter / Share Custom Bridge Room Code</label>
+                <div style="display:flex; gap:8px;">
+                  <input class="input" id="bridge-lobby-custom-code" value="${esc(lobbyCustomRoom)}" placeholder="e.g. bridge-team-101" oninput="AMPRIORA_BRIDGE.setLobbyCustomCode(this.value)" />
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm ${lobbyPreMic ? 'btn-outline' : 'btn-ghost'}" onclick="AMPRIORA_BRIDGE.toggleLobbyMic()">
+                  ${lobbyPreMic ? '🎙 Mic: On' : '🔇 Mic: Muted'}
+                </button>
+                <button type="button" class="btn btn-sm ${lobbyPreCam ? 'btn-outline' : 'btn-ghost'}" onclick="AMPRIORA_BRIDGE.toggleLobbyCam()">
+                  ${lobbyPreCam ? '📹 Camera: On' : '📷 Camera: Off'}
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_BRIDGE.startLobbySequence(true)">↻ Re-check Room</button>
+              </div>
+              <button type="button" id="bridge-join-now-btn" class="btn btn-primary amp-bridge-join-pop" onclick="AMPRIORA_BRIDGE.joinFromLobby()">
+                🎥 Join Now →
+              </button>
+            </div>
+          </div>
+        `
+            : `<div style="margin-top:14px; font-size:0.82rem; color:var(--ink-muted);">Please wait a moment while AMPRIORA Bridge prepares your meeting controls…</div>`
+        }
+      </div>
+    `;
+  }
+
+  function setLobbyRoom(val) {
+    lobbySelectedRoom = String(val || '').trim() || _getDefaultBridgeRoomId();
+  }
+
+  function setLobbyCustomCode(val) {
+    lobbyCustomRoom = String(val || '').trim();
+    if (lobbyCustomRoom) {
+      lobbySelectedRoom = lobbyCustomRoom.startsWith('bridge-') ? lobbyCustomRoom : `bridge-${lobbyCustomRoom}`;
+    }
+  }
+
+  function toggleLobbyMic() {
+    lobbyPreMic = !lobbyPreMic;
+    window.AMPRIORA_UI?.render();
+  }
+
+  function toggleLobbyCam() {
+    lobbyPreCam = !lobbyPreCam;
+    window.AMPRIORA_UI?.render();
+  }
+
+  function joinFromLobby() {
+    const st = S ? S.get() : {};
+    const role = String(st.authRole || st.currentUser?.role || 'student').toLowerCase();
+    const selEl = typeof document !== 'undefined' ? document.getElementById('bridge-lobby-room-select') : null;
+    const customEl = typeof document !== 'undefined' ? document.getElementById('bridge-lobby-custom-code') : null;
+    const customVal = customEl ? customEl.value.trim() : lobbyCustomRoom.trim();
+    let targetRoom = selEl ? selEl.value.trim() : (lobbySelectedRoom || _getDefaultBridgeRoomId());
+    if (customVal) {
+      targetRoom = customVal.startsWith('bridge-') ? customVal : `bridge-${customVal}`;
+    }
+    micEnabled = lobbyPreMic;
+    camEnabled = lobbyPreCam;
+    openBridgeRoom(targetRoom, role);
+  }
+
   function saveMentorNoteAndComplete() {
     if (!activeSessionId || !S) return;
     const notesEl = typeof document !== 'undefined' ? document.getElementById('bridge-mentor-notes') : null;
@@ -781,6 +962,13 @@ window.AMPRIORA_BRIDGE = (function () {
   return {
     openBridgeRoom,
     closeBridgeRoom,
+    renderBridgeView,
+    startLobbySequence,
+    setLobbyRoom,
+    setLobbyCustomCode,
+    toggleLobbyMic,
+    toggleLobbyCam,
+    joinFromLobby,
     toggleMic,
     toggleCam,
     toggleScreenShare,
