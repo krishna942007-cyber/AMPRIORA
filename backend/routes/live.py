@@ -197,15 +197,24 @@ def _resolve_host_and_status(
                 _ROOM_ADMITTED[session_id].add(cid)
             return True, "admitted"
         if host_rec:
-            # Host matches exact client_id, OR same creator reserving before joining, OR creator taking over host with as_host
+            # Host matches exact client_id, OR same creator reserving before joining / rejoining after leaving
             if cid and host_rec.get("client_id") == cid:
                 _ROOM_ADMITTED[session_id].add(cid)
                 return True, "admitted"
-            if as_host and int(host_rec.get("user_id", -1)) == uid and not host_rec.get("client_id"):
-                host_rec["client_id"] = cid
-                if cid:
-                    _ROOM_ADMITTED[session_id].add(cid)
-                return True, "admitted"
+            if int(host_rec.get("user_id", -1)) == uid:
+                old_cid = host_rec.get("client_id", "")
+                old_active = bool(
+                    old_cid
+                    and (
+                        old_cid in _ROOM_WS_PEERS.get(session_id, {})
+                        or old_cid in _ROOM_HTTP_PEERS.get(session_id, {})
+                    )
+                )
+                if as_host or not old_cid or not old_active:
+                    if cid:
+                        host_rec["client_id"] = cid
+                        _ROOM_ADMITTED[session_id].add(cid)
+                    return True, "admitted"
 
     if cid and cid in _ROOM_DENIED.get(session_id, set()):
         return False, "denied"
@@ -379,6 +388,9 @@ async def post_bridge_signal(
     if payload.signal_type == "leave":
         _ROOM_HTTP_PEERS.get(session_id, {}).pop(cid, None)
         _ROOM_WAITING.get(session_id, {}).pop(cid, None)
+        host_rec = _ROOM_HOSTS.get(session_id)
+        if host_rec and host_rec.get("client_id") == cid:
+            host_rec["client_id"] = ""
     else:
         _ROOM_HTTP_PEERS[session_id][cid] = {
             "user_id": int(user["id"]),
@@ -420,6 +432,8 @@ def poll_bridge_signals(
             "role": user["role"],
             "last_seen": time.time(),
         }
+    elif access_status == "waiting" and cid in _ROOM_WAITING.get(session_id, {}):
+        _ROOM_WAITING[session_id][cid]["ts"] = time.time()
     _prune_room_state(session_id)
 
     events = [
@@ -545,5 +559,8 @@ async def bridge_websocket_endpoint(
         _ROOM_WS_PEERS.get(session_id, {}).pop(cid, None)
         _ROOM_HTTP_PEERS.get(session_id, {}).pop(cid, None)
         _ROOM_WAITING.get(session_id, {}).pop(cid, None)
+        host_rec = _ROOM_HOSTS.get(session_id)
+        if host_rec and host_rec.get("client_id") == cid:
+            host_rec["client_id"] = ""
         leave_ev = _append_room_event(session_id, cid, user, "peer-left", {"name": shown_name, "display_name": shown_name, "role": user["role"]}, display_name=shown_name)
         await _notify_ws_peers(session_id, leave_ev)

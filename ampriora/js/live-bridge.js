@@ -8,9 +8,11 @@
 window.AMPRIORA_BRIDGE = (function () {
   const S = window.AMPRIORA_STATE;
   const PENDING_BRIDGE_KEY = 'ampriora_pending_bridge';
+  const HOST_ROOMS_KEY = 'ampriora_host_rooms_v1';
   const createdHostRooms = new Set();
   const invitedGuestRooms = new Set();
   let dashboardCopiedHostRoom = '';
+  let lastClosedRoom = '';
 
   let activeSessionId = '';
   let localClientId = '';
@@ -93,12 +95,52 @@ window.AMPRIORA_BRIDGE = (function () {
     return h;
   }
 
+  function _getUserOwnerKey() {
+    const st = S ? S.get() : {};
+    const role = String(st.authRole || st.currentUser?.role || 'guest').toLowerCase();
+    const uid = st.currentUser?.id || st.currentUser?.email || st.profile?.email || st.mentorProfile?.email || st.recruiterProfile?.email || st.adminProfile?.email || 'anon';
+    return `${role}:${String(uid).trim().toLowerCase()}`;
+  }
+
+  function _readPersistedHostRooms() {
+    try {
+      const raw = localStorage.getItem(HOST_ROOMS_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      const list = parsed && typeof parsed === 'object' ? parsed[_getUserOwnerKey()] : null;
+      return Array.isArray(list) ? list : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function _markOwnHostRoom(roomId) {
+    const clean = String(roomId || '').trim();
+    if (!clean) return;
+    const key = _getUserOwnerKey();
+    createdHostRooms.add(`${key}|${clean}`);
+    try {
+      const raw = localStorage.getItem(HOST_ROOMS_KEY);
+      const parsed = raw && typeof JSON.parse(raw) === 'object' ? JSON.parse(raw) : {};
+      const prev = Array.isArray(parsed[key]) ? parsed[key].filter((x) => x !== clean) : [];
+      parsed[key] = [clean, ...prev].slice(0, 30);
+      localStorage.setItem(HOST_ROOMS_KEY, JSON.stringify(parsed));
+    } catch (_) {}
+  }
+
+  function _isOwnHostRoom(roomId) {
+    const clean = String(roomId || '').trim();
+    if (!clean) return false;
+    const key = _getUserOwnerKey();
+    if (createdHostRooms.has(`${key}|${clean}`)) return true;
+    return _readPersistedHostRooms().includes(clean);
+  }
+
   function _generateFreshRoomId() {
     const randA = Math.random().toString(36).slice(2, 6);
     const randB = Math.random().toString(36).slice(2, 6);
     const stamp = Date.now().toString(36).slice(-4);
     const id = `bridge-${randA}-${randB}${stamp}`;
-    createdHostRooms.add(id);
+    _markOwnHostRoom(id);
     return id;
   }
 
@@ -194,8 +236,12 @@ window.AMPRIORA_BRIDGE = (function () {
     }
     if (el) el.value = '';
     dashboardCopiedHostRoom = '';
-    invitedGuestRooms.add(roomId);
-    createdHostRooms.delete(roomId);
+    lastClosedRoom = '';
+    if (_isOwnHostRoom(roomId)) {
+      invitedGuestRooms.delete(roomId);
+    } else {
+      invitedGuestRooms.add(roomId);
+    }
     if (S && typeof S.savePendingBridge === 'function') S.savePendingBridge(roomId);
     openBridgeLobbyWithRoom(roomId);
   }
@@ -1045,7 +1091,7 @@ window.AMPRIORA_BRIDGE = (function () {
     waitingPeers = [];
     knockSent = false;
 
-    const asHostFlag = createdHostRooms.has(activeSessionId) && !lobbyIsInvitedRoom && !invitedGuestRooms.has(activeSessionId);
+    const asHostFlag = _isOwnHostRoom(activeSessionId) && !lobbyIsInvitedRoom && !invitedGuestRooms.has(activeSessionId);
     isHost = asHostFlag || !activeSessionId.startsWith('bridge-') && (st.authRole === 'mentor' || st.authRole === 'admin');
     accessStatus = isHost ? 'admitted' : 'waiting';
     connectionState = 'waiting';
@@ -1109,7 +1155,8 @@ window.AMPRIORA_BRIDGE = (function () {
   }
 
   function closeBridgeRoom(silent = false) {
-    if (activeSessionId && !silent) {
+    const prevRoomId = activeSessionId;
+    if (prevRoomId && !silent) {
       _sendSignal('leave', { display_name: localDisplayName });
     }
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
@@ -1134,16 +1181,28 @@ window.AMPRIORA_BRIDGE = (function () {
     waitingPeers = [];
 
     if (!silent) {
-      // Force next AMPRIORA Bridge visit to generate a brand-new unique URL
-      lobbyInitialized = false;
-      lobbySelectedRoom = '';
-      lobbyIsInvitedRoom = false;
       dashboardCopiedHostRoom = '';
+      if (prevRoomId) {
+        // Keep exact same room ready to rejoin on repeated attempts instead of generating a new meeting
+        lastClosedRoom = prevRoomId;
+        lobbySelectedRoom = prevRoomId;
+        lobbyIsInvitedRoom = !_isOwnHostRoom(prevRoomId) || invitedGuestRooms.has(prevRoomId);
+        lobbyInitialized = true;
+        lobbyPhase = 3;
+      } else {
+        lobbyInitialized = false;
+        lobbySelectedRoom = '';
+        lobbyIsInvitedRoom = false;
+      }
     }
 
     if (typeof document !== 'undefined') {
       document.getElementById('amp-bridge-joining-veil')?.remove?.();
       document.getElementById('amp-bridge-overlay')?.remove?.();
+    }
+
+    if (!silent && S && S.get().currentView === 'bridge' && window.AMPRIORA_UI) {
+      window.AMPRIORA_UI.render();
     }
   }
 
@@ -1375,18 +1434,22 @@ window.AMPRIORA_BRIDGE = (function () {
     const pendingLink = _peekPendingLinkRoom();
     if (cleanExplicit) {
       lobbySelectedRoom = cleanExplicit;
-      lobbyIsInvitedRoom = invitedGuestRooms.has(cleanExplicit) || !createdHostRooms.has(cleanExplicit);
+      lobbyIsInvitedRoom = !_isOwnHostRoom(cleanExplicit) || invitedGuestRooms.has(cleanExplicit);
       dashboardCopiedHostRoom = '';
+      lastClosedRoom = '';
     } else if (pendingLink) {
       lobbySelectedRoom = pendingLink;
-      lobbyIsInvitedRoom = invitedGuestRooms.has(pendingLink) || !createdHostRooms.has(pendingLink);
+      lobbyIsInvitedRoom = !_isOwnHostRoom(pendingLink) || invitedGuestRooms.has(pendingLink);
       dashboardCopiedHostRoom = '';
-    } else if (dashboardCopiedHostRoom && createdHostRooms.has(dashboardCopiedHostRoom)) {
+      lastClosedRoom = '';
+    } else if (dashboardCopiedHostRoom && _isOwnHostRoom(dashboardCopiedHostRoom)) {
       lobbySelectedRoom = dashboardCopiedHostRoom;
       lobbyIsInvitedRoom = false;
       dashboardCopiedHostRoom = '';
+      lastClosedRoom = '';
     } else {
       // Every new meeting click generates a brand-new unique URL & sets user as Host
+      lastClosedRoom = '';
       lobbySelectedRoom = _generateFreshRoomId();
       lobbyIsInvitedRoom = false;
     }
@@ -1409,9 +1472,12 @@ window.AMPRIORA_BRIDGE = (function () {
   function startFreshMeetingLink() {
     _clearPendingLinkRoom();
     dashboardCopiedHostRoom = '';
+    lastClosedRoom = '';
     lobbySelectedRoom = _generateFreshRoomId();
     invitedGuestRooms.delete(lobbySelectedRoom);
     lobbyIsInvitedRoom = false;
+    lobbyInitialized = true;
+    lobbyPhase = 3;
     _reserveHostOnBackend(lobbySelectedRoom);
     window.AMPRIORA_UI?.render();
     return copyMeetingLink(lobbySelectedRoom);
@@ -1420,9 +1486,9 @@ window.AMPRIORA_BRIDGE = (function () {
   function renderBridgeView() {
     if (!lobbyInitialized) startLobbySequence(true);
     const pendingFromUrl = _peekPendingLinkRoom();
-    if (pendingFromUrl && (invitedGuestRooms.has(pendingFromUrl) || !createdHostRooms.has(pendingFromUrl))) {
+    if (pendingFromUrl) {
       lobbySelectedRoom = pendingFromUrl;
-      lobbyIsInvitedRoom = true;
+      lobbyIsInvitedRoom = !_isOwnHostRoom(pendingFromUrl) || invitedGuestRooms.has(pendingFromUrl);
     }
     if (!lobbySelectedRoom) {
       lobbySelectedRoom = _generateFreshRoomId();
@@ -1431,14 +1497,17 @@ window.AMPRIORA_BRIDGE = (function () {
 
     const st = S ? S.get() : {};
     const defaultInputName = lobbyDisplayName || st.currentUser?.name || st.profile?.name || st.mentorProfile?.name || st.recruiterProfile?.name || st.adminProfile?.name || '';
-    const isHostStartingNew = !lobbyIsInvitedRoom && createdHostRooms.has(lobbySelectedRoom) && !invitedGuestRooms.has(lobbySelectedRoom);
+    const isHostStartingNew = !lobbyIsInvitedRoom && _isOwnHostRoom(lobbySelectedRoom) && !invitedGuestRooms.has(lobbySelectedRoom);
+    const isRejoiningSame = Boolean(lastClosedRoom && lobbySelectedRoom === lastClosedRoom);
 
     const phaseMeta = [
       { title: 'Opening AMPRIORA Bridge…', sub: isHostStartingNew ? 'Creating a fresh private 1-on-1 meeting room' : 'Loading your invited meeting room', pct: 32 },
       { title: 'Checking Audio & Video…', sub: 'Getting camera, microphone & screen share ready', pct: 68 },
       { title: 'Securing Bridge Room…', sub: 'Enabling Host Admit protection', pct: 94 },
       {
-        title: isHostStartingNew ? 'Your New Meeting Is Ready' : 'Ready to Join Invited Meeting',
+        title: isRejoiningSame
+          ? (isHostStartingNew ? 'Ready to Rejoin Your Meeting' : 'Ready to Rejoin Invited Meeting')
+          : (isHostStartingNew ? 'Your New Meeting Is Ready' : 'Ready to Join Invited Meeting'),
         sub: isHostStartingNew
           ? 'Enter your name, copy your invite link if needed, and click Join Now.'
           : 'Enter your name and click Join Now — the host will admit you.',
