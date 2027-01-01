@@ -1207,12 +1207,18 @@ window.AMPRIORA_GROWTH = (function () {
                     activeChat.messages.length
                       ? activeChat.messages
                           .map(
-                            (m) => `
+                            (m) => {
+                              const rawTxt = String(m.text || '');
+                              const bridgeMatch = rawTxt.match(/https?:\/\/[^\s"'<>]+\?bridge=([A-Za-z0-9_.-]+)/i);
+                              const roomId = bridgeMatch ? bridgeMatch[1] : '';
+                              return `
                           <div class="bubble ${m.from === 'me' ? 'bubble-me' : 'bubble-them'}">
-                            <div>${esc(m.text)}</div>
+                            <div>${esc(rawTxt)}</div>
+                            ${roomId ? `<div style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_BRIDGE.openBridgeLobbyWithRoom('${esc(roomId)}')">🎥 Join AMPRIORA Bridge →</button></div>` : ''}
                             <div class="mono" style="font-size:0.65rem; opacity:0.7; margin-top:3px; text-align:right;">${esc(m.time)}</div>
                           </div>
-                        `
+                        `;
+                            }
                           )
                           .join('')
                       : `<div style="margin:auto; text-align:center; padding:24px 12px; color:var(--ink-muted); font-size:0.84rem;">No messages with ${esc(activeChat.name)} yet. Send your first message below!</div>`

@@ -6,6 +6,15 @@
 window.AMPRIORA_STATE = (function () {
   const STORAGE_KEY = 'ampriora_state_v3';
   const TOKEN_KEY = 'ampriora_api_token';
+  const PENDING_BRIDGE_KEY = 'ampriora_pending_bridge';
+  try {
+    if (typeof window !== 'undefined' && window.location && window.location.search) {
+      const bParam = new URLSearchParams(window.location.search).get('bridge');
+      if (bParam && bParam.trim()) {
+        sessionStorage.setItem(PENDING_BRIDGE_KEY, bParam.trim());
+      }
+    }
+  } catch (_) {}
   const API_BASE = (() => {
     if (typeof window === 'undefined' || !window.location || !/^https?:/i.test(window.location.protocol)) {
       return '';
@@ -640,6 +649,12 @@ window.AMPRIORA_STATE = (function () {
           status: a.status || 'Assigned'
         }));
       }
+      try {
+        const pendingBridge = sessionStorage.getItem(PENDING_BRIDGE_KEY);
+        if (pendingBridge && state.isAuthenticated) {
+          state.currentView = 'bridge';
+        }
+      } catch (_) {}
       if (Array.isArray(data.community_posts)) {
         state.posts = data.community_posts.map((pt) => ({
           id: pt.id,
@@ -1412,6 +1427,12 @@ window.AMPRIORA_STATE = (function () {
         base.currentView = boot.view;
       }
     }
+    try {
+      const pendingBridge = sessionStorage.getItem(PENDING_BRIDGE_KEY);
+      if (pendingBridge && base.isAuthenticated) {
+        base.currentView = 'bridge';
+      }
+    } catch (_) {}
     return base;
   }
 

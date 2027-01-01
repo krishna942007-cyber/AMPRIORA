@@ -26,6 +26,7 @@ class BridgeSignalInput(BaseModel):
     client_id: str = Field(..., min_length=2, max_length=80)
     signal_type: str = Field(..., min_length=2, max_length=40)
     target_client_id: str = Field(default="", max_length=80)
+    display_name: str = Field(default="", max_length=80)
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -69,14 +70,16 @@ def _append_room_event(
     signal_type: str,
     payload: dict[str, Any],
     target_client_id: str = "",
+    display_name: str = "",
 ) -> dict[str, Any]:
     _ROOM_SEQ[session_id] += 1
+    shown_name = (display_name or (payload or {}).get("display_name") or user["name"]).strip()[:80]
     ev = {
         "seq": _ROOM_SEQ[session_id],
         "ts": time.time(),
         "sender_client_id": sender_client_id,
         "sender_user_id": int(user["id"]),
-        "sender_name": user["name"],
+        "sender_name": shown_name,
         "sender_role": user["role"],
         "target_client_id": target_client_id,
         "signal_type": signal_type,
@@ -97,7 +100,7 @@ def _verify_room_access(session_id: str, user: dict) -> dict:
             "student_name": user.get("name") or "Participant",
             "sector": "Multi-Domain",
             "topic": "AMPRIORA Bridge 1-on-1 Live Meet",
-            "scheduled_slot": "Instant Live Room",
+            "scheduled_slot": "Live Meeting Link",
             "mode": "AMPRIORA Bridge Video Call",
             "mentor_notes": "",
             "status": "Confirmed",
@@ -120,7 +123,12 @@ def _verify_room_access(session_id: str, user: dict) -> dict:
     role = str(user.get("role") or "").lower()
     uid = int(user["id"])
     uname = str(user.get("name") or "").strip().lower()
-    student_match = uname == str(row.get("student_name") or "").strip().lower()
+    sname = str(row.get("student_name") or "").strip().lower()
+    student_match = bool(sname) and (
+        uname == sname
+        or (len(sname) >= 3 and uname.startswith(sname + " "))
+        or (len(uname) >= 3 and sname.startswith(uname + " "))
+    )
     mentor_id = row.get("mentor_user_id")
     mentor_match = (mentor_id is not None and int(mentor_id) == uid) or (mentor_id is None and role == "mentor")
     if role != "admin" and not student_match and not mentor_match:
@@ -179,12 +187,13 @@ async def post_bridge_signal(
     """REST signaling + live chat fallback (also fans out to WebSocket peers in the room)."""
     _verify_room_access(session_id, user)
     cid = payload.client_id.strip()
+    shown_name = (payload.display_name or (payload.payload or {}).get("display_name") or user["name"]).strip()[:80]
     if payload.signal_type == "leave":
         _ROOM_HTTP_PEERS.get(session_id, {}).pop(cid, None)
     else:
         _ROOM_HTTP_PEERS[session_id][cid] = {
             "user_id": int(user["id"]),
-            "name": user["name"],
+            "name": shown_name,
             "role": user["role"],
             "last_seen": time.time(),
         }
@@ -196,6 +205,7 @@ async def post_bridge_signal(
         signal_type=payload.signal_type.strip()[:40],
         payload=payload.payload,
         target_client_id=payload.target_client_id.strip()[:80],
+        display_name=shown_name,
     )
 
     ws_peers = _ROOM_WS_PEERS.get(session_id, {})
@@ -219,14 +229,16 @@ def poll_bridge_signals(
     session_id: str,
     client_id: str = Query(..., min_length=2, max_length=80),
     after_seq: int = Query(default=0, ge=0),
+    display_name: str = Query(default="", max_length=80),
     user: dict = Depends(get_current_user),
 ) -> dict:
     """Poll missed WebRTC signals/chat messages after `after_seq` and heartbeat HTTP peer presence."""
     _verify_room_access(session_id, user)
     cid = client_id.strip()
+    shown_name = (display_name or _ROOM_HTTP_PEERS.get(session_id, {}).get(cid, {}).get("name") or user["name"]).strip()[:80]
     _ROOM_HTTP_PEERS[session_id][cid] = {
         "user_id": int(user["id"]),
-        "name": user["name"],
+        "name": shown_name,
         "role": user["role"],
         "last_seen": time.time(),
     }
@@ -252,6 +264,7 @@ async def bridge_websocket_endpoint(
     session_id: str,
     token: str = Query(default=""),
     client_id: str = Query(default=""),
+    display_name: str = Query(default=""),
 ) -> None:
     """Real-time WebSocket signaling channel for AMPRIORA Bridge rooms."""
     user = resolve_user_from_token(token.strip())
@@ -265,15 +278,23 @@ async def bridge_websocket_endpoint(
         return
 
     cid = (client_id or f"ws-{user['id']}-{int(time.time() * 1000)}").strip()[:80]
+    shown_name = (display_name or user["name"]).strip()[:80]
     await websocket.accept()
     _ROOM_WS_PEERS[session_id][cid] = {
         "ws": websocket,
         "user_id": int(user["id"]),
-        "name": user["name"],
+        "name": shown_name,
         "role": user["role"],
     }
 
-    join_ev = _append_room_event(session_id, cid, user, "peer-joined", {"name": user["name"], "role": user["role"]})
+    join_ev = _append_room_event(
+        session_id,
+        cid,
+        user,
+        "peer-joined",
+        {"name": shown_name, "display_name": shown_name, "role": user["role"]},
+        display_name=shown_name,
+    )
     peers_now = _active_peers_snapshot(session_id)
     await websocket.send_json({"type": "welcome", "client_id": cid, "peers": peers_now, "latest_seq": join_ev["seq"]})
     for peer_cid, peer_info in list(_ROOM_WS_PEERS[session_id].items()):
@@ -292,10 +313,13 @@ async def bridge_websocket_endpoint(
                 continue
             target_cid = str(data.get("target_client_id") or "").strip()[:80]
             sig_payload = data.get("payload") if isinstance(data.get("payload"), dict) else {}
+            ev_name = str(data.get("display_name") or sig_payload.get("display_name") or shown_name).strip()[:80]
+            if ev_name:
+                _ROOM_WS_PEERS[session_id][cid]["name"] = ev_name
             if sig_type == "ping":
                 await websocket.send_json({"type": "pong", "peers": _active_peers_snapshot(session_id)})
                 continue
-            ev = _append_room_event(session_id, cid, user, sig_type, sig_payload, target_client_id=target_cid)
+            ev = _append_room_event(session_id, cid, user, sig_type, sig_payload, target_client_id=target_cid, display_name=ev_name)
             peers_snap = _active_peers_snapshot(session_id)
             for peer_cid, peer_info in list(_ROOM_WS_PEERS.get(session_id, {}).items()):
                 if peer_cid == cid:

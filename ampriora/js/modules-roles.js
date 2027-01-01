@@ -848,9 +848,19 @@ window.AMPRIORA_ROLES = (function () {
               <h3 style="font-size:1.12rem;">${esc(s.student)} — ${esc(s.topic)}</h3>
               <div style="font-size:0.84rem; color:var(--ink-muted); margin-top:2px;">Format: ${esc(s.mode || 'Video + Coaching')}</div>
               ${s.notes ? `<div style="font-size:0.82rem; color:var(--emerald); margin-top:4px;"><strong>Session Summary:</strong> ${esc(s.notes)}</div>` : ''}
+              ${
+                s.status !== 'Completed'
+                  ? `<div style="margin-top:8px; padding:7px 10px; border-radius:10px; background:var(--bg-subtle); border:1px solid var(--border); font-size:0.76rem; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                      <strong style="color:var(--accent-2);">Bridge Link:</strong>
+                      <span class="mono" style="color:var(--ink-muted); word-break:break-all;">${esc(window.AMPRIORA_BRIDGE ? window.AMPRIORA_BRIDGE.buildMeetingLink(s.id) : `?bridge=${s.id}`)}</span>
+                    </div>`
+                  : ''
+              }
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              ${s.status !== 'Completed' ? `<button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_BRIDGE.openBridgeRoom('${esc(s.id)}', 'mentor')">🎥 Join AMPRIORA Bridge</button>` : ''}
+              ${s.status !== 'Completed' ? `<button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_BRIDGE.openBridgeLobbyWithRoom('${esc(s.id)}')">🎥 Join AMPRIORA Bridge</button>` : ''}
+              ${s.status !== 'Completed' ? `<button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.copyMeetingLink('${esc(s.id)}')">📋 Copy Link</button>` : ''}
+              ${s.status !== 'Completed' ? `<button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.sendMeetingLinkToStudent('${esc(s.id)}', '${esc(s.student)}', '${esc(s.topic)}')">💬 Send to Student</button>` : ''}
               ${safeMeet && s.status !== 'Completed' ? `<a class="btn btn-outline btn-sm" href="${esc(safeMeet)}" target="_blank" rel="noopener">External Link ↗</a>` : ''}
               ${
                 s.status === 'Completed'
