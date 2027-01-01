@@ -1937,10 +1937,18 @@ window.AMPRIORA_UI = (function () {
             if (deferUntilHydrated && hydrateProm && typeof hydrateProm.then === 'function') {
               await Promise.race([hydrateProm, new Promise((r) => setTimeout(r, 4000))]);
               if (safeRole === 'student' && S.get().profile?.calibrationCompleted === false && initialCalDone === false) {
+                if (S.getPendingBridge?.()) {
+                  S.setView('bridge');
+                  return;
+                }
                 window.location.href = 'calibration.html';
                 return;
               }
               if (safeRole === 'student' && initialCalDone === null && !S.get().profile?.calibrationCompleted) {
+                if (S.getPendingBridge?.()) {
+                  S.setView('bridge');
+                  return;
+                }
                 window.location.href = 'calibration.html';
                 return;
               }
@@ -5372,6 +5380,31 @@ ${gapLines}
           </header>
 
           <main class="content-stage">
+            ${
+              (() => {
+                const pendingBridge = S.getPendingBridge?.() || '';
+                const isHomeDash = ['dashboard', 'mentor-dashboard', 'recruiter-dashboard', 'admin-dashboard'].includes(resolvedView);
+                let headHtml = '';
+                if (pendingBridge && resolvedView !== 'bridge') {
+                  headHtml += `
+                    <div class="card amp-bridge-invite-banner">
+                      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                        <span class="pill pill-emerald">🎥 Meeting Invite Ready</span>
+                        <strong style="font-size:0.92rem;">You opened an AMPRIORA Bridge invite link</strong>
+                      </div>
+                      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_BRIDGE.openBridgeLobbyWithRoom('${esc(pendingBridge)}')">Join Meeting Now →</button>
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_STATE.clearPendingBridge(); AMPRIORA_UI.render();">Dismiss</button>
+                      </div>
+                    </div>
+                  `;
+                }
+                if (isHomeDash && window.AMPRIORA_BRIDGE?.renderDashboardBridgeBar) {
+                  headHtml += window.AMPRIORA_BRIDGE.renderDashboardBridgeBar();
+                }
+                return headHtml;
+              })()
+            }
             ${viewFn()}
           </main>
         </div>
@@ -5561,7 +5594,8 @@ ${gapLines}
   function navigate(viewId) {
     mobileNavOpen = false;
     if (viewId === 'bridge' && window.AMPRIORA_BRIDGE?.startLobbySequence) {
-      window.AMPRIORA_BRIDGE.startLobbySequence(true);
+      const pending = S.getPendingBridge?.() || '';
+      window.AMPRIORA_BRIDGE.startLobbySequence(true, pending);
     }
     S.setView(viewId);
   }

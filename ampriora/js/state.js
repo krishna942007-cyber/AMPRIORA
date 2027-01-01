@@ -7,14 +7,48 @@ window.AMPRIORA_STATE = (function () {
   const STORAGE_KEY = 'ampriora_state_v3';
   const TOKEN_KEY = 'ampriora_api_token';
   const PENDING_BRIDGE_KEY = 'ampriora_pending_bridge';
-  try {
-    if (typeof window !== 'undefined' && window.location && window.location.search) {
-      const bParam = new URLSearchParams(window.location.search).get('bridge');
-      if (bParam && bParam.trim()) {
-        sessionStorage.setItem(PENDING_BRIDGE_KEY, bParam.trim());
+
+  function _savePendingBridge(roomId) {
+    const clean = String(roomId || '').trim();
+    if (!clean) return;
+    const payload = JSON.stringify({ roomId: clean, ts: Date.now() });
+    try { sessionStorage.setItem(PENDING_BRIDGE_KEY, clean); } catch (_) {}
+    try { localStorage.setItem(PENDING_BRIDGE_KEY, payload); } catch (_) {}
+  }
+
+  function _readPendingBridge() {
+    try {
+      if (typeof window !== 'undefined' && window.location && window.location.search) {
+        const bParam = new URLSearchParams(window.location.search).get('bridge');
+        if (bParam && bParam.trim()) {
+          _savePendingBridge(bParam.trim());
+          return bParam.trim();
+        }
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+    try {
+      const s = sessionStorage.getItem(PENDING_BRIDGE_KEY);
+      if (s && s.trim()) return s.trim();
+    } catch (_) {}
+    try {
+      const raw = localStorage.getItem(PENDING_BRIDGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.roomId && Date.now() - Number(parsed.ts || 0) < 30 * 60 * 1000) {
+          return String(parsed.roomId).trim();
+        }
+        localStorage.removeItem(PENDING_BRIDGE_KEY);
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  function _clearPendingBridge() {
+    try { sessionStorage.removeItem(PENDING_BRIDGE_KEY); } catch (_) {}
+    try { localStorage.removeItem(PENDING_BRIDGE_KEY); } catch (_) {}
+  }
+
+  _readPendingBridge();
   const API_BASE = (() => {
     if (typeof window === 'undefined' || !window.location || !/^https?:/i.test(window.location.protocol)) {
       return '';
@@ -650,7 +684,7 @@ window.AMPRIORA_STATE = (function () {
         }));
       }
       try {
-        const pendingBridge = sessionStorage.getItem(PENDING_BRIDGE_KEY);
+        const pendingBridge = _readPendingBridge();
         if (pendingBridge && state.isAuthenticated) {
           state.currentView = 'bridge';
         }
@@ -1428,7 +1462,7 @@ window.AMPRIORA_STATE = (function () {
       }
     }
     try {
-      const pendingBridge = sessionStorage.getItem(PENDING_BRIDGE_KEY);
+      const pendingBridge = _readPendingBridge();
       if (pendingBridge && base.isAuthenticated) {
         base.currentView = 'bridge';
       }
@@ -1489,7 +1523,7 @@ window.AMPRIORA_STATE = (function () {
   function signInDemo(role = 'student') {
     state.authRole = role || 'student';
     state.isAuthenticated = true;
-    state.currentView = defaultViewForRole(state.authRole);
+    state.currentView = _readPendingBridge() ? 'bridge' : defaultViewForRole(state.authRole);
     const demoEmail = _roleEmail(state.authRole);
     _syncSessionLogin(demoEmail, state.authRole);
     notify();
@@ -1545,7 +1579,7 @@ window.AMPRIORA_STATE = (function () {
       }
     }
     state.isAuthenticated = true;
-    state.currentView = defaultViewForRole(state.authRole);
+    state.currentView = _readPendingBridge() ? 'bridge' : defaultViewForRole(state.authRole);
     const activeEmail = _roleEmail(state.authRole);
     let hydratePromise = Promise.resolve(false);
     if (!skipBackendSync) {
@@ -6550,6 +6584,9 @@ window.AMPRIORA_STATE = (function () {
     resetCalibrationStatus,
     openCalibrationView,
     refreshOpportunities,
+    getPendingBridge: _readPendingBridge,
+    savePendingBridge: _savePendingBridge,
+    clearPendingBridge: _clearPendingBridge,
     getApiBase: () => API_BASE,
     getApiToken: () => {
       try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (_) { return ''; }
