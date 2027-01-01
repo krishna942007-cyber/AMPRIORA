@@ -98,6 +98,10 @@ class GoogleAuthRequest(BaseModel):
     role: str = "student"
 
 
+class GuestAuthRequest(BaseModel):
+    name: str = Field(default="", max_length=80)
+
+
 _PERSONAL_EMAIL_DOMAINS = {
     "gmail.com",
     "yahoo.com",
@@ -455,6 +459,66 @@ def login_with_otp(payload: LoginOtpRequest) -> dict:
             "email": user["email"],
             "role": user["role"],
             "calibration_completed": cal_done,
+        },
+    }
+
+
+@router.post("/guest")
+def guest_login(payload: Optional[GuestAuthRequest] = None) -> dict:
+    """Create a temporary Student Guest session for instant dashboard preview & AMPRIORA Bridge access."""
+    raw_name = (payload.name if payload else "") or ""
+    clean_name = raw_name.strip()[:80] or "Guest Explorer"
+
+    # Best-effort cleanup of stale guest accounts older than 24 hours
+    try:
+        stale_rows = fetch_all(
+            "SELECT id FROM users WHERE email LIKE %s AND created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR) LIMIT 25",
+            ("%@guest.ampriora.local",),
+        )
+        for sr in stale_rows:
+            sid = int(sr["id"])
+            execute("DELETE FROM auth_sessions WHERE user_id = %s", (sid,))
+            execute("DELETE FROM users WHERE id = %s", (sid,))
+    except Exception:
+        pass
+
+    guest_email = f"guest.{secrets.token_hex(4)}@guest.ampriora.local"
+    pw_hash = hash_password(secrets.token_urlsafe(24))
+    user_id = execute(
+        "INSERT INTO users (name, email, password_hash, role, status, email_verified) VALUES (%s, %s, %s, %s, %s, %s)",
+        (clean_name, guest_email, pw_hash, "student", "active", 1),
+    )
+    execute(
+        """
+        INSERT INTO student_profiles
+            (user_id, handle, university, headline, bio, target_company_id, weekly_study_hours, xp, streak_days, calibration_completed, links_json)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            user_id,
+            f"guest-{secrets.token_hex(3)}",
+            "",
+            "Guest Explorer · Temporary Session",
+            "",
+            "",
+            10,
+            150,
+            1,
+            1,
+            json.dumps({"is_guest": True}),
+        ),
+    )
+    token = create_session_token(user_id, "student")
+    return {
+        "token": token,
+        "is_guest": True,
+        "user": {
+            "id": user_id,
+            "name": clean_name,
+            "email": guest_email,
+            "role": "student",
+            "is_guest": True,
+            "calibration_completed": True,
         },
     }
 
@@ -935,6 +999,8 @@ def change_password(
     payload: ChangePasswordRequest,
     user: dict = Depends(get_current_user),
 ) -> dict:
+    if str(user.get("email") or "").lower().endswith("@guest.ampriora.local"):
+        raise HTTPException(status_code=403, detail="Guest sessions do not have a password. Create a free account instead.")
     if user.get("role") == "admin":
         raise HTTPException(status_code=403, detail="Admin password changes are restricted to SQL console.")
     row = fetch_one("SELECT id, password_hash FROM users WHERE id = %s", (user["id"],))
@@ -990,6 +1056,13 @@ def delete_own_account(user: dict = Depends(get_current_user)) -> dict:
 def logout(user: Optional[dict] = Depends(get_optional_user)) -> dict:
     if user and user.get("token"):
         revoke_session_token(user["token"])
+    if user and str(user.get("email") or "").lower().endswith("@guest.ampriora.local"):
+        try:
+            uid = int(user["id"])
+            execute("DELETE FROM auth_sessions WHERE user_id = %s", (uid,))
+            execute("DELETE FROM users WHERE id = %s", (uid,))
+        except Exception:
+            pass
     return {"ok": True}
 
 

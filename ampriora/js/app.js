@@ -1073,6 +1073,12 @@ window.AMPRIORA_UI = (function () {
                   <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.6 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.2-4.1 5.6l6.2 5.2C41 35.5 44 30.2 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>
                   <span>Continue with Google as ${roleMeta.label}</span>
                 </button>
+                <button type="button" id="aurora-guest-login-btn" class="btn btn-outline" style="width:100%; display:flex; align-items:center; justify-content:center; gap:8px; background:rgba(16,185,129,0.12); border-color:rgba(52,211,153,0.42); color:#a7f3d0;">
+                  <span>👤 Continue as Guest (Student Preview &amp; Bridge) →</span>
+                </button>
+                <div style="font-size:0.74rem; color:rgba(203,213,225,0.68); text-align:center;">
+                  Instant access without signup — explore Student tools or join AMPRIORA Bridge calls right away.
+                </div>
               </div>
 
               <div style="margin-top:18px; padding-top:14px; border-top:1px solid rgba(148,163,184,0.2); text-align:center; font-size:0.84rem; color:rgba(226,232,240,0.75);">
@@ -2231,6 +2237,50 @@ window.AMPRIORA_UI = (function () {
 
       const gSlot = document.getElementById('aurora-google-slot');
       const gFallbackBtn = document.getElementById('aurora-google-fallback-btn');
+      const guestBtn = document.getElementById('aurora-guest-login-btn');
+      if (guestBtn) {
+        guestBtn.onclick = async () => {
+          clearErr();
+          const prevTxt = guestBtn.innerHTML;
+          guestBtn.disabled = true;
+          guestBtn.textContent = 'Starting Guest Session…';
+          const hasLiveHttp =
+            typeof fetch === 'function' &&
+            typeof window !== 'undefined' &&
+            window.location &&
+            /^https?:/i.test(window.location.protocol);
+          if (hasLiveHttp && typeof S.authenticateAsGuest === 'function') {
+            const gRes = await S.authenticateAsGuest('Guest Explorer');
+            if (gRes && gRes.ok === true && gRes.user) {
+              completeLogin(gRes.user.email || 'guest@guest.ampriora.local', '', 'student', gRes.user.name || 'Guest Explorer', true, true);
+              return;
+            }
+            if (gRes && gRes.ok === false) {
+              guestBtn.disabled = false;
+              guestBtn.innerHTML = prevTxt;
+              showLoginError(gRes.detail || 'Could not start Guest session.');
+              return;
+            }
+          }
+          guestBtn.disabled = false;
+          guestBtn.innerHTML = prevTxt;
+          triggerAuroraSuccess(
+            'Guest',
+            'Entering Student Guest Mode — preview all tools or join AMPRIORA Bridge…',
+            () => {
+              S.signInDemo('student');
+              const stNow = S.get();
+              stNow.profile.isGuest = true;
+              stNow.profile.name = 'Guest Explorer';
+              stNow.profile.email = 'guest@guest.ampriora.local';
+              S.notify();
+              toast('Entered AMPRIORA as Guest Explorer!');
+            },
+            220,
+            'Entering Guest Mode…'
+          );
+        };
+      }
       const safeLoginRole = loginRole === 'mentor' || loginRole === 'recruiter' ? loginRole : 'student';
       const handleGoogleToken = async (credential) => {
         clearErr();
@@ -5583,7 +5633,19 @@ ${gapLines}
               (() => {
                 const pendingBridge = S.getPendingBridge?.() || '';
                 const isHomeDash = ['dashboard', 'mentor-dashboard', 'recruiter-dashboard', 'admin-dashboard'].includes(resolvedView);
+                const isGuestSession = role === 'student' && (st.profile?.isGuest || String(st.profile?.email || '').toLowerCase().endsWith('@guest.ampriora.local'));
                 let headHtml = '';
+                if (isGuestSession && resolvedView !== 'bridge') {
+                  headHtml += `
+                    <div class="card" style="margin-bottom:14px; padding:11px 16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; border:1px solid rgba(52,211,153,0.42); background:linear-gradient(135deg, color-mix(in srgb, var(--emerald-soft) 55%, var(--bg-card)), var(--bg-card));">
+                      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                        <span class="pill pill-emerald">👤 Guest Mode</span>
+                        <span style="font-size:0.86rem; color:var(--ink);">Temporary session — explore dashboards or join AMPRIORA Bridge calls freely.</span>
+                      </div>
+                      <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.signOut(); AMPRIORA_UI.goSignup('student'); if(/^https?:/i.test(location.protocol)) location.href='signup.html';">Create Free Account →</button>
+                    </div>
+                  `;
+                }
                 if (pendingBridge && resolvedView !== 'bridge') {
                   headHtml += `
                     <div class="card amp-bridge-invite-banner">

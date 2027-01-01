@@ -294,6 +294,7 @@ window.AMPRIORA_STATE = (function () {
         if (data.user.id) state.profile.userId = Number(data.user.id);
         state.profile.name = data.user.name || '';
         state.profile.email = data.user.email || '';
+        state.profile.isGuest = authEmail.endsWith('@guest.ampriora.local') || Boolean(data.profile?.links?.is_guest);
         if (data.profile) {
           const bp = data.profile;
           state.profile.handle = bp.handle || state.profile.handle;
@@ -1324,6 +1325,39 @@ window.AMPRIORA_STATE = (function () {
     }
   }
 
+  async function authenticateAsGuest(displayName = 'Guest Explorer') {
+    if (!API_BASE || typeof fetch !== 'function') {
+      return { ok: null };
+    }
+    try {
+      const res = await fetch(`${API_BASE}/auth/guest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: String(displayName || '').trim() || 'Guest Explorer' })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data && data.token) {
+        try {
+          localStorage.setItem(TOKEN_KEY, data.token);
+        } catch (_) {}
+        if (data.user?.id && state?.profile) state.profile.userId = Number(data.user.id);
+        if (state?.profile) state.profile.isGuest = true;
+        return {
+          ok: true,
+          user: data.user || null,
+          token: data.token
+        };
+      }
+      return {
+        ok: false,
+        status: res.status,
+        detail: data?.detail || 'Could not start Guest session.'
+      };
+    } catch (_) {
+      return { ok: null };
+    }
+  }
+
   function clone(obj) {
     return JSON.parse(JSON.stringify(obj));
   }
@@ -1340,7 +1374,8 @@ window.AMPRIORA_STATE = (function () {
         ...clone(data.defaultProfile),
         calibrationCompleted: true,
         calibration: null,
-        weeklyStudyHours: 10
+        weeklyStudyHours: 10,
+        isGuest: false
       },
       mentorProfile: clone(data.mentorProfile),
       recruiterProfile: clone(data.recruiterProfile),
@@ -1562,6 +1597,7 @@ window.AMPRIORA_STATE = (function () {
       else if (state.authRole === 'recruiter') state.recruiterProfile.name = cleanName;
       else if (state.authRole === 'student') state.profile.name = cleanName;
     }
+    state.profile.isGuest = Boolean(clean && clean.toLowerCase().endsWith('@guest.ampriora.local'));
     if (clean) {
       if (state.authRole === 'mentor') state.mentorProfile.email = clean;
       else if (state.authRole === 'recruiter') state.recruiterProfile.email = clean;
@@ -6577,6 +6613,7 @@ window.AMPRIORA_STATE = (function () {
     loginWithOtp,
     fetchGoogleAuthConfig,
     authenticateWithGoogle,
+    authenticateAsGuest,
     verifyLocalAccount,
     resetPassword,
     changePassword,
