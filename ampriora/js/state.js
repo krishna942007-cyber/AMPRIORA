@@ -8,6 +8,18 @@ window.AMPRIORA_STATE = (function () {
   const TOKEN_KEY = 'ampriora_api_token';
   const PENDING_BRIDGE_KEY = 'ampriora_pending_bridge';
 
+  function _stripBridgeQueryParam() {
+    try {
+      if (typeof window !== 'undefined' && window.location && window.location.search && window.history?.replaceState) {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('bridge')) {
+          url.searchParams.delete('bridge');
+          window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        }
+      }
+    } catch (_) {}
+  }
+
   function _savePendingBridge(roomId) {
     const clean = String(roomId || '').trim();
     if (!clean) return;
@@ -22,6 +34,7 @@ window.AMPRIORA_STATE = (function () {
         const bParam = new URLSearchParams(window.location.search).get('bridge');
         if (bParam && bParam.trim()) {
           _savePendingBridge(bParam.trim());
+          _stripBridgeQueryParam();
           return bParam.trim();
         }
       }
@@ -46,6 +59,7 @@ window.AMPRIORA_STATE = (function () {
   function _clearPendingBridge() {
     try { sessionStorage.removeItem(PENDING_BRIDGE_KEY); } catch (_) {}
     try { localStorage.removeItem(PENDING_BRIDGE_KEY); } catch (_) {}
+    _stripBridgeQueryParam();
   }
 
   _readPendingBridge();
@@ -54,12 +68,11 @@ window.AMPRIORA_STATE = (function () {
       return '';
     }
     const { protocol, hostname, port, origin } = window.location;
-    // Standard HTTP/HTTPS ports (tunnels / cloud hosting) or FastAPI default port 8000 serve /api same-origin
-    if (!port || port === '80' || port === '443' || port === '8000') {
-      return `${origin}/api`;
+    // Static frontend dev servers forward API calls to backend :8000; all FastAPI/hosted origins serve /api same-origin
+    if (['5500', '5173', '4173', '3000', '8080'].includes(port)) {
+      return `${protocol}//${hostname}:8000/api`;
     }
-    // Static dev server (e.g. VS Code Live Server :5500) forwards API calls to backend :8000
-    return `${protocol}//${hostname}:8000/api`;
+    return `${origin}/api`;
   })();
 
   function _apiPost(endpoint, payload, method = 'POST') {
@@ -774,6 +787,8 @@ window.AMPRIORA_STATE = (function () {
           state.authRole === 'student' &&
           state.isAuthenticated &&
           !state.profile.calibrationCompleted &&
+          !_readPendingBridge() &&
+          state.currentView !== 'bridge' &&
           typeof window !== 'undefined' &&
           window.location &&
           /^https?:/i.test(window.location.protocol) &&

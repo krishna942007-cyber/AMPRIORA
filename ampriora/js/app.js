@@ -5520,15 +5520,19 @@ ${gapLines}
       : `pub:${st.publicPage || 'landing'}`;
     const isRouteChange = routeKey !== lastAnimatedRouteKey;
 
+    const activeId = document.activeElement?.id || '';
+    const isBridgeInput = ['dash-bridge-paste', 'bridge-paste-link', 'bridge-join-name'].includes(activeId);
     if (
       !isRouteChange &&
-      !st.isAuthenticated &&
+      (!st.isAuthenticated || isBridgeInput) &&
       document.activeElement &&
       app.contains(document.activeElement) &&
       /^(INPUT|TEXTAREA|SELECT)$/i.test(document.activeElement.tagName)
     ) {
       return;
     }
+    const savedDashPaste = typeof document !== 'undefined' ? (document.getElementById('dash-bridge-paste')?.value || '') : '';
+    const savedLobbyPaste = typeof document !== 'undefined' ? (document.getElementById('bridge-paste-link')?.value || '') : '';
     lastAnimatedRouteKey = routeKey;
 
     if (st.publicPage === 'calibration') {
@@ -5541,6 +5545,14 @@ ${gapLines}
       lastPublicRendered = '';
       S.syncPortalSecurityShield?.();
       app.innerHTML = renderShell();
+      if (savedDashPaste) {
+        const dp = document.getElementById('dash-bridge-paste');
+        if (dp && !dp.value) dp.value = savedDashPaste;
+      }
+      if (savedLobbyPaste) {
+        const lp = document.getElementById('bridge-paste-link');
+        if (lp && !lp.value) lp.value = savedLobbyPaste;
+      }
       if (st.currentView === 'portfolio') {
         window.AMPRIORA_GROWTH.hydrateQR();
       } else if (st.currentView === 'dashboard' && dashTab === 'gaps') {

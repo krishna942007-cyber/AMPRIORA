@@ -9,6 +9,8 @@ window.AMPRIORA_BRIDGE = (function () {
   const S = window.AMPRIORA_STATE;
   const PENDING_BRIDGE_KEY = 'ampriora_pending_bridge';
   const createdHostRooms = new Set();
+  const invitedGuestRooms = new Set();
+  let dashboardCopiedHostRoom = '';
 
   let activeSessionId = '';
   let localClientId = '';
@@ -69,8 +71,8 @@ window.AMPRIORA_BRIDGE = (function () {
     if (S && typeof S.getApiBase === 'function') return S.getApiBase();
     if (typeof window === 'undefined' || !window.location || !/^https?:/i.test(window.location.protocol)) return '';
     const { protocol, hostname, port, origin } = window.location;
-    if (!port || port === '80' || port === '443' || port === '8000') return `${origin}/api`;
-    return `${protocol}//${hostname}:8000/api`;
+    if (['5500', '5173', '4173', '3000', '8080'].includes(port)) return `${protocol}//${hostname}:8000/api`;
+    return `${origin}/api`;
   }
 
   function _getToken() {
@@ -170,6 +172,15 @@ window.AMPRIORA_BRIDGE = (function () {
     return clean;
   }
 
+  function _reserveHostOnBackend(roomId) {
+    const base = _getApiBase();
+    const tok = _getToken();
+    if (!base || !tok || typeof fetch !== 'function' || !roomId) return;
+    fetch(`${base}/live/${encodeURIComponent(roomId)}/config?client_id=&as_host=1`, {
+      headers: _headers()
+    }).catch(() => {});
+  }
+
   function joinByPastedLink(inputId = 'bridge-paste-link') {
     const el = typeof document !== 'undefined' ? document.getElementById(inputId) : null;
     const raw = el ? el.value.trim() : '';
@@ -180,17 +191,35 @@ window.AMPRIORA_BRIDGE = (function () {
       return;
     }
     if (el) el.value = '';
+    dashboardCopiedHostRoom = '';
+    invitedGuestRooms.add(roomId);
+    createdHostRooms.delete(roomId);
     if (S && typeof S.savePendingBridge === 'function') S.savePendingBridge(roomId);
     openBridgeLobbyWithRoom(roomId);
   }
 
   function copyNewDashboardLink() {
+    _clearPendingLinkRoom();
     const freshId = _generateFreshRoomId();
+    invitedGuestRooms.delete(freshId);
+    dashboardCopiedHostRoom = freshId;
     lobbySelectedRoom = freshId;
     lobbyIsInvitedRoom = false;
-    _clearPendingLinkRoom();
+    _reserveHostOnBackend(freshId);
     const link = copyMeetingLink(freshId);
+    if (window.AMPRIORA_UI) {
+      window.AMPRIORA_UI.toast('Meeting link copied! Click "Start Meet →" anytime to open that exact room as Host.');
+    }
     return link;
+  }
+
+  function startOrJoinFromDashboard() {
+    const dashPaste = typeof document !== 'undefined' ? document.getElementById('dash-bridge-paste') : null;
+    if (dashPaste && dashPaste.value && dashPaste.value.trim()) {
+      joinByPastedLink('dash-bridge-paste');
+      return;
+    }
+    if (window.AMPRIORA_UI) window.AMPRIORA_UI.navigate('bridge');
   }
 
   function renderDashboardBridgeBar() {
@@ -200,10 +229,10 @@ window.AMPRIORA_BRIDGE = (function () {
           <span class="pill pill-accent">🎥 AMPRIORA Bridge</span>
           <strong style="font-size:0.92rem;">Quick 1-on-1 Meet</strong>
           <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.copyNewDashboardLink()">📋 Copy New Meeting Link</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.navigate('bridge')">Start Meet →</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_BRIDGE.startOrJoinFromDashboard()">Start Meet →</button>
         </div>
         <form onsubmit="event.preventDefault(); AMPRIORA_BRIDGE.joinByPastedLink('dash-bridge-paste');" style="display:flex; gap:8px; align-items:center; flex:1; min-width:240px; max-width:440px;">
-          <input class="input" id="dash-bridge-paste" style="padding:7px 12px; font-size:0.84rem;" placeholder="Paste meeting link to join…" autocomplete="off" />
+          <input class="input" id="dash-bridge-paste" style="padding:7px 12px; font-size:0.84rem;" placeholder="Paste meeting link to join as Guest…" autocomplete="off" />
           <button type="submit" class="btn btn-primary btn-sm">Join Link →</button>
         </form>
       </div>
@@ -944,7 +973,7 @@ window.AMPRIORA_BRIDGE = (function () {
     waitingPeers = [];
     knockSent = false;
 
-    const asHostFlag = createdHostRooms.has(activeSessionId) && !lobbyIsInvitedRoom;
+    const asHostFlag = createdHostRooms.has(activeSessionId) && !lobbyIsInvitedRoom && !invitedGuestRooms.has(activeSessionId);
     isHost = asHostFlag || !activeSessionId.startsWith('bridge-') && (st.authRole === 'mentor' || st.authRole === 'admin');
     accessStatus = isHost ? 'admitted' : 'waiting';
     connectionState = 'waiting';
@@ -996,11 +1025,13 @@ window.AMPRIORA_BRIDGE = (function () {
       _renderBridgeOverlay();
       if (base && typeof fetch === 'function' && !knockSent) {
         knockSent = true;
-        fetch(`${base}/live/${encodeURIComponent(activeSessionId)}/knock`, {
-          method: 'POST',
-          headers: _headers(),
-          body: JSON.stringify({ client_id: localClientId, display_name: localDisplayName })
-        }).catch(() => {});
+        try {
+          await fetch(`${base}/live/${encodeURIComponent(activeSessionId)}/knock`, {
+            method: 'POST',
+            headers: _headers(),
+            body: JSON.stringify({ client_id: localClientId, display_name: localDisplayName })
+          });
+        } catch (_) {}
       }
     }
   }
@@ -1033,6 +1064,7 @@ window.AMPRIORA_BRIDGE = (function () {
       lobbyInitialized = false;
       lobbySelectedRoom = '';
       lobbyIsInvitedRoom = false;
+      dashboardCopiedHostRoom = '';
     }
 
     if (typeof document !== 'undefined') {
@@ -1153,13 +1185,20 @@ window.AMPRIORA_BRIDGE = (function () {
     lobbyInitialized = true;
     lobbyPhase = 0;
 
+    const cleanExplicit = String(explicitRoomId || '').trim();
     const pendingLink = _peekPendingLinkRoom();
-    if (explicitRoomId) {
-      lobbySelectedRoom = String(explicitRoomId).trim();
-      lobbyIsInvitedRoom = true;
+    if (cleanExplicit) {
+      lobbySelectedRoom = cleanExplicit;
+      lobbyIsInvitedRoom = invitedGuestRooms.has(cleanExplicit) || !createdHostRooms.has(cleanExplicit);
+      dashboardCopiedHostRoom = '';
     } else if (pendingLink) {
       lobbySelectedRoom = pendingLink;
-      lobbyIsInvitedRoom = true;
+      lobbyIsInvitedRoom = invitedGuestRooms.has(pendingLink) || !createdHostRooms.has(pendingLink);
+      dashboardCopiedHostRoom = '';
+    } else if (dashboardCopiedHostRoom && createdHostRooms.has(dashboardCopiedHostRoom)) {
+      lobbySelectedRoom = dashboardCopiedHostRoom;
+      lobbyIsInvitedRoom = false;
+      dashboardCopiedHostRoom = '';
     } else {
       // Every new meeting click generates a brand-new unique URL & sets user as Host
       lobbySelectedRoom = _generateFreshRoomId();
@@ -1183,8 +1222,11 @@ window.AMPRIORA_BRIDGE = (function () {
 
   function startFreshMeetingLink() {
     _clearPendingLinkRoom();
+    dashboardCopiedHostRoom = '';
     lobbySelectedRoom = _generateFreshRoomId();
+    invitedGuestRooms.delete(lobbySelectedRoom);
     lobbyIsInvitedRoom = false;
+    _reserveHostOnBackend(lobbySelectedRoom);
     window.AMPRIORA_UI?.render();
     return copyMeetingLink(lobbySelectedRoom);
   }
@@ -1192,7 +1234,7 @@ window.AMPRIORA_BRIDGE = (function () {
   function renderBridgeView() {
     if (!lobbyInitialized) startLobbySequence(true);
     const pendingFromUrl = _peekPendingLinkRoom();
-    if (pendingFromUrl && !createdHostRooms.has(pendingFromUrl)) {
+    if (pendingFromUrl && (invitedGuestRooms.has(pendingFromUrl) || !createdHostRooms.has(pendingFromUrl))) {
       lobbySelectedRoom = pendingFromUrl;
       lobbyIsInvitedRoom = true;
     }
@@ -1203,7 +1245,7 @@ window.AMPRIORA_BRIDGE = (function () {
 
     const st = S ? S.get() : {};
     const defaultInputName = lobbyDisplayName || st.currentUser?.name || st.profile?.name || st.mentorProfile?.name || st.recruiterProfile?.name || st.adminProfile?.name || '';
-    const isHostStartingNew = !lobbyIsInvitedRoom || createdHostRooms.has(lobbySelectedRoom);
+    const isHostStartingNew = !lobbyIsInvitedRoom && createdHostRooms.has(lobbySelectedRoom) && !invitedGuestRooms.has(lobbySelectedRoom);
 
     const phaseMeta = [
       { title: 'Opening AMPRIORA Bridge…', sub: isHostStartingNew ? 'Creating a fresh private 1-on-1 meeting room' : 'Loading your invited meeting room', pct: 32 },
@@ -1276,10 +1318,10 @@ window.AMPRIORA_BRIDGE = (function () {
                 </div>
               </div>
 
-              <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <form onsubmit="event.preventDefault(); AMPRIORA_BRIDGE.joinByPastedLink('bridge-paste-link');" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                 <input class="input" id="bridge-paste-link" style="flex:1; min-width:180px; padding:8px 12px; font-size:0.84rem;" placeholder="Paste any AMPRIORA Bridge link here…" autocomplete="off" />
-                <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.joinByPastedLink('bridge-paste-link')">Join Pasted Link →</button>
-              </div>
+                <button type="submit" class="btn btn-outline btn-sm">Join Pasted Link →</button>
+              </form>
             </div>
 
             <div class="amp-bridge-lobby-footer" style="max-width:560px; margin:16px auto 0;">
@@ -1322,7 +1364,7 @@ window.AMPRIORA_BRIDGE = (function () {
     const st = S ? S.get() : {};
     const role = String(st.authRole || st.currentUser?.role || 'student').toLowerCase();
     const nameEl = typeof document !== 'undefined' ? document.getElementById('bridge-join-name') : null;
-    const typedName = nameEl ? nameEl.value.trim() : lobbyDisplayName.trim();
+    const typedName = (nameEl && nameEl.value ? nameEl.value.trim() : '') || lobbyDisplayName.trim();
     const fallbackName = typedName || st.currentUser?.name || st.profile?.name || '';
     if (!fallbackName) {
       if (window.AMPRIORA_UI) window.AMPRIORA_UI.toast('Please enter your name before joining the meeting.');
@@ -1371,6 +1413,7 @@ window.AMPRIORA_BRIDGE = (function () {
     copyMeetingLink,
     copyRoomCode: copyMeetingLink,
     copyNewDashboardLink,
+    startOrJoinFromDashboard,
     joinByPastedLink,
     renderDashboardBridgeBar,
     sendMeetingLinkToStudent,
