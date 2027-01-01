@@ -5499,3 +5499,348 @@ body.amp-portal-shielded #modal-root {
   border: 2px solid rgba(16, 185, 129, 0.45);
   background: linear-gradient(135deg, color-mix(in srgb, var(--emerald-soft) 65%, var(--bg-card)), var(--bg-card));
 }
+
+/* ---------------- STEP-BY-STEP CALIBRATION STUDIO ---------------- */
+.amp-cal-page {
+  position: relative;
+  min-height: 100vh;
+  overflow-x: hidden;
+  background:
+    radial-gradient(circle at 14% 18%, rgba(56, 189, 248, 0.24), transparent 44%),
+    radial-gradient(circle at 86% 20%, rgba(168, 85, 247, 0.22), transparent 42%),
+    radial-gradient(circle at 50% 88%, rgba(16, 185, 129, 0.18), transparent 48%),
+    linear-gradient(135deg, #060b1d 0%, #0b1430 48%, #091b2e 100%);
+}
+
+.amp-cal-orbs {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.amp-cal-orb {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(55px);
+  opacity: 0.45;
+  animation: ampCalOrbFloat 14s ease-in-out infinite alternate;
+}
+
+.amp-cal-orb.o1 {
+  width: 340px;
+  height: 340px;
+  left: -70px;
+  top: 8%;
+  background: radial-gradient(circle, #38bdf8, transparent 70%);
+}
+
+.amp-cal-orb.o2 {
+  width: 380px;
+  height: 380px;
+  right: -90px;
+  top: 22%;
+  background: radial-gradient(circle, #818cf8, transparent 70%);
+  animation-delay: -4s;
+}
+
+.amp-cal-orb.o3 {
+  width: 320px;
+  height: 320px;
+  left: 34%;
+  bottom: -90px;
+  background: radial-gradient(circle, #10b981, transparent 70%);
+  animation-delay: -8s;
+}
+
+.amp-cal-grid-bg {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 46px 46px;
+  mask-image: radial-gradient(circle at center, rgba(0, 0, 0, 0.85), transparent 80%);
+}
+
+@keyframes ampCalOrbFloat {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(26px, -22px, 0) scale(1.08); }
+  100% { transform: translate3d(-18px, 18px, 0) scale(0.96); }
+}
+
+.amp-cal-studio-wrap {
+  position: relative;
+  z-index: 2;
+  width: min(690px, 100%);
+  margin: 0 auto;
+}
+
+.amp-cal-card {
+  position: relative;
+  overflow: hidden;
+  padding: 26px 28px;
+  border-radius: 26px;
+  background: linear-gradient(155deg, rgba(15, 23, 42, 0.88), rgba(17, 24, 39, 0.92));
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow:
+    0 24px 70px rgba(2, 6, 23, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(18px);
+}
+
+.amp-cal-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.amp-cal-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.amp-cal-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #818cf8, #10b981);
+  transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.55);
+}
+
+.amp-cal-dots {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.amp-cal-dot {
+  height: 6px;
+  flex: 1;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  transition: all 0.3s ease;
+}
+
+.amp-cal-dot.is-done {
+  background: rgba(16, 185, 129, 0.78);
+}
+
+.amp-cal-dot.is-active {
+  background: linear-gradient(90deg, #38bdf8, #818cf8);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+}
+
+.amp-cal-step-stage {
+  will-change: transform, opacity;
+}
+
+.amp-cal-step-stage.is-entering-next {
+  animation: ampCalSlideInNext 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.amp-cal-step-stage.is-entering-prev {
+  animation: ampCalSlideInPrev 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.amp-cal-step-stage.is-leaving-next {
+  animation: ampCalSlideOutNext 0.22s ease-in forwards;
+}
+
+.amp-cal-step-stage.is-leaving-prev {
+  animation: ampCalSlideOutPrev 0.22s ease-in forwards;
+}
+
+@keyframes ampCalSlideInNext {
+  from { opacity: 0; transform: translateX(34px) scale(0.98); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes ampCalSlideInPrev {
+  from { opacity: 0; transform: translateX(-34px) scale(0.98); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes ampCalSlideOutNext {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(-34px) scale(0.98); }
+}
+
+@keyframes ampCalSlideOutPrev {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(34px) scale(0.98); }
+}
+
+.amp-cal-q-title {
+  font-size: 1.52rem;
+  line-height: 1.25;
+  font-weight: 800;
+  color: #ffffff;
+  margin: 4px 0 6px;
+}
+
+.amp-cal-q-sub {
+  font-size: 0.9rem;
+  color: rgba(226, 232, 240, 0.78);
+  margin: 0 0 18px;
+}
+
+.amp-cal-options-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.amp-cal-options-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.amp-cal-opt-card {
+  position: relative;
+  width: 100%;
+  text-align: left;
+  padding: 15px 16px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.68);
+  color: #f8fafc;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+  animation: ampCalOptionPop 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--opt-i, 0) * 55ms);
+}
+
+.amp-cal-opt-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(30, 41, 59, 0.88);
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.45);
+}
+
+.amp-cal-opt-card.is-selected {
+  border-color: #34d399;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(37, 99, 235, 0.22));
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.25), 0 14px 30px rgba(16, 185, 129, 0.22);
+}
+
+.amp-cal-opt-card.is-ans-burst {
+  animation: ampCalAnswerBurst 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ampCalOptionPop {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ampCalAnswerBurst {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.03); box-shadow: 0 0 0 8px rgba(52, 211, 153, 0.25); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+}
+
+.amp-cal-opt-icon {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+.amp-cal-opt-card.is-selected .amp-cal-opt-icon {
+  background: rgba(16, 185, 129, 0.26);
+  border-color: rgba(52, 211, 153, 0.65);
+}
+
+.amp-cal-opt-check {
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(148, 163, 184, 0.38);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: transparent;
+  transition: all 0.2s ease;
+}
+
+.amp-cal-opt-card.is-selected .amp-cal-opt-check {
+  background: #10b981;
+  border-color: #10b981;
+  color: #ffffff;
+  transform: scale(1.08);
+}
+
+.amp-cal-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.amp-cal-chip {
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.amp-cal-chip:hover {
+  border-color: #38bdf8;
+  transform: translateY(-1px);
+}
+
+.amp-cal-chip.is-selected {
+  background: linear-gradient(135deg, #0ea5e9, #2563eb);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.35);
+}
+
+.amp-cal-nav-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+@media (max-width: 640px) {
+  .amp-cal-card {
+    padding: 20px 18px;
+  }
+  .amp-cal-options-grid {
+    grid-template-columns: 1fr;
+  }
+}

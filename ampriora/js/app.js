@@ -1430,50 +1430,50 @@ window.AMPRIORA_UI = (function () {
       {
         match: /python/,
         skill: 'Python',
-        question: 'Which Python data structure gives O(1) average lookup by key?',
-        options: ['List', 'Dictionary (dict)', 'Tuple', 'Linked List'],
+        question: 'In Python, which simple command shows text or results on the screen?',
+        options: ['show()', 'print()', 'display()', 'echo()'],
         correctIdx: 1
       },
       {
         match: /sql|database|mysql|analytics/,
         skill: 'SQL & Data Analytics',
-        question: 'Which SQL clause filters grouped aggregate rows (like COUNT > 5)?',
-        options: ['WHERE', 'ORDER BY', 'HAVING', 'DISTINCT'],
+        question: 'Which SQL word is used to read or view data stored in a table?',
+        options: ['DELETE', 'DROP', 'SELECT', 'REMOVE'],
         correctIdx: 2
       },
       {
-        match: /react|javascript|typescript|node|web|html/,
-        skill: 'JavaScript & React',
-        question: 'In React, which hook runs side effects like fetching API data after render?',
-        options: ['useState', 'useEffect', 'useRef', 'useId'],
+        match: /react|javascript|typescript|node|web|html|css/,
+        skill: 'Web Development',
+        question: 'Which language gives a webpage its colors, fonts, and layout style?',
+        options: ['SQL', 'CSS', 'Python', 'MySQL'],
         correctIdx: 1
       },
       {
         match: /java|c\+\+|dsa|algorithm|data structure/,
-        skill: 'Data Structures & Algorithms',
-        question: 'Which traversal of a Binary Search Tree visits nodes in sorted ascending order?',
-        options: ['Pre-order', 'In-order', 'Post-order', 'Level-order'],
+        skill: 'Programming Basics',
+        question: 'Why do developers write short comments inside their code?',
+        options: ['To delete variables', 'To make code easy for humans to understand', 'To slow down the app', 'To change Wi-Fi speed'],
         correctIdx: 1
       },
       {
         match: /bank|kyc|finance|credit|audit|excel/,
-        skill: 'Banking & Financial Literacy',
-        question: 'In banking KYC onboarding, what is the main purpose of Customer Due Diligence (CDD)?',
-        options: ['Increasing branch footfall', 'Verifying identity & preventing financial fraud/AML', 'Setting ATM limits', 'Marketing credit cards'],
-        correctIdx: 1
+        skill: 'Banking & Finance Basics',
+        question: 'Why do banks verify an ID like PAN or Aadhaar when opening a new account?',
+        options: ['To check customer identity safely (KYC)', 'To pick passbook colors', 'To close branches early', 'To print logos'],
+        correctIdx: 0
       },
       {
         match: /sport|coach|athletic|fitness/,
-        skill: 'Sports Coaching & Tactics',
-        question: 'Why do athletes track workload spikes (Acute:Chronic Workload Ratio)?',
-        options: ['To shorten warmups', 'To reduce overtraining injury risk while improving fitness', 'To avoid team selection', 'To replace nutrition plans'],
+        skill: 'Sports & Fitness Basics',
+        question: 'Why is warming up important before sports practice or a match?',
+        options: ['It replaces drinking water', 'It warms up muscles and helps prevent injury', 'It skips team practice', 'It shortens the game'],
         correctIdx: 1
       },
       {
         match: /dance|choreo|stage|kathak|arts/,
-        skill: 'Choreography & Stage Direction',
-        question: 'What makes a 60-second performance audition reel strongest for selectors?',
-        options: ['Long slow intro credits', 'Clean framing, musicality variety, and strong opening 10 seconds', 'Heavy screen filters', 'Only wide group shots'],
+        skill: 'Stage & Performance Basics',
+        question: 'What helps a dance or stage performance look clean and confident?',
+        options: ['Skipping practice', 'Practicing rhythm, posture, and expressions', 'Looking away from the stage', 'Rushing the music'],
         correctIdx: 1
       }
     ];
@@ -1481,15 +1481,15 @@ window.AMPRIORA_UI = (function () {
     const matchedChecks = checkBank.filter((q) => q.match.test(blob)).slice(0, 2);
     const fallbackChecks = [
       {
-        skill: skills[0]?.name || 'Problem Solving',
-        question: 'In a project interview, what explains your engineering or work impact best?',
-        options: ['Listing library names only', 'Problem -> Your action -> Measurable result', 'Reading code line-by-line', 'Skipping trade-offs'],
+        skill: skills[0]?.name || 'Clear Communication',
+        question: 'When sharing a project you built, what is easiest for a listener to follow?',
+        options: ['Reading random file names fast', 'Explaining the problem you solved and the result', 'Using confusing jargon only', 'Skipping what the project does'],
         correctIdx: 1
       },
       {
-        skill: 'Communication & STAR',
-        question: 'What does the "R" stand for in the STAR behavioral interview framework?',
-        options: ['Routine', 'Result (quantified outcome)', 'Requirement', 'Review'],
+        skill: 'Confidence & Learning',
+        question: 'If you do not know one answer during a friendly interview, what is best to do?',
+        options: ['Stay silent and freeze', 'Be honest and share how you would learn or try solving it', 'Guess angrily', 'Close the laptop'],
         correctIdx: 1
       }
     ];
@@ -1504,19 +1504,335 @@ window.AMPRIORA_UI = (function () {
   }
 
   let calUploadVisible = false;
+  let calStepIdx = 0;
+  let calStepDir = 'next';
+  let calStepTimer = null;
+  let calDraft = null;
+
+  function _initCalDraft(st, calMeta) {
+    const p = st.profile || {};
+    const prevCal = p.calibration || {};
+    const activeTrack = S.getDreamCompany();
+    const defaultRole = prevCal.target_role || (!activeTrack.isPlaceholder ? activeTrack.role : p.headline) || '';
+    const defaultCompany = prevCal.target_company || (!activeTrack.isPlaceholder ? activeTrack.company : 'Personal Target Goal') || 'Personal Target Goal';
+    const defaultDomain = prevCal.target_domain || calMeta.defaultDomain || 'Tech';
+    const defaultSkillRatings = {};
+    (calMeta.topSkills || []).forEach((sk) => {
+      defaultSkillRatings[sk.name] = sk.level >= 82 ? 'interview_ready' : sk.level >= 65 ? 'intermediate' : 'beginner';
+    });
+    calDraft = {
+      goal_type: prevCal.goal_type || 'placement',
+      target_domain: defaultDomain,
+      target_role: defaultRole,
+      target_company: defaultCompany,
+      timeline: prevCal.timeline || '1_to_3m',
+      weekly_hours: Number(p.weeklyStudyHours || 10),
+      primary_blocker: prevCal.primary_blocker || 'projects_proof',
+      skill_ratings: { ...defaultSkillRatings, ...(prevCal.skill_ratings || {}) },
+      mini_checks: [{ chosen: '' }, { chosen: '' }]
+    };
+    return calDraft;
+  }
+
+  function _getCalSteps(calMeta) {
+    const steps = ['goal', 'domain', 'target'];
+    if (calMeta.topSkills && calMeta.topSkills.length) steps.push('skills');
+    steps.push('pace', 'blocker', 'check-0', 'check-1');
+    return steps;
+  }
+
+  function _renderCalStepInner() {
+    const st = S.get();
+    const p = st.profile || {};
+    const calMeta = getCalibrationQuestionsForProfile(p);
+    if (!calDraft) _initCalDraft(st, calMeta);
+    const steps = _getCalSteps(calMeta);
+    if (calStepIdx < 0) calStepIdx = 0;
+    if (calStepIdx >= steps.length) calStepIdx = steps.length - 1;
+    const stepKey = steps[calStepIdx];
+    const totalSteps = steps.length;
+    const pct = Math.round(((calStepIdx + 1) / totalSteps) * 100);
+    const enterCls = calStepDir === 'prev' ? 'is-entering-prev' : 'is-entering-next';
+
+    const roleSuggestions = {
+      Tech: ['Software Developer', 'Web Developer', 'Data Analyst', 'Python Programmer'],
+      Banking: ['Banking Associate', 'Financial Analyst', 'Credit Analyst', 'Operations Trainee'],
+      Sports: ['Athletic Coach', 'Fitness Trainer', 'Sports Analyst', 'Performance Coordinator'],
+      'Dance & Arts': ['Choreographer', 'Stage Performer', 'Dance Instructor', 'Creative Director']
+    }[calDraft.target_domain] || ['Software Developer', 'Data Analyst', 'Product Trainee', 'Project Builder'];
+
+    let bodyHtml = '';
+
+    if (stepKey === 'goal') {
+      const goals = [
+        { val: 'placement', icon: '💼', title: 'Full-Time Job', desc: 'Get job-ready and crack campus or off-campus interviews' },
+        { val: 'internship', icon: '🎓', title: 'Internship', desc: 'Gain real industry experience while studying' },
+        { val: 'switch', icon: '🔄', title: 'Explore / Switch Field', desc: 'Step smoothly into a new career track' },
+        { val: 'skill_growth', icon: '🚀', title: 'Build Skills & Portfolio', desc: 'Strengthen fundamentals and show verified work' }
+      ];
+      bodyHtml = `
+        <span class="pill pill-accent" style="margin-bottom:6px;">Question ${calStepIdx + 1} of ${totalSteps}</span>
+        <h2 class="amp-cal-q-title">What is your main goal right now?</h2>
+        <p class="amp-cal-q-sub">Pick the option that best matches what you want to achieve first.</p>
+        <div class="amp-cal-options-grid">
+          ${goals
+            .map(
+              (g, idx) => `
+            <button type="button" class="amp-cal-opt-card ${calDraft.goal_type === g.val ? 'is-selected' : ''}" style="--opt-i:${idx};"
+              onclick="AMPRIORA_UI.pickCalSingle('goal_type', '${g.val}', this)">
+              <span class="amp-cal-opt-icon">${g.icon}</span>
+              <div>
+                <div style="font-weight:700; font-size:0.96rem; color:#ffffff;">${g.title}</div>
+                <div style="font-size:0.78rem; color:rgba(226,232,240,0.72); margin-top:2px;">${g.desc}</div>
+              </div>
+              <span class="amp-cal-opt-check">✓</span>
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+      `;
+    } else if (stepKey === 'domain') {
+      const domains = [
+        { val: 'Tech', icon: '💻', title: 'Tech & Software', desc: 'Coding, web apps, data analytics & AI' },
+        { val: 'Banking', icon: '🏦', title: 'Banking & Finance', desc: 'Finance, KYC, analytics & operations' },
+        { val: 'Sports', icon: '🏅', title: 'Sports & Athletics', desc: 'Coaching, fitness & sports science' },
+        { val: 'Dance & Arts', icon: '🎭', title: 'Dance & Performing Arts', desc: 'Choreography, stage direction & reels' }
+      ];
+      bodyHtml = `
+        <span class="pill pill-accent" style="margin-bottom:6px;">Question ${calStepIdx + 1} of ${totalSteps}</span>
+        <h2 class="amp-cal-q-title">Which career field interests you most?</h2>
+        <p class="amp-cal-q-sub">Your roadmap, skill tests, and easy questions will adapt automatically.</p>
+        <div class="amp-cal-options-grid">
+          ${domains
+            .map(
+              (d, idx) => `
+            <button type="button" class="amp-cal-opt-card ${calDraft.target_domain === d.val ? 'is-selected' : ''}" style="--opt-i:${idx};"
+              onclick="AMPRIORA_UI.pickCalSingle('target_domain', '${d.val}', this)">
+              <span class="amp-cal-opt-icon">${d.icon}</span>
+              <div>
+                <div style="font-weight:700; font-size:0.96rem; color:#ffffff;">${d.title}</div>
+                <div style="font-size:0.78rem; color:rgba(226,232,240,0.72); margin-top:2px;">${d.desc}</div>
+              </div>
+              <span class="amp-cal-opt-check">✓</span>
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+      `;
+    } else if (stepKey === 'target') {
+      bodyHtml = `
+        <span class="pill pill-accent" style="margin-bottom:6px;">Question ${calStepIdx + 1} of ${totalSteps}</span>
+        <h2 class="amp-cal-q-title">What role or dream target sounds good to you?</h2>
+        <p class="amp-cal-q-sub">Tap a quick suggestion below or type your own target role.</p>
+        <div class="amp-cal-chip-row">
+          ${roleSuggestions
+            .map(
+              (r) => `
+            <button type="button" class="amp-cal-chip ${calDraft.target_role === r ? 'is-selected' : ''}"
+              onclick="AMPRIORA_UI.setCalRoleSuggestion('${esc(r)}')">
+              ${esc(r)}
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+        <div class="grid-2" style="gap:12px;">
+          <div>
+            <label class="field-label">Target Role</label>
+            <input class="input" id="cal-role" value="${esc(calDraft.target_role)}" placeholder="e.g. Web Developer"
+              oninput="AMPRIORA_UI.updateCalField('target_role', this.value)" />
+          </div>
+          <div>
+            <label class="field-label">Target Company or Goal</label>
+            <input class="input" id="cal-company" value="${esc(calDraft.target_company)}" placeholder="e.g. Google, HDFC, or Open Target"
+              oninput="AMPRIORA_UI.updateCalField('target_company', this.value)" />
+          </div>
+        </div>
+      `;
+    } else if (stepKey === 'skills') {
+      bodyHtml = `
+        <span class="pill pill-accent" style="margin-bottom:6px;">Question ${calStepIdx + 1} of ${totalSteps}</span>
+        <h2 class="amp-cal-q-title">How comfortable are you with these skills?</h2>
+        <p class="amp-cal-q-sub">No pressure — just pick where you feel you stand today.</p>
+        <div class="amp-cal-options-stack">
+          ${calMeta.topSkills
+            .map((sk) => {
+              const cur = calDraft.skill_ratings[sk.name] || 'beginner';
+              return `
+                <div style="padding:12px 14px; border-radius:14px; background:rgba(15,23,42,0.68); border:1px solid rgba(148,163,184,0.22); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                  <strong style="font-size:0.94rem; color:#ffffff;">${esc(sk.name)}</strong>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    ${[
+                      ['beginner', 'Just Learning'],
+                      ['intermediate', 'Built Projects'],
+                      ['interview_ready', 'Confident']
+                    ]
+                      .map(
+                        ([val, lbl]) => `
+                      <button type="button" class="amp-cal-chip ${cur === val ? 'is-selected' : ''}" style="padding:6px 12px; font-size:0.78rem;"
+                        onclick="AMPRIORA_UI.setCalSkillLevel('${esc(sk.name)}', '${val}')">${lbl}</button>
+                    `
+                      )
+                      .join('')}
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+    } else if (stepKey === 'pace') {
+      const hoursOpts = [
+        { val: 5, icon: '🌱', title: '5 hrs / week', desc: 'Light & steady pace' },
+        { val: 10, icon: '⚡', title: '10 hrs / week', desc: 'Balanced daily practice' },
+        { val: 15, icon: '🔥', title: '15 hrs / week', desc: 'Focused growth sprint' },
+        { val: 20, icon: '🚀', title: '20+ hrs / week', desc: 'Fast-track preparation' }
+      ];
+      bodyHtml = `
+        <span class="pill pill-accent" style="margin-bottom:6px;">Question ${calStepIdx + 1} of ${totalSteps}</span>
+        <h2 class="amp-cal-q-title">How much time can you give each week?</h2>
+        <p class="amp-cal-q-sub">Choose a comfortable weekly pace and target timeline.</p>
+        <div class="amp-cal-options-grid" style="margin-bottom:14px;">
+          ${hoursOpts
+            .map(
+              (h, idx) => `
+            <button type="button" class="amp-cal-opt-card ${Number(calDraft.weekly_hours) === h.val ? 'is-selected' : ''}" style="--opt-i:${idx};"
+              onclick="AMPRIORA_UI.setCalPaceHours(${h.val}, this)">
+              <span class="amp-cal-opt-icon">${h.icon}</span>
+              <div>
+                <div style="font-weight:700; font-size:0.95rem; color:#ffffff;">${h.title}</div>
+                <div style="font-size:0.78rem; color:rgba(226,232,240,0.72);">${h.desc}</div>
+              </div>
+              <span class="amp-cal-opt-check">✓</span>
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+        <div style="font-size:0.8rem; color:#94a3b8; margin-bottom:8px; font-weight:600;">Target Timeline:</div>
+        <div class="amp-cal-chip-row" style="margin-bottom:0;">
+          ${[
+            ['under_1m', 'Under 1 Month'],
+            ['1_to_3m', '1–3 Months'],
+            ['3_to_6m', '3–6+ Months']
+          ]
+            .map(
+              ([val, lbl]) => `
+            <button type="button" class="amp-cal-chip ${calDraft.timeline === val ? 'is-selected' : ''}"
+              onclick="AMPRIORA_UI.setCalTimeline('${val}')">${lbl}</button>
+          `
+            )
+            .join('')}
+        </div>
+      `;
+    } else if (stepKey === 'blocker') {
+      const blockers = [
+        { val: 'projects_proof', icon: '🧱', title: 'Building Real Projects', desc: 'I want hands-on projects to show recruiters' },
+        { val: 'theory_dsa', icon: '📚', title: 'Core Basics & Practice', desc: 'I want clearer fundamentals and confidence' },
+        { val: 'resume_ats', icon: '📄', title: 'Making a Strong Resume', desc: 'I want my resume to look clean and stand out' },
+        { val: 'spoken_hr', icon: '🗣️', title: 'Speaking & Interviews', desc: 'I want to feel relaxed and clear while speaking' }
+      ];
+      bodyHtml = `
+        <span class="pill pill-accent" style="margin-bottom:6px;">Question ${calStepIdx + 1} of ${totalSteps}</span>
+        <h2 class="amp-cal-q-title">What would you like help with most?</h2>
+        <p class="amp-cal-q-sub">Tap one option to personalize your dashboard priority.</p>
+        <div class="amp-cal-options-grid">
+          ${blockers
+            .map(
+              (b, idx) => `
+            <button type="button" class="amp-cal-opt-card ${calDraft.primary_blocker === b.val ? 'is-selected' : ''}" style="--opt-i:${idx};"
+              onclick="AMPRIORA_UI.pickCalSingle('primary_blocker', '${b.val}', this)">
+              <span class="amp-cal-opt-icon">${b.icon}</span>
+              <div>
+                <div style="font-weight:700; font-size:0.95rem; color:#ffffff;">${b.title}</div>
+                <div style="font-size:0.78rem; color:rgba(226,232,240,0.72); margin-top:2px;">${b.desc}</div>
+              </div>
+              <span class="amp-cal-opt-check">✓</span>
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+      `;
+    } else if (stepKey === 'check-0' || stepKey === 'check-1') {
+      const qIdx = stepKey === 'check-0' ? 0 : 1;
+      const q = calMeta.miniChecks[qIdx] || calMeta.miniChecks[0];
+      const chosenVal = calDraft.mini_checks[qIdx]?.chosen;
+      const letters = ['A', 'B', 'C', 'D'];
+      bodyHtml = `
+        <span class="pill pill-lime" style="margin-bottom:6px;">Easy Warm-Up · Question ${calStepIdx + 1} of ${totalSteps}</span>
+        <h2 class="amp-cal-q-title">${esc(q.question)}</h2>
+        <p class="amp-cal-q-sub">${qIdx === 1 ? 'Final question! Tap your answer to unlock your Student Dashboard.' : 'Quick and simple — tap the answer that sounds right to you.'}</p>
+        <div class="amp-cal-options-stack">
+          ${q.options
+            .map(
+              (opt, oIdx) => `
+            <button type="button" class="amp-cal-opt-card ${String(chosenVal) === String(oIdx) ? 'is-selected' : ''}" style="--opt-i:${oIdx};"
+              onclick="AMPRIORA_UI.pickCalMiniCheck(${qIdx}, ${oIdx}, '${esc(q.skill)}', ${q.correctIdx}, this)">
+              <span class="amp-cal-opt-icon" style="font-size:0.95rem; font-weight:800;">${letters[oIdx] || oIdx + 1}</span>
+              <span style="font-weight:600; font-size:0.94rem; color:#ffffff;">${esc(opt)}</span>
+              <span class="amp-cal-opt-check">✓</span>
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+      `;
+    }
+
+    const needsContinueBtn = ['target', 'skills', 'pace'].includes(stepKey);
+    return `
+      <div class="amp-cal-progress-head">
+        <div style="font-size:0.8rem; font-weight:700; color:#5eead4;">
+          Step ${calStepIdx + 1} of ${totalSteps}
+        </div>
+        <div style="font-size:0.78rem; font-weight:700; color:#cbd5e1;">${pct}% Complete</div>
+      </div>
+      <div class="amp-cal-progress-track">
+        <div class="amp-cal-progress-fill" style="width:${pct}%;"></div>
+      </div>
+      <div class="amp-cal-dots" aria-hidden="true">
+        ${steps
+          .map((_, i) => `<span class="amp-cal-dot ${i < calStepIdx ? 'is-done' : i === calStepIdx ? 'is-active' : ''}"></span>`)
+          .join('')}
+      </div>
+
+      <div id="cal-step-stage" class="amp-cal-step-stage ${enterCls}">
+        ${bodyHtml}
+      </div>
+
+      <div id="cal-error" class="aurora-error-banner hidden" role="alert" style="margin-top:14px;">
+        <span id="cal-error-text">Please answer this question before continuing.</span>
+      </div>
+
+      <div class="amp-cal-nav-row">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.prevCalStep()" ${calStepIdx === 0 ? 'disabled style="opacity:0.4; pointer-events:none;"' : 'style="color:#e2e8f0;"'}>
+          ← Previous Question
+        </button>
+        ${
+          needsContinueBtn
+            ? `<button type="button" class="btn btn-primary" onclick="AMPRIORA_UI.nextCalStep()">Continue →</button>`
+            : `<span style="font-size:0.78rem; color:rgba(203,213,225,0.72);">Tap any answer card to continue ✨</span>`
+        }
+      </div>
+    `;
+  }
 
   function renderCalibrationPage() {
     const st = S.get();
     if (!st.isAuthenticated) {
       return `
-        <div class="aurora-auth-page">
+        <div class="aurora-auth-page amp-cal-page">
           <canvas id="auth-aurora-canvas" class="aurora-bg-canvas"></canvas>
+          <div class="amp-cal-grid-bg" aria-hidden="true"></div>
           ${renderAuroraTopbar('Career Calibration · Login Required')}
           <main class="aurora-stage">
             <div class="aurora-card-wrap">
               <div class="aurora-card" style="text-align:center;">
-                <h1 style="font-size:1.5rem; margin-bottom:8px;">Sign in to continue calibration</h1>
-                <p style="color:rgba(226,232,240,0.78); font-size:0.88rem; margin-bottom:18px;">Please log in to your Student account to answer the resume calibration questions.</p>
+                <h1 style="font-size:1.5rem; margin-bottom:8px;">Sign in to continue onboarding</h1>
+                <p style="color:rgba(226,232,240,0.78); font-size:0.88rem; margin-bottom:18px;">Please log in to your Student account to answer the quick onboarding questions.</p>
                 <a href="login.html" class="btn btn-primary" style="width:100%;">Go to Log In →</a>
               </div>
             </div>
@@ -1527,15 +1843,16 @@ window.AMPRIORA_UI = (function () {
     }
 
     if (st.authRole !== 'student') {
-      const target = st.authRole === 'mentor' ? 'mentor-dashboard' : 'admin-dashboard';
+      const target = st.authRole === 'mentor' ? 'mentor-dashboard' : st.authRole === 'recruiter' ? 'recruiter-dashboard' : 'admin-dashboard';
       return `
-        <div class="aurora-auth-page">
+        <div class="aurora-auth-page amp-cal-page">
           <canvas id="auth-aurora-canvas" class="aurora-bg-canvas"></canvas>
+          <div class="amp-cal-grid-bg" aria-hidden="true"></div>
           ${renderAuroraTopbar('Account Ready')}
           <main class="aurora-stage">
             <div class="aurora-card-wrap">
               <div class="aurora-card" style="text-align:center;">
-                <h1 style="font-size:1.5rem; margin-bottom:8px;">Calibration is for Student accounts</h1>
+                <h1 style="font-size:1.5rem; margin-bottom:8px;">Onboarding questions are for Student accounts</h1>
                 <p style="color:rgba(226,232,240,0.78); font-size:0.88rem; margin-bottom:18px;">Your ${esc(st.authRole)} hub is ready.</p>
                 <button type="button" class="btn btn-primary" style="width:100%;" onclick="AMPRIORA_STATE.setView('${target}'); if(/^https?:/i.test(location.protocol)) location.href='dashboard.html';">Open ${esc(st.authRole)} Hub →</button>
               </div>
@@ -1548,185 +1865,63 @@ window.AMPRIORA_UI = (function () {
 
     const p = st.profile || {};
     const calMeta = getCalibrationQuestionsForProfile(p);
+    if (!calDraft) _initCalDraft(st, calMeta);
     const hasResumeData = (p.skills?.length || 0) > 0 || (p.projects?.length || 0) > 0 || (p.experience?.length || 0) > 0;
-    const prevCal = p.calibration || {};
-    const activeTrack = S.getDreamCompany();
-    const defaultRole = prevCal.target_role || (!activeTrack.isPlaceholder ? activeTrack.role : p.headline) || '';
-    const defaultCompany = prevCal.target_company || (!activeTrack.isPlaceholder ? activeTrack.company : 'Personal Target Goal') || 'Personal Target Goal';
-    const defaultDomain = prevCal.target_domain || calMeta.defaultDomain || 'Tech';
-    const showUploadCard = !hasResumeData || calUploadVisible;
+    const showUploadCard = calUploadVisible;
 
     return `
-      <div class="aurora-auth-page">
+      <div class="aurora-auth-page amp-cal-page">
         <canvas id="auth-aurora-canvas" class="aurora-bg-canvas"></canvas>
-        ${renderAuroraTopbar('Step Final · Resume + Career Calibration Questions')}
+        <div class="amp-cal-orbs" aria-hidden="true">
+          <span class="amp-cal-orb o1"></span>
+          <span class="amp-cal-orb o2"></span>
+          <span class="amp-cal-orb o3"></span>
+        </div>
+        <div class="amp-cal-grid-bg" aria-hidden="true"></div>
+        ${renderAuroraTopbar('Welcome to AMPRIORA · Quick Onboarding Questions')}
 
-        <main class="aurora-stage">
-          <div class="aurora-hero-caption">
-            <h2>Fine-tune your <span class="gradient-text">Career Roadmap.</span></h2>
-            <p>Combining your resume with 5 quick answers lets AMPRIORA pinpoint exact skill gaps, study hours, and weekly milestones before entering your Student Dashboard.</p>
-          </div>
-
-          <div class="aurora-card-wrap" style="width:min(580px, 100%);">
-            <div id="aurora-auth-card" class="aurora-card ${animateAuthRise ? 'is-rising' : ''}">
-              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+        <main class="aurora-stage" style="align-items:center;">
+          <div class="amp-cal-studio-wrap">
+            <div id="aurora-auth-card" class="amp-cal-card ${animateAuthRise ? 'is-rising' : ''}">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
                 <div>
-                  <span class="pill pill-lime">Resume &amp; Q&amp;A Calibration</span>
-                  <h1 style="font-size:1.52rem; margin-top:6px;">Quick 5-Question Check</h1>
+                  <span class="pill pill-emerald">✨ Personalize Your Journey</span>
                 </div>
-                <div style="display:flex; gap:8px; align-items:center;">
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                   <button type="button" class="aurora-hint-btn" onclick="AMPRIORA_UI.toggleCalUpload()">
-                    ${showUploadCard && hasResumeData ? 'Hide Resume Upload' : hasResumeData ? 'Update Resume' : 'Upload Resume'}
+                    ${showUploadCard ? 'Hide Resume' : hasResumeData ? '📄 Update Resume' : '📄 Upload Resume (Optional)'}
                   </button>
                   <button type="button" class="aurora-hint-btn" onclick="AMPRIORA_STATE.signOut(); if(/^https?:/i.test(location.protocol)) location.href='login.html';">Sign Out</button>
                 </div>
               </div>
 
               ${
-                hasResumeData
-                  ? `<div style="padding:10px 12px; border-radius:12px; border:1px solid rgba(110,231,183,0.35); background:rgba(16,185,129,0.12); color:#a7f3d0; font-size:0.8rem; margin-bottom:14px;">
-                      ✓ <strong>Resume data loaded:</strong> ${p.skills?.length || 0} skill(s), ${p.projects?.length || 0} project(s), ${p.experience?.length || 0} experience.
-                    </div>`
-                  : `<div style="padding:10px 12px; border-radius:12px; border:1px dashed rgba(94,234,212,0.4); background:rgba(15,23,42,0.45); color:rgba(226,232,240,0.86); font-size:0.8rem; margin-bottom:14px;">
-                      No resume uploaded yet — upload a <strong>.pdf / .docx / .txt</strong> below for deeper analysis, or answer the questions directly!
-                    </div>`
-              }
-
-              ${
                 showUploadCard
-                  ? `<div style="padding:12px; border-radius:12px; border:1px solid rgba(148,163,184,0.28); background:rgba(15,23,42,0.52); margin-bottom:16px; display:flex; flex-direction:column; gap:8px;">
-                      <label class="field-label" style="margin-bottom:0;">Upload or Paste Resume (.pdf / .docx / .txt)</label>
+                  ? `<div style="padding:12px; border-radius:14px; border:1px solid rgba(56,189,248,0.32); background:rgba(15,23,42,0.72); margin-bottom:16px; display:flex; flex-direction:column; gap:8px;">
+                      <label class="field-label" style="margin-bottom:0;">Optional: Upload or Paste Resume (.pdf / .docx / .txt)</label>
                       <input class="input" type="file" id="cal-resume-file" accept=".txt,.md,.pdf,.docx" />
-                      <textarea class="textarea" rows="3" id="cal-resume-text" placeholder="Or paste resume text here to refresh detected skills & questions..."></textarea>
+                      <textarea class="textarea" rows="3" id="cal-resume-text" placeholder="Or paste resume text here to customize your questions..."></textarea>
                       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                         <span id="cal-resume-status" style="font-size:0.76rem; color:#93c5fd;"></span>
-                        <button type="button" id="cal-resume-apply-btn" class="btn btn-outline btn-sm">Extract &amp; Refresh Questions</button>
+                        <button type="button" id="cal-resume-apply-btn" class="btn btn-outline btn-sm">Analyze Resume</button>
                       </div>
+                    </div>`
+                  : hasResumeData
+                  ? `<div style="padding:8px 12px; border-radius:12px; border:1px solid rgba(110,231,183,0.3); background:rgba(16,185,129,0.12); color:#a7f3d0; font-size:0.78rem; margin-bottom:14px;">
+                      ✓ Resume loaded (${p.skills?.length || 0} skill(s)) — questions personalized for you.
                     </div>`
                   : ''
               }
 
-              <form id="calibration-form" style="display:flex; flex-direction:column; gap:15px;">
-                <div style="padding:12px; border-radius:12px; background:rgba(15,23,42,0.42); border:1px solid rgba(148,163,184,0.2); display:flex; flex-direction:column; gap:10px;">
-                  <div style="font-size:0.82rem; font-weight:700; color:#5eead4;">1. Target Goal &amp; Role</div>
-                  <div class="grid-2" style="gap:10px;">
-                    <div>
-                      <label class="field-label">Goal Type</label>
-                      <select class="select" id="cal-goal-type">
-                        <option value="placement" ${prevCal.goal_type === 'placement' ? 'selected' : ''}>Full-Time Placement / Job</option>
-                        <option value="internship" ${prevCal.goal_type === 'internship' ? 'selected' : ''}>Internship</option>
-                        <option value="switch" ${prevCal.goal_type === 'switch' ? 'selected' : ''}>Domain / Career Switch</option>
-                        <option value="skill_growth" ${prevCal.goal_type === 'skill_growth' ? 'selected' : ''}>Skill Mastery &amp; Portfolio</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label class="field-label">Target Field</label>
-                      <select class="select" id="cal-domain">
-                        ${['Tech', 'Banking', 'Sports', 'Dance & Arts']
-                          .map((d) => `<option value="${d}" ${defaultDomain === d ? 'selected' : ''}>${d}</option>`)
-                          .join('')}
-                      </select>
-                    </div>
-                  </div>
-                  <div class="grid-2" style="gap:10px;">
-                    <div>
-                      <label class="field-label">Target Role</label>
-                      <input class="input" id="cal-role" value="${esc(defaultRole)}" placeholder="e.g. Backend Engineer / Financial Analyst" required />
-                    </div>
-                    <div>
-                      <label class="field-label">Target Company / Goal</label>
-                      <input class="input" id="cal-company" value="${esc(defaultCompany)}" placeholder="e.g. Google, HDFC, or Open Target" required />
-                    </div>
-                  </div>
-                </div>
-
-                ${
-                  calMeta.topSkills.length
-                    ? `<div style="padding:12px; border-radius:12px; background:rgba(15,23,42,0.42); border:1px solid rgba(148,163,184,0.2); display:flex; flex-direction:column; gap:9px;">
-                        <div style="font-size:0.82rem; font-weight:700; color:#5eead4;">2. Honest Depth Check on Your Resume Skills</div>
-                        <p style="font-size:0.75rem; color:rgba(226,232,240,0.72); margin:0;">Resumes often list tools at varying depths — rate your real hands-on confidence today:</p>
-                        ${calMeta.topSkills
-                          .map(
-                            (sk, i) => `
-                          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                            <span style="font-size:0.82rem; font-weight:600;">${esc(sk.name)}</span>
-                            <select class="select cal-skill-rating" data-skill="${esc(sk.name)}" style="width:auto; min-width:165px; padding:6px 10px; font-size:0.78rem;">
-                              <option value="beginner">Just learning / Coursework</option>
-                              <option value="intermediate" ${sk.level >= 65 ? 'selected' : ''}>Built projects with it</option>
-                              <option value="interview_ready" ${sk.level >= 82 ? 'selected' : ''}>Interview-ready</option>
-                            </select>
-                          </div>
-                        `
-                          )
-                          .join('')}
-                      </div>`
-                    : ''
-                }
-
-                <div style="padding:12px; border-radius:12px; background:rgba(15,23,42,0.42); border:1px solid rgba(148,163,184,0.2); display:flex; flex-direction:column; gap:10px;">
-                  <div style="font-size:0.82rem; font-weight:700; color:#5eead4;">${calMeta.topSkills.length ? '3' : '2'}. Timeline &amp; Weekly Study Hours</div>
-                  <div class="grid-2" style="gap:10px;">
-                    <div>
-                      <label class="field-label">Target Readiness Timeline</label>
-                      <select class="select" id="cal-timeline">
-                        <option value="under_1m" ${prevCal.timeline === 'under_1m' ? 'selected' : ''}>Urgent (&lt; 30 days)</option>
-                        <option value="1_to_3m" ${!prevCal.timeline || prevCal.timeline === '1_to_3m' ? 'selected' : ''}>1–3 Months</option>
-                        <option value="3_to_6m" ${prevCal.timeline === '3_to_6m' ? 'selected' : ''}>3–6+ Months</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label class="field-label">Hours / Week Available</label>
-                      <select class="select" id="cal-hours">
-                        <option value="5" ${Number(p.weeklyStudyHours) === 5 ? 'selected' : ''}>5 hours / week</option>
-                        <option value="10" ${!p.weeklyStudyHours || Number(p.weeklyStudyHours) === 10 ? 'selected' : ''}>10 hours / week</option>
-                        <option value="15" ${Number(p.weeklyStudyHours) === 15 ? 'selected' : ''}>15 hours / week</option>
-                        <option value="20" ${Number(p.weeklyStudyHours) >= 20 ? 'selected' : ''}>20+ hours / week</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                <div style="padding:12px; border-radius:12px; background:rgba(15,23,42,0.42); border:1px solid rgba(148,163,184,0.2); display:flex; flex-direction:column; gap:8px;">
-                  <div style="font-size:0.82rem; font-weight:700; color:#5eead4;">${calMeta.topSkills.length ? '4' : '3'}. What is your biggest hurdle right now?</div>
-                  <select class="select" id="cal-blocker">
-                    <option value="projects_proof" ${prevCal.primary_blocker === 'projects_proof' ? 'selected' : ''}>Lack of real portfolio projects / proof of work</option>
-                    <option value="theory_dsa" ${prevCal.primary_blocker === 'theory_dsa' ? 'selected' : ''}>Core concepts, problem-solving &amp; technical tests</option>
-                    <option value="resume_ats" ${prevCal.primary_blocker === 'resume_ats' ? 'selected' : ''}>Resume formatting &amp; getting shortlisted</option>
-                    <option value="spoken_hr" ${prevCal.primary_blocker === 'spoken_hr' ? 'selected' : ''}>Spoken English &amp; HR interview confidence</option>
-                  </select>
-                </div>
-
-                <div style="padding:12px; border-radius:12px; background:rgba(15,23,42,0.42); border:1px solid rgba(148,163,184,0.2); display:flex; flex-direction:column; gap:10px;">
-                  <div style="font-size:0.82rem; font-weight:700; color:#5eead4;">${calMeta.topSkills.length ? '5' : '4'}. Quick 2-Question Readiness Check</div>
-                  ${calMeta.miniChecks
-                    .map(
-                      (q, qIdx) => `
-                    <div style="display:flex; flex-direction:column; gap:5px;">
-                      <label class="field-label" style="margin-bottom:0; color:#e2e8f0; text-transform:none; letter-spacing:0;">${qIdx + 1}. ${esc(q.question)}</label>
-                      <select class="select cal-mini-check" data-idx="${qIdx}" data-skill="${esc(q.skill)}" data-correct="${q.correctIdx}" required>
-                        <option value="">Choose best answer…</option>
-                        ${q.options.map((opt, oIdx) => `<option value="${oIdx}">${esc(opt)}</option>`).join('')}
-                      </select>
-                    </div>
-                  `
-                    )
-                    .join('')}
-                </div>
-
-                <div id="cal-error" class="aurora-error-banner hidden" role="alert">
-                  <span id="cal-error-text">Please complete the calibration questions.</span>
-                </div>
-
-                <button type="submit" id="cal-submit-btn" class="btn btn-primary" style="width:100%;">
-                  Analyze Resume &amp; Enter Student Dashboard →
-                </button>
-              </form>
+              <div id="cal-wizard-shell">
+                ${_renderCalStepInner()}
+              </div>
             </div>
 
             ${renderAuroraWelcomeReveal(
-              'Roadmap Calibrated',
-              'Loading your dashboard...',
-              'Opening your personalized Student Dashboard…'
+              'Workspace Ready!',
+              'Opening your Student Dashboard...',
+              'Saving your answers and creating your personalized roadmap…'
             )}
           </div>
         </main>
@@ -1734,6 +1929,80 @@ window.AMPRIORA_UI = (function () {
         ${renderAuroraFooter()}
       </div>
     `;
+  }
+
+  function _swapCalStepDom(nextIdx, dir = 'next') {
+    if (calStepTimer) {
+      clearTimeout(calStepTimer);
+      calStepTimer = null;
+    }
+    calStepDir = dir;
+    const stage = typeof document !== 'undefined' ? document.getElementById('cal-step-stage') : null;
+    const shell = typeof document !== 'undefined' ? document.getElementById('cal-wizard-shell') : null;
+    if (!shell) {
+      calStepIdx = nextIdx;
+      render();
+      return;
+    }
+    if (stage) {
+      stage.classList.remove('is-entering-next', 'is-entering-prev', 'is-leaving-next', 'is-leaving-prev');
+      stage.classList.add(dir === 'prev' ? 'is-leaving-prev' : 'is-leaving-next');
+    }
+    calStepTimer = setTimeout(() => {
+      calStepTimer = null;
+      calStepIdx = nextIdx;
+      shell.innerHTML = _renderCalStepInner();
+    }, 210);
+  }
+
+  async function _finishCalWizard() {
+    const st = S.get();
+    const calMeta = getCalibrationQuestionsForProfile(st.profile || {});
+    const draft = calDraft || _initCalDraft(st, calMeta);
+    const errBox = document.getElementById('cal-error');
+    const errText = document.getElementById('cal-error-text');
+    if (errBox) errBox.classList.add('hidden');
+
+    const answers = {
+      goal_type: draft.goal_type || 'placement',
+      target_domain: draft.target_domain || 'Tech',
+      target_role: String(draft.target_role || '').trim() || 'Career Readiness Candidate',
+      target_company: String(draft.target_company || '').trim() || 'Personal Target Goal',
+      timeline: draft.timeline || '1_to_3m',
+      weekly_hours: Number(draft.weekly_hours || 10),
+      primary_blocker: draft.primary_blocker || 'projects_proof',
+      skill_ratings: draft.skill_ratings || {},
+      mini_checks: calMeta.miniChecks.map((q, idx) => {
+        const picked = draft.mini_checks?.[idx]?.chosen;
+        return {
+          skill: q.skill || '',
+          chosen: picked === '' || picked === undefined ? '0' : String(picked),
+          is_correct: String(picked) === String(q.correctIdx)
+        };
+      })
+    };
+
+    try {
+      await S.submitCalibrationRoadmap(answers);
+      calStepIdx = 0;
+      calDraft = null;
+      const firstName = (S.get().profile?.name || 'Builder').split(' ')[0];
+      triggerAuroraSuccess(
+        firstName,
+        'Personalized roadmap ready — opening Student Dashboard…',
+        () => {
+          if (typeof window !== 'undefined' && window.location && /^https?:/i.test(window.location.protocol)) {
+            window.location.href = 'dashboard.html';
+          } else {
+            S.setView('dashboard');
+          }
+        },
+        280
+      );
+    } catch (_) {
+      if (errText) errText.textContent = 'Could not save answers right now. Please try again.';
+      if (errBox) errBox.classList.remove('hidden');
+    }
   }
 
   function wireCalibrationListeners() {
@@ -1752,6 +2021,8 @@ window.AMPRIORA_UI = (function () {
           if (text && text.trim()) {
             if (ta) ta.value = text;
             S.extractResumeIntoProfile(text, true, { preserveAccountIdentity: true, resetCalibration: false });
+            calDraft = null;
+            calStepIdx = 0;
             calUploadVisible = false;
             toast(`Loaded ${file.name} — questions updated for your resume!`);
             render();
@@ -1779,83 +2050,11 @@ window.AMPRIORA_UI = (function () {
           return;
         }
         S.extractResumeIntoProfile(raw, true, { preserveAccountIdentity: true, resetCalibration: false });
+        calDraft = null;
+        calStepIdx = 0;
         calUploadVisible = false;
-        toast('Resume analyzed — skill questions updated!');
+        toast('Resume analyzed — questions updated!');
         render();
-      };
-    }
-
-    const calForm = document.getElementById('calibration-form');
-    if (calForm) {
-      calForm.onsubmit = async (e) => {
-        e.preventDefault();
-        const errBox = document.getElementById('cal-error');
-        const errText = document.getElementById('cal-error-text');
-        const btn = document.getElementById('cal-submit-btn');
-        if (errBox) errBox.classList.add('hidden');
-
-        const skillRatings = {};
-        document.querySelectorAll('.cal-skill-rating').forEach((sel) => {
-          const sk = sel.getAttribute('data-skill');
-          if (sk) skillRatings[sk] = sel.value;
-        });
-
-        const miniChecks = [];
-        let missingCheck = false;
-        document.querySelectorAll('.cal-mini-check').forEach((sel) => {
-          if (sel.value === '') missingCheck = true;
-          miniChecks.push({
-            skill: sel.getAttribute('data-skill') || '',
-            chosen: sel.value,
-            is_correct: String(sel.value) === String(sel.getAttribute('data-correct'))
-          });
-        });
-
-        if (missingCheck) {
-          if (errText) errText.textContent = 'Please answer both quick readiness check questions before continuing.';
-          if (errBox) errBox.classList.remove('hidden');
-          return;
-        }
-
-        const answers = {
-          goal_type: document.getElementById('cal-goal-type')?.value || 'placement',
-          target_domain: document.getElementById('cal-domain')?.value || 'Auto',
-          target_role: document.getElementById('cal-role')?.value.trim() || 'Career Readiness Candidate',
-          target_company: document.getElementById('cal-company')?.value.trim() || 'Personal Target Goal',
-          timeline: document.getElementById('cal-timeline')?.value || '1_to_3m',
-          weekly_hours: Number(document.getElementById('cal-hours')?.value || 10),
-          primary_blocker: document.getElementById('cal-blocker')?.value || 'projects_proof',
-          skill_ratings: skillRatings,
-          mini_checks: miniChecks
-        };
-
-        if (btn) {
-          btn.disabled = true;
-          btn.textContent = 'Analyzing Resume & Answers…';
-        }
-        try {
-          await S.submitCalibrationRoadmap(answers);
-          const firstName = (S.get().profile?.name || 'Builder').split(' ')[0];
-          triggerAuroraSuccess(
-            firstName,
-            'Personalized roadmap ready — opening Student Dashboard…',
-            () => {
-              if (typeof window !== 'undefined' && window.location && /^https?:/i.test(window.location.protocol)) {
-                window.location.href = 'dashboard.html';
-              } else {
-                S.setView('dashboard');
-              }
-            },
-            220
-          );
-        } catch (_) {
-          if (btn) {
-            btn.disabled = false;
-            btn.textContent = 'Analyze Resume & Enter Student Dashboard →';
-          }
-          if (errText) errText.textContent = 'Could not save calibration right now. Please try again.';
-          if (errBox) errBox.classList.remove('hidden');
-        }
       };
     }
   }
@@ -5678,6 +5877,94 @@ ${gapLines}
     toggleCalUpload: () => {
       calUploadVisible = !calUploadVisible;
       render();
+    },
+    pickCalSingle: (field, val, btnEl) => {
+      if (!calDraft) _initCalDraft(S.get(), getCalibrationQuestionsForProfile(S.get().profile || {}));
+      calDraft[field] = val;
+      if (btnEl && typeof document !== 'undefined') {
+        const siblings = btnEl.parentElement?.querySelectorAll('.amp-cal-opt-card') || [];
+        siblings.forEach((b) => b.classList.remove('is-selected', 'is-ans-burst'));
+        btnEl.classList.add('is-selected', 'is-ans-burst');
+      }
+      if (calStepTimer) clearTimeout(calStepTimer);
+      calStepTimer = setTimeout(() => {
+        calStepTimer = null;
+        _swapCalStepDom(calStepIdx + 1, 'next');
+      }, 310);
+    },
+    setCalRoleSuggestion: (roleStr) => {
+      if (!calDraft) _initCalDraft(S.get(), getCalibrationQuestionsForProfile(S.get().profile || {}));
+      calDraft.target_role = roleStr;
+      const shell = typeof document !== 'undefined' ? document.getElementById('cal-wizard-shell') : null;
+      if (shell) shell.innerHTML = _renderCalStepInner();
+    },
+    updateCalField: (field, val) => {
+      if (!calDraft) _initCalDraft(S.get(), getCalibrationQuestionsForProfile(S.get().profile || {}));
+      calDraft[field] = val;
+    },
+    setCalSkillLevel: (skillName, val) => {
+      if (!calDraft) _initCalDraft(S.get(), getCalibrationQuestionsForProfile(S.get().profile || {}));
+      calDraft.skill_ratings = { ...(calDraft.skill_ratings || {}), [skillName]: val };
+      const shell = typeof document !== 'undefined' ? document.getElementById('cal-wizard-shell') : null;
+      if (shell) shell.innerHTML = _renderCalStepInner();
+    },
+    setCalPaceHours: (hrs, btnEl) => {
+      if (!calDraft) _initCalDraft(S.get(), getCalibrationQuestionsForProfile(S.get().profile || {}));
+      calDraft.weekly_hours = Number(hrs || 10);
+      if (btnEl && typeof document !== 'undefined') {
+        const siblings = btnEl.parentElement?.querySelectorAll('.amp-cal-opt-card') || [];
+        siblings.forEach((b) => b.classList.remove('is-selected', 'is-ans-burst'));
+        btnEl.classList.add('is-selected', 'is-ans-burst');
+      }
+    },
+    setCalTimeline: (val) => {
+      if (!calDraft) _initCalDraft(S.get(), getCalibrationQuestionsForProfile(S.get().profile || {}));
+      calDraft.timeline = val;
+      const shell = typeof document !== 'undefined' ? document.getElementById('cal-wizard-shell') : null;
+      if (shell) shell.innerHTML = _renderCalStepInner();
+    },
+    pickCalMiniCheck: (qIdx, chosenIdx, _skill, _correctIdx, btnEl) => {
+      if (!calDraft) _initCalDraft(S.get(), getCalibrationQuestionsForProfile(S.get().profile || {}));
+      calDraft.mini_checks = calDraft.mini_checks || [{ chosen: '' }, { chosen: '' }];
+      calDraft.mini_checks[qIdx] = { chosen: String(chosenIdx) };
+      if (btnEl && typeof document !== 'undefined') {
+        const siblings = btnEl.parentElement?.querySelectorAll('.amp-cal-opt-card') || [];
+        siblings.forEach((b) => b.classList.remove('is-selected', 'is-ans-burst'));
+        btnEl.classList.add('is-selected', 'is-ans-burst');
+      }
+      if (calStepTimer) clearTimeout(calStepTimer);
+      calStepTimer = setTimeout(() => {
+        calStepTimer = null;
+        if (qIdx === 0) {
+          _swapCalStepDom(calStepIdx + 1, 'next');
+        } else {
+          _finishCalWizard();
+        }
+      }, 340);
+    },
+    nextCalStep: () => {
+      const calMeta = getCalibrationQuestionsForProfile(S.get().profile || {});
+      if (!calDraft) _initCalDraft(S.get(), calMeta);
+      const steps = _getCalSteps(calMeta);
+      const curKey = steps[calStepIdx];
+      if (curKey === 'target') {
+        const rEl = typeof document !== 'undefined' ? document.getElementById('cal-role') : null;
+        const cEl = typeof document !== 'undefined' ? document.getElementById('cal-company') : null;
+        if (rEl) calDraft.target_role = rEl.value.trim();
+        if (cEl) calDraft.target_company = cEl.value.trim();
+        if (!calDraft.target_role) calDraft.target_role = 'Career Readiness Candidate';
+        if (!calDraft.target_company) calDraft.target_company = 'Personal Target Goal';
+      }
+      if (calStepIdx < steps.length - 1) {
+        _swapCalStepDom(calStepIdx + 1, 'next');
+      } else {
+        _finishCalWizard();
+      }
+    },
+    prevCalStep: () => {
+      if (calStepIdx > 0) {
+        _swapCalStepDom(calStepIdx - 1, 'prev');
+      }
     },
     goCalibration: () => {
       if (typeof window !== 'undefined' && window.location && /^https?:/i.test(window.location.protocol)) {
