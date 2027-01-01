@@ -801,7 +801,7 @@ window.AMPRIORA_BRIDGE = (function () {
     _clearLobbyTimers();
     lobbyInitialized = true;
     lobbyPhase = 0;
-    if (!lobbySelectedRoom) lobbySelectedRoom = _getDefaultBridgeRoomId();
+    if (!lobbyCustomRoom.trim()) lobbySelectedRoom = _getDefaultBridgeRoomId();
 
     const syncLobbyDom = () => {
       if (S && S.get().currentView === 'bridge' && window.AMPRIORA_UI) {
@@ -822,7 +822,7 @@ window.AMPRIORA_BRIDGE = (function () {
       : (st.studentSessions || [])).filter((s) => s.status !== 'Completed');
     const uid = st.currentUser?.id || '101';
     const instantCode = lobbyCustomRoom.trim() || `bridge-${uid}-meet`;
-    if (!lobbySelectedRoom) lobbySelectedRoom = _getDefaultBridgeRoomId();
+    if (!lobbyCustomRoom.trim()) lobbySelectedRoom = _getDefaultBridgeRoomId();
 
     const phaseMeta = [
       { title: 'Joining the AMPRIORA Bridge Meet…', sub: 'Setting up your encrypted 1-on-1 video & screen-share space', pct: 28 },
