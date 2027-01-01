@@ -506,6 +506,7 @@ window.AMPRIORA_BRIDGE = (function () {
           </div>
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <span id="bridge-conn-pill" class="pill ${connectionState === 'connected' ? 'pill-emerald' : 'pill-amber'}">${esc(connectionLabel)}</span>
+            <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.copyRoomCode()" title="Copy Room Code to share" style="color:#e2e8f0; border-color:rgba(148,163,184,0.35);">📋 Copy Code: <span class="mono">${esc(activeSessionId)}</span></button>
             <span id="bridge-call-timer" class="mono amp-bridge-timer">${_formatElapsed((Date.now() - callStartedAt) / 1000)}</span>
             <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.reconnectCall()" style="color:#e2e8f0; border-color:rgba(148,163,184,0.35);">↻ Reconnect</button>
             <button type="button" class="btn btn-sm amp-bridge-leave-top" onclick="AMPRIORA_BRIDGE.closeBridgeRoom()">Leave Call</button>
@@ -874,16 +875,24 @@ window.AMPRIORA_BRIDGE = (function () {
           <div class="amp-bridge-lobby-ready-panel">
             <div class="grid-2" style="gap:14px; text-align:left;">
               <div>
-                <label class="field-label">Choose Session or Instant Room</label>
+                <label class="field-label">1. Choose Session or Instant Room</label>
                 <select class="select" id="bridge-lobby-room-select" onchange="AMPRIORA_BRIDGE.setLobbyRoom(this.value)">
                   ${sessions.map((s) => `<option value="${esc(s.id)}" ${lobbySelectedRoom === s.id ? 'selected' : ''}>${esc(s.topic || '1-on-1 Session')} (${esc(s.mentorName || s.student || s.time || s.status)})</option>`).join('')}
                   <option value="${esc(instantCode)}" ${!sessions.some((s) => s.id === lobbySelectedRoom) ? 'selected' : ''}>Instant 1-on-1 Bridge Room (${esc(instantCode)})</option>
                 </select>
+                <div style="font-size:0.76rem; color:var(--ink-muted); margin-top:5px;">
+                  ${sessions.length ? 'Scheduled mentor sessions appear here automatically — no room code needed.' : 'AMPRIORA automatically creates an Instant Room Code for you (`' + esc(instantCode) + '`).'}
+                </div>
               </div>
               <div>
-                <label class="field-label">Or Enter / Share Custom Bridge Room Code</label>
-                <div style="display:flex; gap:8px;">
-                  <input class="input" id="bridge-lobby-custom-code" value="${esc(lobbyCustomRoom)}" placeholder="e.g. bridge-team-101" oninput="AMPRIORA_BRIDGE.setLobbyCustomCode(this.value)" />
+                <label class="field-label">2. Join or Share Room Code (Optional)</label>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <input class="input" id="bridge-lobby-custom-code" style="flex:1; min-width:160px;" value="${esc(lobbyCustomRoom)}" placeholder="Paste friend/mentor code or leave blank" oninput="AMPRIORA_BRIDGE.setLobbyCustomCode(this.value)" />
+                  <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.generateRoomCode()">✨ New Code</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.copyRoomCode()">📋 Copy</button>
+                </div>
+                <div style="font-size:0.76rem; color:var(--ink-muted); margin-top:5px;">
+                  Active Room Code: <strong class="mono">${esc(lobbySelectedRoom || instantCode)}</strong> — copy &amp; send this to the other person to meet in the same room.
                 </div>
               </div>
             </div>
@@ -912,13 +921,33 @@ window.AMPRIORA_BRIDGE = (function () {
 
   function setLobbyRoom(val) {
     lobbySelectedRoom = String(val || '').trim() || _getDefaultBridgeRoomId();
+    window.AMPRIORA_UI?.render();
   }
 
   function setLobbyCustomCode(val) {
     lobbyCustomRoom = String(val || '').trim();
     if (lobbyCustomRoom) {
       lobbySelectedRoom = lobbyCustomRoom.startsWith('bridge-') ? lobbyCustomRoom : `bridge-${lobbyCustomRoom}`;
+    } else {
+      lobbySelectedRoom = _getDefaultBridgeRoomId();
     }
+  }
+
+  function generateRoomCode() {
+    const code = `bridge-${Math.random().toString(36).slice(2, 6)}-${Math.random().toString(36).slice(2, 6)}`;
+    lobbyCustomRoom = code;
+    lobbySelectedRoom = code;
+    window.AMPRIORA_UI?.render();
+    copyRoomCode();
+  }
+
+  function copyRoomCode() {
+    const code = activeSessionId || lobbyCustomRoom.trim() || lobbySelectedRoom || _getDefaultBridgeRoomId();
+    if (!code) return;
+    try {
+      navigator.clipboard?.writeText?.(code).catch(() => {});
+    } catch (_) {}
+    if (window.AMPRIORA_UI) window.AMPRIORA_UI.toast(`Copied Room Code: ${code}`);
   }
 
   function toggleLobbyMic() {
@@ -966,6 +995,8 @@ window.AMPRIORA_BRIDGE = (function () {
     startLobbySequence,
     setLobbyRoom,
     setLobbyCustomCode,
+    generateRoomCode,
+    copyRoomCode,
     toggleLobbyMic,
     toggleLobbyCam,
     joinFromLobby,
