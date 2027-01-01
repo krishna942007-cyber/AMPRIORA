@@ -1165,7 +1165,7 @@ window.AMPRIORA_UI = (function () {
           </div>
           <div>
             <label class="field-label">Official / Work Email</label>
-            <input class="input" id="rsu-email" type="email" value="${esc(signupDraft.email)}" placeholder="talent@company.com" autocomplete="off" required
+            <input class="input" id="rsu-email" name="amp_rsu_email_new" type="email" value="${esc(signupDraft.email)}" placeholder="talent@company.com" autocomplete="off" readonly onfocus="this.removeAttribute('readonly');" onpointerdown="this.removeAttribute('readonly');" required
               oninput="AMPRIORA_UI.updateDraftField('email', this.value)" />
           </div>
           ${renderEmailOtpBlock('rsu', signupDraft.otpVerifiedEmail, signupDraft.email, Boolean(signupDraft.otpToken))}
@@ -1190,7 +1190,7 @@ window.AMPRIORA_UI = (function () {
               <label class="field-label">Password</label>
               <span class="mono" style="font-size:0.72rem; color:#6ee7b7;">${pwStrength}</span>
             </div>
-            <input class="input" id="rsu-pass" type="password" value="${esc(signupDraft.password)}" placeholder="Minimum 6 characters" minlength="6" autocomplete="new-password" required
+            <input class="input" id="rsu-pass" name="amp_rsu_pass_new" type="password" value="${esc(signupDraft.password)}" placeholder="Minimum 6 characters" minlength="6" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly');" onpointerdown="this.removeAttribute('readonly');" required
               oninput="AMPRIORA_UI.updateDraftField('password', this.value)" />
           </div>
           <label style="display:flex; align-items:flex-start; gap:9px; font-size:0.78rem; line-height:1.45; color:rgba(226,232,240,0.82); cursor:pointer;">
@@ -1229,7 +1229,7 @@ window.AMPRIORA_UI = (function () {
           </div>
           <div>
             <label class="field-label">Mentor Email</label>
-            <input class="input" id="msu-email" type="email" value="${esc(signupDraft.email)}" placeholder="mentor@organization.com" autocomplete="off" required
+            <input class="input" id="msu-email" name="amp_msu_email_new" type="email" value="${esc(signupDraft.email)}" placeholder="mentor@organization.com" autocomplete="off" readonly onfocus="this.removeAttribute('readonly');" onpointerdown="this.removeAttribute('readonly');" required
               oninput="AMPRIORA_UI.updateDraftField('email', this.value)" />
           </div>
           ${renderEmailOtpBlock('msu', signupDraft.otpVerifiedEmail, signupDraft.email, Boolean(signupDraft.otpToken))}
@@ -1258,7 +1258,7 @@ window.AMPRIORA_UI = (function () {
               <label class="field-label">Password</label>
               <span class="mono" style="font-size:0.72rem; color:#6ee7b7;">${pwStrength}</span>
             </div>
-            <input class="input" id="msu-pass" type="password" value="${esc(signupDraft.password)}" placeholder="Minimum 6 characters" minlength="6" autocomplete="new-password" required
+            <input class="input" id="msu-pass" name="amp_msu_pass_new" type="password" value="${esc(signupDraft.password)}" placeholder="Minimum 6 characters" minlength="6" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly');" onpointerdown="this.removeAttribute('readonly');" required
               oninput="AMPRIORA_UI.updateDraftField('password', this.value)" />
           </div>
           <label style="display:flex; align-items:flex-start; gap:9px; font-size:0.78rem; line-height:1.45; color:rgba(226,232,240,0.82); cursor:pointer;">
@@ -1274,22 +1274,22 @@ window.AMPRIORA_UI = (function () {
         <h1 style="font-size:1.72rem; margin-bottom:6px;">Create your AMPRIORA account</h1>
         <p style="color:rgba(226,232,240,0.75); font-size:0.88rem; margin-bottom:18px;">Build your profile and dream-company roadmap.</p>
 
-        <form id="signup-step1-form" style="display:flex; flex-direction:column; gap:14px;">
+        <form id="signup-step1-form" style="display:flex; flex-direction:column; gap:14px;" autocomplete="off">
           <div class="grid-2" style="gap:14px;">
             <div>
               <label class="field-label">Full Name</label>
-              <input class="input" id="su-name" value="${esc(signupDraft.name)}" placeholder="e.g. Ananya Verma" required
+              <input class="input" id="su-name" name="amp_su_name_new" value="${esc(signupDraft.name)}" placeholder="e.g. Ananya Verma" autocomplete="off" required
                 oninput="AMPRIORA_UI.updateDraftField('name', this.value)" />
             </div>
             <div>
               <label class="field-label">College · Grad Year</label>
-              <input class="input" id="su-uni" value="${esc(signupDraft.university)}" placeholder="e.g. Delhi University · Class of 2027" autocomplete="off" required
+              <input class="input" id="su-uni" name="amp_su_uni_new" value="${esc(signupDraft.university)}" placeholder="e.g. Delhi University · Class of 2027" autocomplete="off" required
                 oninput="AMPRIORA_UI.updateDraftField('university', this.value)" />
             </div>
           </div>
           <div>
             <label class="field-label">Student Email</label>
-            <input class="input" id="su-email" type="email" value="${esc(signupDraft.email)}" placeholder="ananya@iitb.ac.in" required
+            <input class="input" id="su-email" name="amp_su_email_new" type="email" value="${esc(signupDraft.email)}" placeholder="ananya@iitb.ac.in" autocomplete="off" readonly onfocus="this.removeAttribute('readonly');" onpointerdown="this.removeAttribute('readonly');" required
               oninput="AMPRIORA_UI.updateDraftField('email', this.value)" />
           </div>
           ${renderEmailOtpBlock('su', signupDraft.otpVerifiedEmail, signupDraft.email, Boolean(signupDraft.otpToken))}
@@ -1298,7 +1298,7 @@ window.AMPRIORA_UI = (function () {
               <label class="field-label">Password</label>
               <span class="mono" style="font-size:0.72rem; color:#6ee7b7;">${pwStrength}</span>
             </div>
-            <input class="input" id="su-pass" type="password" value="${esc(signupDraft.password)}" placeholder="Minimum 6 characters" minlength="6" required
+            <input class="input" id="su-pass" name="amp_su_pass_new" type="password" value="${esc(signupDraft.password)}" placeholder="Minimum 6 characters" minlength="6" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly');" onpointerdown="this.removeAttribute('readonly');" required
               oninput="AMPRIORA_UI.updateDraftField('password', this.value)" />
           </div>
           <label style="display:flex; align-items:flex-start; gap:9px; font-size:0.78rem; line-height:1.45; color:rgba(226,232,240,0.82); cursor:pointer;">
@@ -5860,6 +5860,12 @@ ${gapLines}
     signupDraft.role = role === 'mentor' || role === 'recruiter' ? role : 'student';
     signupDraft.step = 1;
     signupDraft.mode = 'choose';
+    signupDraft.name = '';
+    signupDraft.university = '';
+    signupDraft.email = '';
+    signupDraft.password = '';
+    signupDraft.otpToken = '';
+    signupDraft.otpVerifiedEmail = '';
     animateAuthRise = true;
     S.setPublicPage('signup');
   }
