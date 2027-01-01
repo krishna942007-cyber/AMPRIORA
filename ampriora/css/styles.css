@@ -5383,3 +5383,67 @@ body.amp-portal-shielded #modal-root {
     grid-template-columns: 1fr;
   }
 }
+
+.amp-bridge-remote-stage.is-screenshare {
+  background: #000000;
+}
+
+.amp-bridge-remote-stage.is-screenshare video {
+  object-fit: contain;
+  background: #000000;
+}
+
+.amp-bridge-local-pip.is-presenting {
+  border-color: rgba(16, 185, 129, 0.75);
+  background: linear-gradient(135deg, #064e3b, #0f172a);
+}
+
+.amp-bridge-local-pip.is-presenting .amp-bridge-local-fallback {
+  width: auto;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  background: rgba(16, 185, 129, 0.25);
+  color: #a7f3d0;
+}
+
+.amp-bridge-screen-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #a7f3d0;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.amp-bridge-admit-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.amp-bridge-admit-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: rgba(30, 41, 59, 0.96);
+  border: 1px solid rgba(59, 130, 246, 0.6);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+.amp-bridge-waiting-screen {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}

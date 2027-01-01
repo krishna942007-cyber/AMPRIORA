@@ -1,13 +1,14 @@
 /**
- * AMPRIORA Bridge — Built-in 1-on-1 Video Call, Screen Share & Live Chat Platform
+ * AMPRIORA Bridge — Built-in 1-on-1 Video Call, Host Admit Room, Screen Share & Live Chat
  * Works identically for every user (Student, Mentor, Recruiter, Admin):
- * - System generates a shareable AMPRIORA Bridge meeting link (?bridge=<room_id>)
- * - Pre-join prompts user to enter their Display Name (only that name is shown in the call)
- * - Smooth animated "Joining Meeting..." transition when clicking Join Now
+ * - Every new meeting automatically generates a brand-new unique AMPRIORA Bridge URL
+ * - Host admits or denies guests via a Google Meet-style Waiting Room before entry
+ * - Screen sharing hides self-capture loop, re-negotiates when cam is off, and scales cleanly
  */
 window.AMPRIORA_BRIDGE = (function () {
   const S = window.AMPRIORA_STATE;
   const PENDING_BRIDGE_KEY = 'ampriora_pending_bridge';
+  const createdHostRooms = new Set();
 
   let activeSessionId = '';
   let localClientId = '';
@@ -16,6 +17,11 @@ window.AMPRIORA_BRIDGE = (function () {
   let remoteDisplayName = '';
   let roomSession = null;
   let iceServers = [{ urls: ['stun:stun.l.google.com:19302'] }];
+
+  let isHost = false;
+  let accessStatus = 'admitted'; // 'admitted' | 'waiting' | 'denied'
+  let waitingPeers = [];
+  let knockSent = false;
 
   let localStream = null;
   let screenStream = null;
@@ -36,22 +42,21 @@ window.AMPRIORA_BRIDGE = (function () {
   let sideOpen = true;
   let unreadChat = 0;
   let connectionLabel = 'Connecting to AMPRIORA Bridge…';
-  let connectionState = 'connecting'; // 'connecting' | 'waiting' | 'connected' | 'error'
+  let connectionState = 'connecting';
   let mediaNotice = '';
   let chatMessages = [];
   let remoteMediaState = { mic: true, cam: true, screen: false };
 
-  // Pre-join lobby state (unified for all roles)
+  // Simplified pre-join lobby state
   let lobbyTimer1 = null;
   let lobbyTimer2 = null;
   let lobbyTimer3 = null;
   let joinAnimTimer = null;
-  let lobbyPhase = 0; // 0 -> 1 -> 2 -> 3 (Ready)
+  let lobbyPhase = 0;
   let lobbyInitialized = false;
-  let lobbyCustomRoom = '';
   let lobbySelectedRoom = '';
+  let lobbyIsInvitedRoom = false;
   let lobbyDisplayName = '';
-  let lobbyShowCustomInput = false;
   let lobbyPreMic = true;
   let lobbyPreCam = true;
   let isJoiningTransition = false;
@@ -84,22 +89,17 @@ window.AMPRIORA_BRIDGE = (function () {
     return h;
   }
 
-  function _parseRoomFromInput(raw) {
-    const clean = String(raw || '').trim();
-    if (!clean) return '';
-    try {
-      if (/^https?:\/\//i.test(clean) || clean.includes('?bridge=')) {
-        const u = new URL(clean.startsWith('http') ? clean : `https://ampriora.local/${clean.replace(/^\/+/, '')}`);
-        const param = u.searchParams.get('bridge');
-        if (param) return param.trim();
-      }
-    } catch (_) {}
-    if (clean.startsWith('ms-') || clean.startsWith('bridge-')) return clean;
-    return `bridge-${clean}`;
+  function _generateFreshRoomId() {
+    const randA = Math.random().toString(36).slice(2, 6);
+    const randB = Math.random().toString(36).slice(2, 6);
+    const stamp = Date.now().toString(36).slice(-4);
+    const id = `bridge-${randA}-${randB}${stamp}`;
+    createdHostRooms.add(id);
+    return id;
   }
 
   function buildMeetingLink(roomId) {
-    const cleanId = String(roomId || '').trim() || _getDefaultBridgeRoomId();
+    const cleanId = String(roomId || '').trim() || lobbySelectedRoom || _generateFreshRoomId();
     const baseOrigin =
       typeof window !== 'undefined' && window.location && /^https?:/i.test(window.location.protocol)
         ? window.location.origin
@@ -108,12 +108,12 @@ window.AMPRIORA_BRIDGE = (function () {
   }
 
   function copyMeetingLink(roomId = '') {
-    const targetId = String(roomId || activeSessionId || lobbySelectedRoom || _getDefaultBridgeRoomId()).trim();
+    const targetId = String(roomId || activeSessionId || lobbySelectedRoom || _generateFreshRoomId()).trim();
     const link = buildMeetingLink(targetId);
     try {
       navigator.clipboard?.writeText?.(link).catch(() => {});
     } catch (_) {}
-    if (window.AMPRIORA_UI) window.AMPRIORA_UI.toast('AMPRIORA Bridge meeting link copied!');
+    if (window.AMPRIORA_UI) window.AMPRIORA_UI.toast('New AMPRIORA Bridge link copied! Share it to invite participants.');
     return link;
   }
 
@@ -123,15 +123,13 @@ window.AMPRIORA_BRIDGE = (function () {
     const msg = `Here is your AMPRIORA Bridge link for "${topic || '1-on-1 Session'}": ${link}`;
     if (S && typeof S.startDirectChat === 'function' && typeof S.sendChatMessage === 'function') {
       const thread = S.startDirectChat(cleanStudent, 'AMPRIORA Participant', '#2563EB');
-      if (thread && thread.id) {
-        S.sendChatMessage(thread.id, msg);
-      }
+      if (thread && thread.id) S.sendChatMessage(thread.id, msg);
     }
     try {
       navigator.clipboard?.writeText?.(link).catch(() => {});
     } catch (_) {}
     if (window.AMPRIORA_UI) {
-      window.AMPRIORA_UI.toast(`Meeting link sent to ${cleanStudent} in Messages & copied to clipboard!`);
+      window.AMPRIORA_UI.toast(`Meeting link sent to ${cleanStudent} in Messages & copied!`);
     }
   }
 
@@ -210,12 +208,41 @@ window.AMPRIORA_BRIDGE = (function () {
     const localVid = document.getElementById('bridge-local-video');
     const remoteVid = document.getElementById('bridge-remote-video');
     if (localVid) {
-      const targetLocal = screenSharing && screenStream ? screenStream : localStream;
+      // Never render screenStream back into the same tab (prevents infinity-mirror multiple screens)
+      const targetLocal = screenSharing ? null : localStream;
       if (localVid.srcObject !== targetLocal) localVid.srcObject = targetLocal || null;
     }
     if (remoteVid && remoteVid.srcObject !== remoteStream) {
       remoteVid.srcObject = remoteStream || null;
     }
+  }
+
+  function _syncAdmitDockDom() {
+    if (typeof document === 'undefined') return;
+    const dock = document.getElementById('bridge-admit-dock');
+    if (!dock) return;
+    if (!isHost || !waitingPeers.length) {
+      dock.innerHTML = '';
+      dock.style.display = 'none';
+      return;
+    }
+    dock.style.display = 'flex';
+    dock.innerHTML = waitingPeers
+      .map(
+        (wp) => `
+      <div class="amp-bridge-admit-card">
+        <div>
+          <span class="pill pill-accent" style="font-size:0.68rem;">Waiting to Join</span>
+          <strong style="color:#ffffff; margin-left:8px; font-size:0.94rem;">${esc(wp.name || 'Participant')} wants to join this meeting</strong>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.admitGuest('${esc(wp.client_id)}', 'deny')" style="color:#fecaca; border-color:rgba(239,68,68,0.5);">Deny ✕</button>
+          <button type="button" class="btn btn-lime btn-sm" onclick="AMPRIORA_BRIDGE.admitGuest('${esc(wp.client_id)}', 'admit')">Admit ✓</button>
+        </div>
+      </div>
+    `
+      )
+      .join('');
   }
 
   function _syncStatusDom() {
@@ -227,6 +254,7 @@ window.AMPRIORA_BRIDGE = (function () {
     const avatarEl = document.getElementById('bridge-remote-avatar');
     const remoteWrap = document.getElementById('bridge-remote-stage');
     const shownRemote = remoteDisplayName || 'Waiting for participant…';
+
     if (statusEl) {
       statusEl.textContent = connectionLabel;
       statusEl.className = `pill ${connectionState === 'connected' ? 'pill-emerald' : connectionState === 'error' ? 'pill-coral' : 'pill-amber'}`;
@@ -239,14 +267,18 @@ window.AMPRIORA_BRIDGE = (function () {
     if (pairEl) {
       pairEl.textContent = remoteDisplayName
         ? `${localDisplayName}  ↔  ${remoteDisplayName}`
-        : `${localDisplayName}  ·  Waiting in Private Room`;
+        : `${localDisplayName}  ·  ${isHost ? 'Host · Waiting in Private Room' : 'In Private Room'}`;
     }
     if (remoteWrap) {
-      const hasRemoteVid = Boolean(
-        remoteStream && remoteStream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled) && (remoteMediaState.cam || remoteMediaState.screen)
+      const hasLiveRemoteTrack = Boolean(
+        remoteStream && remoteStream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled)
       );
-      remoteWrap.classList.toggle('has-video', hasRemoteVid);
+      const isPresenting = Boolean(remoteMediaState.screen && hasLiveRemoteTrack);
+      const hasVisibleVideo = Boolean(hasLiveRemoteTrack && (remoteMediaState.cam || remoteMediaState.screen));
+      remoteWrap.classList.toggle('has-video', hasVisibleVideo);
+      remoteWrap.classList.toggle('is-screenshare', isPresenting);
     }
+    _syncAdmitDockDom();
     _attachVideosToDom();
   }
 
@@ -388,8 +420,18 @@ window.AMPRIORA_BRIDGE = (function () {
     return peerConn;
   }
 
+  async function _renegotiateOffer() {
+    if (!peerConn || !remoteClientId) return;
+    try {
+      const offer = await peerConn.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
+      await peerConn.setLocalDescription(offer);
+      _sendSignal('offer', { sdp: peerConn.localDescription }, remoteClientId);
+    } catch (_) {}
+  }
+
   async function _startNegotiationWith(peer) {
     if (!peer || !peer.client_id || peer.client_id === localClientId) return;
+    if (accessStatus !== 'admitted') return;
     remoteClientId = peer.client_id;
     remoteDisplayName = String(peer.display_name || peer.name || remoteDisplayName || 'Participant').trim();
     connectionLabel = `${remoteDisplayName} joined`;
@@ -407,6 +449,17 @@ window.AMPRIORA_BRIDGE = (function () {
     } catch (_) {}
   }
 
+  async function _enterAdmittedCall() {
+    accessStatus = 'admitted';
+    connectionState = 'waiting';
+    connectionLabel = 'Waiting for participant…';
+    await _startLocalMedia();
+    _renderBridgeOverlay();
+    _sendSignal('peer-joined', { name: localDisplayName, display_name: localDisplayName });
+    if (durationTimer) clearInterval(durationTimer);
+    durationTimer = setInterval(_syncStatusDom, 1000);
+  }
+
   async function _handleSignalEvent(ev) {
     if (!ev || ev.sender_client_id === localClientId) return;
     if (ev.seq && ev.seq > lastSeq) lastSeq = ev.seq;
@@ -414,6 +467,27 @@ window.AMPRIORA_BRIDGE = (function () {
     const sigType = ev.signal_type;
     const p = ev.payload || {};
     const senderShownName = String(p.display_name || ev.sender_name || p.sender || 'Participant').trim();
+
+    if (sigType === 'join-request' && isHost) {
+      const reqCid = p.client_id || ev.sender_client_id;
+      if (reqCid && !waitingPeers.some((w) => w.client_id === reqCid)) {
+        waitingPeers.push({ client_id: reqCid, name: senderShownName });
+        _syncAdmitDockDom();
+      }
+      return;
+    }
+
+    if (sigType === 'admit-decision') {
+      if (p.decision === 'admit' && accessStatus !== 'admitted') {
+        await _enterAdmittedCall();
+      } else if (p.decision === 'deny') {
+        accessStatus = 'denied';
+        _renderBridgeOverlay();
+      }
+      return;
+    }
+
+    if (accessStatus !== 'admitted') return;
 
     if (sigType === 'peer-joined') {
       await _startNegotiationWith({
@@ -435,11 +509,7 @@ window.AMPRIORA_BRIDGE = (function () {
     }
 
     if (sigType === 'chat') {
-      _appendChatMessage({
-        sender: senderShownName,
-        text: p.text || '',
-        time: p.time || ''
-      });
+      _appendChatMessage({ sender: senderShownName, text: p.text || '', time: p.time || '' });
       return;
     }
 
@@ -510,7 +580,7 @@ window.AMPRIORA_BRIDGE = (function () {
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = setInterval(async () => {
       if (!activeSessionId) return;
-      if (wsConn && wsConn.readyState === 1) return;
+      if (wsConn && wsConn.readyState === 1 && accessStatus === 'admitted' && !isHost) return;
       const base = _getApiBase();
       if (!base || typeof fetch !== 'function') return;
       try {
@@ -520,38 +590,53 @@ window.AMPRIORA_BRIDGE = (function () {
         );
         if (!res.ok) return;
         const data = await res.json();
-        if (typeof data.latest_seq === 'number' && data.latest_seq > lastSeq) {
-          lastSeq = data.latest_seq;
+        if (typeof data.latest_seq === 'number' && data.latest_seq > lastSeq) lastSeq = data.latest_seq;
+        if (isHost && Array.isArray(data.waiting_peers)) {
+          waitingPeers = data.waiting_peers;
+          _syncAdmitDockDom();
+        }
+        if (!isHost && data.access_status === 'admitted' && accessStatus !== 'admitted') {
+          await _enterAdmittedCall();
+        } else if (!isHost && data.access_status === 'denied' && accessStatus !== 'denied') {
+          accessStatus = 'denied';
+          _renderBridgeOverlay();
+          return;
         }
         const events = Array.isArray(data.events) ? data.events : [];
         for (const ev of events) {
           await _handleSignalEvent(ev);
         }
-        if (!remoteClientId && Array.isArray(data.peers)) {
+        if (accessStatus === 'admitted' && !remoteClientId && Array.isArray(data.peers)) {
           const other = data.peers.find((p) => p.client_id !== localClientId);
           if (other) await _startNegotiationWith(other);
         }
       } catch (_) {}
-    }, 1400);
+    }, 1300);
   }
 
-  function _connectSignaling() {
+  function _connectSignaling(asHostFlag = false) {
     const base = _getApiBase();
     const tok = _getToken();
     _startPollingFallback();
     if (!base || !tok || typeof WebSocket === 'undefined') return;
 
     const wsBase = base.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
-    const wsUrl = `${wsBase}/live/ws/${encodeURIComponent(activeSessionId)}?token=${encodeURIComponent(tok)}&client_id=${encodeURIComponent(localClientId)}&display_name=${encodeURIComponent(localDisplayName)}`;
+    const wsUrl = `${wsBase}/live/ws/${encodeURIComponent(activeSessionId)}?token=${encodeURIComponent(tok)}&client_id=${encodeURIComponent(localClientId)}&display_name=${encodeURIComponent(localDisplayName)}&as_host=${asHostFlag ? 1 : 0}`;
     try {
       wsConn = new WebSocket(wsUrl);
       wsConn.onmessage = async (msgEv) => {
         try {
           const msg = JSON.parse(msgEv.data || '{}');
-          if (msg.type === 'welcome' && Array.isArray(msg.peers)) {
+          if (msg.waiting_peers && isHost) {
+            waitingPeers = msg.waiting_peers;
+            _syncAdmitDockDom();
+          }
+          if (msg.type === 'welcome') {
             if (typeof msg.latest_seq === 'number' && msg.latest_seq > lastSeq) lastSeq = msg.latest_seq;
-            const other = msg.peers.find((p) => p.client_id !== localClientId);
-            if (other) await _startNegotiationWith(other);
+            if (msg.access_status === 'admitted' && accessStatus === 'admitted' && Array.isArray(msg.peers)) {
+              const other = msg.peers.find((p) => p.client_id !== localClientId);
+              if (other) await _startNegotiationWith(other);
+            }
           } else if (msg.type === 'signal' && msg.event) {
             await _handleSignalEvent(msg.event);
           }
@@ -564,10 +649,35 @@ window.AMPRIORA_BRIDGE = (function () {
         if (wsConn && wsConn.readyState === 1) {
           try { wsConn.send(JSON.stringify({ signal_type: 'ping', display_name: localDisplayName })); } catch (_) {}
         }
-      }, 18000);
+      }, 16000);
     } catch (_) {
       wsConn = null;
     }
+  }
+
+  async function admitGuest(targetClientId, decision = 'admit') {
+    if (!activeSessionId || !isHost || !targetClientId) return;
+    waitingPeers = waitingPeers.filter((w) => w.client_id !== targetClientId);
+    _syncAdmitDockDom();
+    const base = _getApiBase();
+    if (!base || typeof fetch !== 'function') return;
+    try {
+      const res = await fetch(`${base}/live/${encodeURIComponent(activeSessionId)}/admit`, {
+        method: 'POST',
+        headers: _headers(),
+        body: JSON.stringify({ client_id: localClientId, target_client_id: targetClientId, decision })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.waiting_peers)) {
+          waitingPeers = data.waiting_peers;
+          _syncAdmitDockDom();
+        }
+      }
+      if (window.AMPRIORA_UI) {
+        window.AMPRIORA_UI.toast(decision === 'admit' ? 'Participant admitted to the meeting!' : 'Join request denied.');
+      }
+    } catch (_) {}
   }
 
   function _renderBridgeOverlay() {
@@ -579,17 +689,50 @@ window.AMPRIORA_BRIDGE = (function () {
       overlay.className = 'amp-bridge-overlay';
       document.body.appendChild(overlay);
     }
+
     const st = S ? S.get() : {};
     const meRole = String(st.authRole || st.currentUser?.role || 'student').toLowerCase();
     const isMentor = meRole === 'mentor' || meRole === 'admin';
     const topicTitle = roomSession?.topic || 'AMPRIORA Bridge 1-on-1 Live Meet';
     const shownMe = localDisplayName || 'Guest';
 
+    if (accessStatus === 'waiting' || accessStatus === 'denied') {
+      const denied = accessStatus === 'denied';
+      overlay.innerHTML = `
+        <div class="amp-bridge-waiting-screen">
+          <div class="amp-bridge-joining-card">
+            <div class="amp-bridge-orbit" aria-hidden="true">
+              <span class="amp-bridge-ring r1"></span>
+              <span class="amp-bridge-ring r2"></span>
+              <div class="amp-bridge-core">${denied ? '✕' : '⏳'}</div>
+            </div>
+            <span class="pill ${denied ? 'pill-coral' : 'pill-accent'}" style="margin-bottom:10px;">
+              ${denied ? 'Entry Declined' : 'Waiting for Host Approval'}
+            </span>
+            <h2 style="font-size:1.5rem; color:#ffffff; margin:0 0 8px;">
+              ${denied ? 'Host Declined Join Request' : 'Asking Host to Let You In…'}
+            </h2>
+            <p style="font-size:0.94rem; color:#cbd5e1; margin:0 0 18px;">
+              ${
+                denied
+                  ? 'The meeting host did not admit your request to enter this room.'
+                  : `You are waiting as <strong>${esc(shownMe)}</strong>. You will enter automatically once the host clicks <strong>Admit</strong>.`
+              }
+            </p>
+            <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.closeBridgeRoom()" style="color:#f8fafc; border-color:rgba(255,255,255,0.35);">
+              ${denied ? '← Back to AMPRIORA' : 'Cancel & Leave'}
+            </button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
     overlay.innerHTML = `
       <div class="amp-bridge-shell">
         <header class="amp-bridge-topbar">
           <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-            <span class="pill pill-accent" style="font-weight:800; font-size:0.8rem;">AMPRIORA Bridge</span>
+            <span class="pill pill-accent" style="font-weight:800; font-size:0.8rem;">AMPRIORA Bridge${isHost ? ' · Host' : ''}</span>
             <div>
               <div style="font-weight:800; font-size:1.05rem; color:#ffffff;">${esc(topicTitle)}</div>
               <div id="bridge-pair-names" style="font-size:0.84rem; color:#cbd5e1; font-weight:600;">${esc(shownMe)} · Waiting in Private Room</div>
@@ -597,12 +740,23 @@ window.AMPRIORA_BRIDGE = (function () {
           </div>
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <span id="bridge-conn-pill" class="pill ${connectionState === 'connected' ? 'pill-emerald' : 'pill-amber'}">${esc(connectionLabel)}</span>
-            <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.copyMeetingLink()" style="color:#f8fafc; border-color:rgba(255,255,255,0.35); background:rgba(255,255,255,0.08);">📋 Copy Link</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.copyMeetingLink()" style="color:#f8fafc; border-color:rgba(255,255,255,0.35); background:rgba(255,255,255,0.08);">📋 Copy Meeting Link</button>
             <span id="bridge-call-timer" class="mono amp-bridge-timer">${_formatElapsed((Date.now() - callStartedAt) / 1000)}</span>
             <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.reconnectCall()" style="color:#f8fafc; border-color:rgba(255,255,255,0.35); background:rgba(255,255,255,0.08);">↻ Reconnect</button>
             <button type="button" class="btn btn-sm amp-bridge-leave-top" onclick="AMPRIORA_BRIDGE.closeBridgeRoom()">Leave Call</button>
           </div>
         </header>
+
+        <div id="bridge-admit-dock" class="amp-bridge-admit-dock" style="display:none;"></div>
+
+        ${
+          screenSharing
+            ? `<div class="amp-bridge-screen-banner">
+                <span>🖥 You are currently sharing your screen — keep your presentation window visible cleanly without stacking mirrors.</span>
+                <button type="button" class="btn btn-sm" onclick="AMPRIORA_BRIDGE.toggleScreenShare()" style="background:#dc2626; color:#fff; border:none;">Stop Presenting</button>
+              </div>`
+            : ''
+        }
 
         ${mediaNotice ? `<div class="amp-bridge-notice">${esc(mediaNotice)}</div>` : ''}
 
@@ -613,12 +767,14 @@ window.AMPRIORA_BRIDGE = (function () {
               <div class="amp-bridge-avatar-fallback">
                 <div id="bridge-remote-avatar" class="amp-bridge-avatar-circle">${esc((remoteDisplayName || 'AB').slice(0, 2).toUpperCase())}</div>
                 <div id="bridge-remote-name" style="font-weight:800; font-size:1.25rem; color:#ffffff; margin-top:12px;">${esc(remoteDisplayName || 'Waiting for participant to join…')}</div>
-                <div style="font-size:0.88rem; color:#cbd5e1; margin-top:6px;">Share your AMPRIORA Bridge link so they can join you here.</div>
+                <div style="font-size:0.88rem; color:#cbd5e1; margin-top:6px;">
+                  ${isHost ? 'Share your AMPRIORA Bridge link — guests will appear here for you to Admit.' : 'Waiting for participant video stream…'}
+                </div>
               </div>
-              <div class="amp-bridge-local-pip ${camEnabled || screenSharing ? 'has-video' : ''}">
+              <div class="amp-bridge-local-pip ${screenSharing ? 'is-presenting' : camEnabled ? 'has-video' : ''}">
                 <video id="bridge-local-video" autoplay muted playsinline></video>
-                <div class="amp-bridge-local-fallback">${esc(shownMe.slice(0, 2).toUpperCase())}</div>
-                <span class="amp-bridge-pip-tag">${esc(shownMe)} (You)${screenSharing ? ' · Screen' : ''}</span>
+                <div class="amp-bridge-local-fallback">${screenSharing ? '🖥 Presenting' : esc(shownMe.slice(0, 2).toUpperCase())}</div>
+                <span class="amp-bridge-pip-tag">${esc(shownMe)} (You)</span>
               </div>
             </div>
 
@@ -655,7 +811,7 @@ window.AMPRIORA_BRIDGE = (function () {
                 <button type="submit" class="btn btn-primary btn-sm">Send</button>
               </form>
               ${
-                isMentor
+                isMentor && activeSessionId && !activeSessionId.startsWith('bridge-')
                   ? `
                 <div class="amp-bridge-mentor-box">
                   <div style="font-size:0.8rem; font-weight:700; color:#ffffff; margin-bottom:6px;">Session Feedback (Optional)</div>
@@ -726,8 +882,14 @@ window.AMPRIORA_BRIDGE = (function () {
     chatMessages = [];
     unreadChat = 0;
     sideOpen = true;
+    waitingPeers = [];
+    knockSent = false;
+
+    const asHostFlag = createdHostRooms.has(activeSessionId) && !lobbyIsInvitedRoom;
+    isHost = asHostFlag || !activeSessionId.startsWith('bridge-') && (st.authRole === 'mentor' || st.authRole === 'admin');
+    accessStatus = isHost ? 'admitted' : 'waiting';
     connectionState = 'waiting';
-    connectionLabel = 'Waiting for participant…';
+    connectionLabel = isHost ? 'Waiting for participant…' : 'Requesting Host Admission…';
 
     const localSessionMatch = (st.mentorData?.sessions || []).find((s) => s.id === activeSessionId)
       || (st.studentSessions || []).find((s) => s.id === activeSessionId);
@@ -743,13 +905,16 @@ window.AMPRIORA_BRIDGE = (function () {
     const base = _getApiBase();
     if (base && typeof fetch === 'function') {
       try {
-        const res = await fetch(`${base}/live/${encodeURIComponent(activeSessionId)}/config`, { headers: _headers() });
+        const res = await fetch(
+          `${base}/live/${encodeURIComponent(activeSessionId)}/config?client_id=${encodeURIComponent(localClientId)}&as_host=${asHostFlag ? 1 : 0}`,
+          { headers: _headers() }
+        );
         if (res.status === 403 || res.status === 404) {
           const errData = await res.json().catch(() => ({}));
+          accessStatus = 'denied';
           connectionState = 'error';
           connectionLabel = errData.detail || 'Access denied for this room.';
-          _syncStatusDom();
-          if (window.AMPRIORA_UI) window.AMPRIORA_UI.toast(connectionLabel);
+          _renderBridgeOverlay();
           return;
         }
         if (res.ok) {
@@ -757,18 +922,28 @@ window.AMPRIORA_BRIDGE = (function () {
           if (cfg.session) roomSession = cfg.session;
           if (Array.isArray(cfg.ice_servers) && cfg.ice_servers.length) iceServers = cfg.ice_servers;
           if (typeof cfg.latest_seq === 'number') lastSeq = cfg.latest_seq;
-          _renderBridgeOverlay();
+          isHost = Boolean(cfg.is_host);
+          accessStatus = cfg.access_status || (isHost ? 'admitted' : 'waiting');
+          if (isHost && Array.isArray(cfg.waiting_peers)) waitingPeers = cfg.waiting_peers;
         }
       } catch (_) {}
     }
 
-    await _startLocalMedia();
-    _renderBridgeOverlay();
-    _connectSignaling();
-    _sendSignal('peer-joined', { name: localDisplayName, display_name: localDisplayName });
+    _connectSignaling(isHost);
 
-    if (durationTimer) clearInterval(durationTimer);
-    durationTimer = setInterval(_syncStatusDom, 1000);
+    if (isHost || accessStatus === 'admitted') {
+      await _enterAdmittedCall();
+    } else {
+      _renderBridgeOverlay();
+      if (base && typeof fetch === 'function' && !knockSent) {
+        knockSent = true;
+        fetch(`${base}/live/${encodeURIComponent(activeSessionId)}/knock`, {
+          method: 'POST',
+          headers: _headers(),
+          body: JSON.stringify({ client_id: localClientId, display_name: localDisplayName })
+        }).catch(() => {});
+      }
+    }
   }
 
   function closeBridgeRoom(silent = false) {
@@ -792,6 +967,14 @@ window.AMPRIORA_BRIDGE = (function () {
     localStream = null;
     activeSessionId = '';
     remoteClientId = '';
+    waitingPeers = [];
+
+    if (!silent) {
+      // Force next AMPRIORA Bridge visit to generate a brand-new unique URL
+      lobbyInitialized = false;
+      lobbySelectedRoom = '';
+      lobbyIsInvitedRoom = false;
+    }
 
     if (typeof document !== 'undefined') {
       document.getElementById('amp-bridge-joining-veil')?.remove?.();
@@ -826,10 +1009,10 @@ window.AMPRIORA_BRIDGE = (function () {
       _stopStream(screenStream);
       screenStream = null;
       screenSharing = false;
-      const camTrack = localStream ? localStream.getVideoTracks()[0] || null : null;
+      const camTrack = camEnabled && localStream ? localStream.getVideoTracks()[0] || null : null;
       if (peerConn) {
         const sender = peerConn.getSenders().find((s) => s.track && s.track.kind === 'video');
-        if (sender) sender.replaceTrack(camTrack).catch(() => {});
+        if (sender) await sender.replaceTrack(camTrack).catch(() => {});
       }
       _sendSignal('media-state', { mic: micEnabled, cam: camEnabled, screen: false });
       _renderBridgeOverlay();
@@ -842,7 +1025,12 @@ window.AMPRIORA_BRIDGE = (function () {
     }
 
     try {
-      screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      screenStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { cursor: 'always' },
+        audio: false,
+        selfBrowserSurface: 'exclude',
+        surfaceSwitching: 'include'
+      });
       const sTrack = screenStream.getVideoTracks()[0];
       if (!sTrack) return;
       screenSharing = true;
@@ -855,6 +1043,7 @@ window.AMPRIORA_BRIDGE = (function () {
           await sender.replaceTrack(sTrack);
         } else {
           peerConn.addTrack(sTrack, screenStream);
+          await _renegotiateOffer();
         }
       }
       _sendSignal('media-state', { mic: micEnabled, cam: camEnabled, screen: true });
@@ -899,31 +1088,23 @@ window.AMPRIORA_BRIDGE = (function () {
     if (lobbyTimer3) { clearTimeout(lobbyTimer3); lobbyTimer3 = null; }
   }
 
-  function _getDefaultBridgeRoomId() {
-    const linkRoom = _consumePendingLinkRoom();
-    if (linkRoom) return linkRoom;
-    const st = S ? S.get() : {};
-    const role = String(st.authRole || st.currentUser?.role || 'student').toLowerCase();
-    const sessions = role === 'mentor' || role === 'admin'
-      ? (st.mentorData?.sessions || [])
-      : (st.studentSessions || []);
-    const active = sessions.find((s) => s.status === 'Confirmed' || s.status === 'Upcoming')
-      || sessions.find((s) => s.status !== 'Completed');
-    if (active && active.id) return active.id;
-    const uid = st.currentUser?.id || '101';
-    return `bridge-${uid}-meet`;
-  }
-
   function startLobbySequence(forceRestart = true, explicitRoomId = '') {
     if (!forceRestart && lobbyInitialized) return;
     _clearLobbyTimers();
     lobbyInitialized = true;
     lobbyPhase = 0;
+
+    const pendingLink = _consumePendingLinkRoom();
     if (explicitRoomId) {
       lobbySelectedRoom = String(explicitRoomId).trim();
-      lobbyCustomRoom = '';
-    } else if (!lobbyCustomRoom.trim()) {
-      lobbySelectedRoom = _getDefaultBridgeRoomId();
+      lobbyIsInvitedRoom = true;
+    } else if (pendingLink) {
+      lobbySelectedRoom = pendingLink;
+      lobbyIsInvitedRoom = true;
+    } else {
+      // Every new meeting click generates a brand-new unique URL & sets user as Host
+      lobbySelectedRoom = _generateFreshRoomId();
+      lobbyIsInvitedRoom = false;
     }
 
     const syncLobbyDom = () => {
@@ -941,31 +1122,40 @@ window.AMPRIORA_BRIDGE = (function () {
     if (S && typeof S.setView === 'function') S.setView('bridge');
   }
 
+  function startFreshMeetingLink() {
+    lobbySelectedRoom = _generateFreshRoomId();
+    lobbyIsInvitedRoom = false;
+    window.AMPRIORA_UI?.render();
+    return copyMeetingLink(lobbySelectedRoom);
+  }
+
   function renderBridgeView() {
     if (!lobbyInitialized) startLobbySequence(true);
     const pendingFromUrl = _consumePendingLinkRoom();
     if (pendingFromUrl) {
       lobbySelectedRoom = pendingFromUrl;
-      lobbyCustomRoom = '';
+      lobbyIsInvitedRoom = true;
+    }
+    if (!lobbySelectedRoom) {
+      lobbySelectedRoom = _generateFreshRoomId();
+      lobbyIsInvitedRoom = false;
     }
 
     const st = S ? S.get() : {};
-    const role = String(st.authRole || st.currentUser?.role || 'student').toLowerCase();
-    const sessions = (role === 'mentor' || role === 'admin'
-      ? (st.mentorData?.sessions || [])
-      : (st.studentSessions || [])).filter((s) => s.status !== 'Completed');
-    const uid = st.currentUser?.id || '101';
-    const personalInstantId = `bridge-${uid}-meet`;
-    if (!lobbySelectedRoom) lobbySelectedRoom = _getDefaultBridgeRoomId();
-    const currentRoomId = lobbyCustomRoom.trim() ? _parseRoomFromInput(lobbyCustomRoom) : lobbySelectedRoom;
-    const shareableLink = buildMeetingLink(currentRoomId);
     const defaultInputName = lobbyDisplayName || st.currentUser?.name || st.profile?.name || st.mentorProfile?.name || st.recruiterProfile?.name || st.adminProfile?.name || '';
+    const isHostStartingNew = !lobbyIsInvitedRoom || createdHostRooms.has(lobbySelectedRoom);
 
     const phaseMeta = [
-      { title: 'Opening AMPRIORA Bridge…', sub: 'Setting up your private 1-on-1 meeting room', pct: 32 },
+      { title: 'Opening AMPRIORA Bridge…', sub: 'Creating a fresh private 1-on-1 meeting room', pct: 32 },
       { title: 'Checking Audio & Video…', sub: 'Getting camera, microphone & screen share ready', pct: 68 },
-      { title: 'Securing Bridge Link…', sub: 'Almost ready to enter the call', pct: 94 },
-      { title: 'Ready to Join AMPRIORA Bridge', sub: 'Enter your name below and click Join Now to enter.', pct: 100 }
+      { title: 'Securing Bridge Room…', sub: 'Enabling Host Admit protection', pct: 94 },
+      {
+        title: isHostStartingNew ? 'Your New Meeting Is Ready' : 'Ready to Request Entry',
+        sub: isHostStartingNew
+          ? 'Enter your name, copy your invite link if needed, and click Join Now.'
+          : 'Enter your name and click Join Now — the host will admit you.',
+        pct: 100
+      }
     ][Math.min(3, Math.max(0, lobbyPhase))];
 
     const isReady = lobbyPhase >= 3;
@@ -975,7 +1165,7 @@ window.AMPRIORA_BRIDGE = (function () {
         <div>
           <span class="pill pill-accent">1-on-1 Video Platform</span>
           <h1 style="margin-top:8px;">AMPRIORA Bridge</h1>
-          <p style="color:var(--ink); opacity:0.86;">Simple, private video calls &amp; screen sharing for everyone — enter your name and join in one click.</p>
+          <p style="color:var(--ink); opacity:0.86;">Private video meetings with Host Admit security &amp; crisp screen sharing for everyone.</p>
         </div>
       </div>
 
@@ -989,7 +1179,7 @@ window.AMPRIORA_BRIDGE = (function () {
           </div>
 
           <span class="pill ${isReady ? 'pill-emerald' : 'pill-accent'}" style="margin-bottom:8px; font-weight:700;">
-            ${isReady ? 'Ready to Join' : 'Connecting…'}
+            ${isReady ? (isHostStartingNew ? 'Host · Ready to Start' : 'Invited Guest · Ready') : 'Preparing Room…'}
           </span>
           <h2 style="font-size:1.55rem; margin:0; color:var(--ink);">${esc(phaseMeta.title)}</h2>
           <p style="font-size:0.94rem; color:var(--ink-muted); max-width:52ch; margin:6px auto 16px;">${esc(phaseMeta.sub)}</p>
@@ -1003,52 +1193,32 @@ window.AMPRIORA_BRIDGE = (function () {
           isReady
             ? `
           <div class="amp-bridge-lobby-ready-panel">
-            <div class="amp-bridge-lobby-grid">
-              <div class="amp-bridge-lobby-step-box">
-                <label class="field-label" for="bridge-join-name" style="font-size:0.86rem; font-weight:800; color:var(--ink);">
-                  Step 1 · Enter Your Name (Shown in Meeting)
-                </label>
-                <input class="input amp-bridge-name-input" id="bridge-join-name"
-                  value="${esc(defaultInputName)}"
-                  placeholder="Enter your name (e.g. Krishna Agrawal)"
-                  oninput="AMPRIORA_BRIDGE.setLobbyDisplayName(this.value)"
-                  required />
-                <div style="font-size:0.8rem; color:var(--ink-muted); margin-top:6px;">
-                  Only this name will appear to everyone inside the meeting.
-                </div>
+            <div class="amp-bridge-lobby-step-box" style="max-width:560px; margin:0 auto; text-align:left;">
+              <label class="field-label" for="bridge-join-name" style="font-size:0.9rem; font-weight:800; color:var(--ink);">
+                Enter Your Name (Shown in Meeting)
+              </label>
+              <input class="input amp-bridge-name-input" id="bridge-join-name"
+                value="${esc(defaultInputName)}"
+                placeholder="Type your name here…"
+                oninput="AMPRIORA_BRIDGE.setLobbyDisplayName(this.value)"
+                required />
+              <div style="font-size:0.8rem; color:var(--ink-muted); margin-top:6px;">
+                Only this name will be visible to the host and other participants.
               </div>
-
-              <div class="amp-bridge-lobby-step-box">
-                <label class="field-label" style="font-size:0.86rem; font-weight:800; color:var(--ink);">
-                  Step 2 · Meeting Link
-                </label>
-                ${
-                  sessions.length
-                    ? `<select class="select" id="bridge-lobby-room-select" style="margin-bottom:8px;" onchange="AMPRIORA_BRIDGE.setLobbyRoom(this.value)">
-                        ${sessions.map((s) => `<option value="${esc(s.id)}" ${currentRoomId === s.id ? 'selected' : ''}>Fixed Session: ${esc(s.topic || '1-on-1 Session')} (${esc(s.mentorName || s.student || s.time || '')})</option>`).join('')}
-                        <option value="${esc(personalInstantId)}" ${currentRoomId === personalInstantId ? 'selected' : ''}>Personal Bridge Meeting Link</option>
-                      </select>`
-                    : ''
-                }
-                <div class="amp-bridge-link-row">
-                  <input class="input mono" style="font-size:0.78rem; flex:1;" value="${esc(shareableLink)}" readonly />
-                  <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.copyMeetingLink('${esc(currentRoomId)}')">📋 Copy Link</button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.generateRoomLink()">✨ New Link</button>
-                </div>
-                <div style="margin-top:8px;">
-                  <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px; font-size:0.78rem;" onclick="AMPRIORA_BRIDGE.toggleCustomLinkBox()">
-                    ${lobbyShowCustomInput ? 'Hide custom link box' : 'Have another meeting link? Paste it here →'}
-                  </button>
-                  ${
-                    lobbyShowCustomInput
-                      ? `<input class="input" id="bridge-lobby-custom-code" style="margin-top:6px;" value="${esc(lobbyCustomRoom)}" placeholder="Paste meeting link or room ID here" oninput="AMPRIORA_BRIDGE.setLobbyCustomCode(this.value)" />`
-                      : ''
-                  }
-                </div>
-              </div>
+              ${
+                isHostStartingNew
+                  ? `<div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                      <span style="font-size:0.82rem; color:var(--ink-muted);">Fresh invite link ready for this meeting</span>
+                      <div style="display:flex; gap:8px;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.copyMeetingLink('${esc(lobbySelectedRoom)}')">📋 Copy Invite Link</button>
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_BRIDGE.startFreshMeetingLink()">✨ New Link</button>
+                      </div>
+                    </div>`
+                  : ''
+              }
             </div>
 
-            <div class="amp-bridge-lobby-footer">
+            <div class="amp-bridge-lobby-footer" style="max-width:560px; margin:16px auto 0;">
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button type="button" class="btn btn-sm ${lobbyPreMic ? 'btn-outline' : 'btn-ghost'}" onclick="AMPRIORA_BRIDGE.toggleLobbyMic()">
                   ${lobbyPreMic ? '🎙 Mic: On' : '🔇 Mic: Muted'}
@@ -1063,7 +1233,7 @@ window.AMPRIORA_BRIDGE = (function () {
             </div>
           </div>
         `
-            : `<div style="margin-top:12px; font-size:0.86rem; color:var(--ink-muted);">Please wait a second while AMPRIORA Bridge gets ready…</div>`
+            : `<div style="margin-top:12px; font-size:0.86rem; color:var(--ink-muted);">Please wait a second while AMPRIORA Bridge generates your meeting room…</div>`
         }
       </div>
     `;
@@ -1071,32 +1241,6 @@ window.AMPRIORA_BRIDGE = (function () {
 
   function setLobbyDisplayName(val) {
     lobbyDisplayName = String(val || '');
-  }
-
-  function setLobbyRoom(val) {
-    lobbyCustomRoom = '';
-    lobbySelectedRoom = String(val || '').trim() || _getDefaultBridgeRoomId();
-    window.AMPRIORA_UI?.render();
-  }
-
-  function toggleCustomLinkBox() {
-    lobbyShowCustomInput = !lobbyShowCustomInput;
-    window.AMPRIORA_UI?.render();
-  }
-
-  function setLobbyCustomCode(val) {
-    lobbyCustomRoom = String(val || '');
-    const parsed = _parseRoomFromInput(lobbyCustomRoom);
-    if (parsed) lobbySelectedRoom = parsed;
-    else lobbySelectedRoom = _getDefaultBridgeRoomId();
-  }
-
-  function generateRoomLink() {
-    const code = `bridge-${Math.random().toString(36).slice(2, 6)}-${Math.random().toString(36).slice(2, 6)}`;
-    lobbyCustomRoom = '';
-    lobbySelectedRoom = code;
-    window.AMPRIORA_UI?.render();
-    copyMeetingLink(code);
   }
 
   function toggleLobbyMic() {
@@ -1122,14 +1266,7 @@ window.AMPRIORA_BRIDGE = (function () {
       return;
     }
     lobbyDisplayName = fallbackName;
-
-    const selEl = typeof document !== 'undefined' ? document.getElementById('bridge-lobby-room-select') : null;
-    const customEl = typeof document !== 'undefined' ? document.getElementById('bridge-lobby-custom-code') : null;
-    const customVal = customEl ? customEl.value.trim() : lobbyCustomRoom.trim();
-    let targetRoom = selEl ? selEl.value.trim() : (lobbySelectedRoom || _getDefaultBridgeRoomId());
-    if (customVal) {
-      targetRoom = _parseRoomFromInput(customVal);
-    }
+    const targetRoom = lobbySelectedRoom || _generateFreshRoomId();
 
     micEnabled = lobbyPreMic;
     camEnabled = lobbyPreCam;
@@ -1164,16 +1301,13 @@ window.AMPRIORA_BRIDGE = (function () {
     closeBridgeRoom,
     renderBridgeView,
     startLobbySequence,
+    startFreshMeetingLink,
     buildMeetingLink,
     copyMeetingLink,
     copyRoomCode: copyMeetingLink,
     sendMeetingLinkToStudent,
+    admitGuest,
     setLobbyDisplayName,
-    setLobbyRoom,
-    setLobbyCustomCode,
-    toggleCustomLinkBox,
-    generateRoomLink,
-    generateRoomCode: generateRoomLink,
     toggleLobbyMic,
     toggleLobbyCam,
     joinFromLobby,
@@ -1190,6 +1324,9 @@ window.AMPRIORA_BRIDGE = (function () {
       remoteClientId,
       localDisplayName,
       remoteDisplayName,
+      isHost,
+      accessStatus,
+      waitingPeers: waitingPeers.slice(),
       micEnabled,
       camEnabled,
       screenSharing,
