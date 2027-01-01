@@ -41,6 +41,8 @@ window.AMPRIORA_BRIDGE = (function () {
   let micEnabled = true;
   let camEnabled = true;
   let screenSharing = false;
+  let screenShareSurface = '';
+  let hideMirrorStage = false;
   let sideOpen = true;
   let unreadChat = 0;
   let connectionLabel = 'Connecting to AMPRIORA Bridge…';
@@ -255,6 +257,13 @@ window.AMPRIORA_BRIDGE = (function () {
     });
   }
 
+  const AUDIO_CONSTRAINTS = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+    channelCount: 1
+  };
+
   async function _startLocalMedia() {
     mediaNotice = '';
     if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
@@ -266,7 +275,7 @@ window.AMPRIORA_BRIDGE = (function () {
     try {
       localStream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: { echoCancellation: true, noiseSuppression: true }
+        audio: AUDIO_CONSTRAINTS
       });
       localStream.getVideoTracks().forEach((tr) => { tr.enabled = camEnabled; });
       localStream.getAudioTracks().forEach((tr) => { tr.enabled = micEnabled; });
@@ -275,7 +284,7 @@ window.AMPRIORA_BRIDGE = (function () {
       return localStream;
     } catch (_) {
       try {
-        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS, video: false });
         camEnabled = false;
         localStream.getAudioTracks().forEach((tr) => { tr.enabled = micEnabled; });
         if (!localStream.getAudioTracks().length) micEnabled = false;
@@ -285,7 +294,7 @@ window.AMPRIORA_BRIDGE = (function () {
         localStream = null;
         camEnabled = false;
         micEnabled = false;
-        mediaNotice = 'Mic/Camera blocked or missing — joined in Listen & Live Chat mode.';
+        mediaNotice = 'Mic/Camera blocked or missing — click Mic On to allow microphone access, or use Live Chat.';
         return null;
       }
     }
@@ -295,13 +304,33 @@ window.AMPRIORA_BRIDGE = (function () {
     if (typeof document === 'undefined') return;
     const localVid = document.getElementById('bridge-local-video');
     const remoteVid = document.getElementById('bridge-remote-video');
+    const remoteAudio = document.getElementById('bridge-remote-audio');
     if (localVid) {
       // Never render screenStream back into the same tab (prevents infinity-mirror multiple screens)
       const targetLocal = screenSharing ? null : localStream;
       if (localVid.srcObject !== targetLocal) localVid.srcObject = targetLocal || null;
+      if (targetLocal && typeof localVid.play === 'function') {
+        localVid.muted = true;
+        localVid.play().catch(() => {});
+      }
     }
-    if (remoteVid && remoteVid.srcObject !== remoteStream) {
-      remoteVid.srcObject = remoteStream || null;
+    if (remoteVid) {
+      const targetRemoteVid = hideMirrorStage ? null : (remoteStream || null);
+      if (remoteVid.srcObject !== targetRemoteVid) remoteVid.srcObject = targetRemoteVid;
+      remoteVid.muted = true; // Dedicated #bridge-remote-audio plays audio reliably even when camera is off
+      if (targetRemoteVid && typeof remoteVid.play === 'function') {
+        remoteVid.play().catch(() => {});
+      }
+    }
+    if (remoteAudio) {
+      if (remoteAudio.srcObject !== (remoteStream || null)) {
+        remoteAudio.srcObject = remoteStream || null;
+      }
+      remoteAudio.muted = false;
+      remoteAudio.volume = 1;
+      if (remoteStream && typeof remoteAudio.play === 'function') {
+        remoteAudio.play().catch(() => {});
+      }
     }
   }
 
@@ -361,10 +390,16 @@ window.AMPRIORA_BRIDGE = (function () {
       const hasLiveRemoteTrack = Boolean(
         remoteStream && remoteStream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled)
       );
-      const isPresenting = Boolean(remoteMediaState.screen && hasLiveRemoteTrack);
-      const hasVisibleVideo = Boolean(hasLiveRemoteTrack && (remoteMediaState.cam || remoteMediaState.screen));
+      const isPresenting = Boolean(!hideMirrorStage && remoteMediaState.screen && hasLiveRemoteTrack);
+      const hasVisibleVideo = Boolean(!hideMirrorStage && hasLiveRemoteTrack && (remoteMediaState.cam || remoteMediaState.screen));
       remoteWrap.classList.toggle('has-video', hasVisibleVideo);
       remoteWrap.classList.toggle('is-screenshare', isPresenting);
+    }
+    const mirrorBtn = document.getElementById('bridge-mirror-toggle');
+    if (mirrorBtn) {
+      const showMirrorBtn = Boolean(remoteMediaState.screen || hideMirrorStage);
+      mirrorBtn.style.display = showMirrorBtn ? 'inline-flex' : 'none';
+      mirrorBtn.textContent = hideMirrorStage ? '👁 Show Shared Screen' : '🙈 Hide Mirror Preview';
     }
     _syncAdmitDockDom();
     _attachVideosToDom();
@@ -451,6 +486,19 @@ window.AMPRIORA_BRIDGE = (function () {
     remoteStream = null;
   }
 
+  function _findSenderByKind(kind) {
+    if (!peerConn) return null;
+    if (typeof peerConn.getTransceivers === 'function') {
+      const tr = peerConn.getTransceivers().find((t) => {
+        const sKind = t.sender?.track?.kind || '';
+        const rKind = t.receiver?.track?.kind || '';
+        return sKind === kind || rKind === kind;
+      });
+      if (tr?.sender) return tr.sender;
+    }
+    return peerConn.getSenders().find((s) => s.track && s.track.kind === kind) || null;
+  }
+
   function _ensurePeerConn(targetPeerId) {
     if (peerConn) return peerConn;
     if (typeof RTCPeerConnection === 'undefined') return null;
@@ -466,7 +514,7 @@ window.AMPRIORA_BRIDGE = (function () {
     if (screenSharing && screenStream) {
       const sTrack = screenStream.getVideoTracks()[0];
       if (sTrack) {
-        const videoSender = peerConn.getSenders().find((s) => s.track && s.track.kind === 'video');
+        const videoSender = _findSenderByKind('video');
         if (videoSender) videoSender.replaceTrack(sTrack).catch(() => {});
         else peerConn.addTrack(sTrack, screenStream);
       }
@@ -480,11 +528,18 @@ window.AMPRIORA_BRIDGE = (function () {
 
     peerConn.ontrack = (ev) => {
       if (!remoteStream && typeof MediaStream !== 'undefined') remoteStream = new MediaStream();
+      const bindTrackRefresh = (tr) => {
+        if (!tr) return;
+        tr.onunmute = () => _syncStatusDom();
+        tr.onended = () => _syncStatusDom();
+      };
       if (ev.streams && ev.streams[0]) {
         ev.streams[0].getTracks().forEach((tr) => {
+          bindTrackRefresh(tr);
           if (!remoteStream.getTracks().some((x) => x.id === tr.id)) remoteStream.addTrack(tr);
         });
       } else if (ev.track && remoteStream) {
+        bindTrackRefresh(ev.track);
         remoteStream.addTrack(ev.track);
       }
       connectionState = 'connected';
@@ -626,6 +681,11 @@ window.AMPRIORA_BRIDGE = (function () {
       const pc = _ensurePeerConn(remoteClientId);
       if (!pc) return;
       try {
+        if (pc.signalingState !== 'stable') {
+          const isPolite = String(localClientId).localeCompare(String(remoteClientId)) <= 0;
+          if (!isPolite) return;
+          await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+        }
         await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
         while (pendingIce.length) {
           const cand = pendingIce.shift();
@@ -839,19 +899,31 @@ window.AMPRIORA_BRIDGE = (function () {
 
         ${
           screenSharing
-            ? `<div class="amp-bridge-screen-banner">
-                <span>🖥 You are currently sharing your screen — keep your presentation window visible cleanly without stacking mirrors.</span>
-                <button type="button" class="btn btn-sm" onclick="AMPRIORA_BRIDGE.toggleScreenShare()" style="background:#dc2626; color:#fff; border:none;">Stop Presenting</button>
+            ? `<div class="amp-bridge-screen-banner ${screenShareSurface === 'monitor' ? 'is-warn' : ''}">
+                <span>${
+                  screenShareSurface === 'monitor'
+                    ? '⚠ You shared Entire Screen — if the call tab is open on the same monitor, it will mirror infinitely. Switch to a Window or Tab instead.'
+                    : '🖥 You are presenting your screen cleanly — remote viewers see your shared window without mirror loops.'
+                }</span>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_BRIDGE.switchScreenShareSource()" style="color:#f8fafc; border-color:rgba(255,255,255,0.45); background:rgba(15,23,42,0.5);">🔄 Switch Window / Tab</button>
+                  <button type="button" class="btn btn-sm" onclick="AMPRIORA_BRIDGE.toggleScreenShare()" style="background:#dc2626; color:#fff; border:none;">Stop Presenting</button>
+                </div>
               </div>`
             : ''
         }
 
         ${mediaNotice ? `<div class="amp-bridge-notice">${esc(mediaNotice)}</div>` : ''}
 
+        <audio id="bridge-remote-audio" autoplay playsinline style="position:absolute; width:0; height:0; opacity:0; pointer-events:none;"></audio>
+
         <div class="amp-bridge-main ${sideOpen ? 'with-side' : ''}">
           <div class="amp-bridge-stage-wrap">
             <div id="bridge-remote-stage" class="amp-bridge-remote-stage">
-              <video id="bridge-remote-video" autoplay playsinline></video>
+              <video id="bridge-remote-video" autoplay muted playsinline></video>
+              <button type="button" id="bridge-mirror-toggle" class="amp-bridge-mirror-btn" onclick="AMPRIORA_BRIDGE.toggleMirrorPreview()" style="display:${remoteMediaState.screen || hideMirrorStage ? 'inline-flex' : 'none'};">
+                ${hideMirrorStage ? '👁 Show Shared Screen' : '🙈 Hide Mirror Preview'}
+              </button>
               <div class="amp-bridge-avatar-fallback">
                 <div id="bridge-remote-avatar" class="amp-bridge-avatar-circle">${esc((remoteDisplayName || 'AB').slice(0, 2).toUpperCase())}</div>
                 <div id="bridge-remote-name" style="font-weight:800; font-size:1.25rem; color:#ffffff; margin-top:12px;">${esc(remoteDisplayName || 'Waiting for participant to join…')}</div>
@@ -1053,6 +1125,8 @@ window.AMPRIORA_BRIDGE = (function () {
     _stopStream(screenStream);
     screenStream = null;
     screenSharing = false;
+    screenShareSurface = '';
+    hideMirrorStage = false;
     _stopStream(localStream);
     localStream = null;
     activeSessionId = '';
@@ -1073,36 +1147,162 @@ window.AMPRIORA_BRIDGE = (function () {
     }
   }
 
-  function toggleMic() {
-    if (!localStream || !localStream.getAudioTracks().length) {
-      if (window.AMPRIORA_UI) window.AMPRIORA_UI.toast('No active microphone track.');
-      return;
+  function _unlockRemoteAudio() {
+    if (typeof document === 'undefined') return;
+    const ra = document.getElementById('bridge-remote-audio');
+    if (ra && remoteStream && typeof ra.play === 'function') {
+      ra.muted = false;
+      ra.volume = 1;
+      ra.play().catch(() => {});
+    }
+  }
+
+  async function toggleMic() {
+    _unlockRemoteAudio();
+    const liveAudioTracks = localStream ? localStream.getAudioTracks().filter((tr) => tr.readyState === 'live') : [];
+    if (!liveAudioTracks.length) {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+        if (window.AMPRIORA_UI) window.AMPRIORA_UI.toast('Microphone is unavailable in this browser.');
+        return;
+      }
+      try {
+        const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS, video: false });
+        const newTrack = audioOnly.getAudioTracks()[0];
+        if (!newTrack) {
+          if (window.AMPRIORA_UI) window.AMPRIORA_UI.toast('No microphone detected on this device.');
+          return;
+        }
+        if (!localStream && typeof MediaStream !== 'undefined') localStream = new MediaStream();
+        if (localStream) localStream.addTrack(newTrack);
+        micEnabled = true;
+        newTrack.enabled = true;
+        mediaNotice = '';
+        if (peerConn) {
+          const audioSender = _findSenderByKind('audio');
+          if (audioSender) {
+            await audioSender.replaceTrack(newTrack).catch(() => {});
+          } else {
+            peerConn.addTrack(newTrack, localStream || audioOnly);
+            await _renegotiateOffer();
+          }
+        }
+        _sendSignal('media-state', { mic: micEnabled, cam: camEnabled, screen: screenSharing });
+        _renderBridgeOverlay();
+        return;
+      } catch (_) {
+        if (window.AMPRIORA_UI) window.AMPRIORA_UI.toast('Please allow microphone permission in your browser to speak.');
+        return;
+      }
     }
     micEnabled = !micEnabled;
-    localStream.getAudioTracks().forEach((tr) => { tr.enabled = micEnabled; });
+    liveAudioTracks.forEach((tr) => { tr.enabled = micEnabled; });
     _sendSignal('media-state', { mic: micEnabled, cam: camEnabled, screen: screenSharing });
     _renderBridgeOverlay();
   }
 
-  function toggleCam() {
-    if (!localStream || !localStream.getVideoTracks().length) {
-      if (window.AMPRIORA_UI) window.AMPRIORA_UI.toast('No active camera track.');
-      return;
+  async function toggleCam() {
+    _unlockRemoteAudio();
+    const liveVideoTracks = localStream ? localStream.getVideoTracks().filter((tr) => tr.readyState === 'live') : [];
+    if (!liveVideoTracks.length) {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+        if (window.AMPRIORA_UI) window.AMPRIORA_UI.toast('Camera is unavailable in this browser.');
+        return;
+      }
+      try {
+        const camOnly = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        const newCam = camOnly.getVideoTracks()[0];
+        if (!newCam) return;
+        if (!localStream && typeof MediaStream !== 'undefined') localStream = new MediaStream();
+        if (localStream) localStream.addTrack(newCam);
+        camEnabled = true;
+        newCam.enabled = true;
+        if (peerConn && !screenSharing) {
+          const videoSender = _findSenderByKind('video');
+          if (videoSender) {
+            await videoSender.replaceTrack(newCam).catch(() => {});
+          } else {
+            peerConn.addTrack(newCam, localStream || camOnly);
+            await _renegotiateOffer();
+          }
+        }
+        _sendSignal('media-state', { mic: micEnabled, cam: camEnabled, screen: screenSharing });
+        _renderBridgeOverlay();
+        return;
+      } catch (_) {
+        if (window.AMPRIORA_UI) window.AMPRIORA_UI.toast('Please allow camera permission in your browser.');
+        return;
+      }
     }
     camEnabled = !camEnabled;
-    localStream.getVideoTracks().forEach((tr) => { tr.enabled = camEnabled; });
+    liveVideoTracks.forEach((tr) => { tr.enabled = camEnabled; });
     _sendSignal('media-state', { mic: micEnabled, cam: camEnabled, screen: screenSharing });
     _renderBridgeOverlay();
+  }
+
+  async function _startScreenCapture() {
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { cursor: 'always', displaySurface: 'window' },
+      audio: false,
+      preferCurrentTab: false,
+      selfBrowserSurface: 'exclude',
+      surfaceSwitching: 'include',
+      monitorTypeSurfaces: 'include'
+    });
+    const sTrack = stream.getVideoTracks()[0];
+    if (!sTrack) {
+      _stopStream(stream);
+      return null;
+    }
+    const surface = typeof sTrack.getSettings === 'function' ? (sTrack.getSettings().displaySurface || '') : '';
+    return { stream, track: sTrack, surface };
+  }
+
+  async function _applyScreenTrack(captured) {
+    _stopStream(screenStream);
+    screenStream = captured.stream;
+    screenSharing = true;
+    screenShareSurface = captured.surface || '';
+    captured.track.onended = () => {
+      if (screenSharing && screenStream === captured.stream) toggleScreenShare();
+    };
+    if (peerConn) {
+      const sender = _findSenderByKind('video');
+      if (sender) {
+        await sender.replaceTrack(captured.track).catch(() => {});
+      } else {
+        peerConn.addTrack(captured.track, screenStream);
+        await _renegotiateOffer();
+      }
+    }
+    _sendSignal('media-state', { mic: micEnabled, cam: camEnabled, screen: true, screenSurface: screenShareSurface });
+    if (screenShareSurface === 'monitor' && window.AMPRIORA_UI) {
+      window.AMPRIORA_UI.toast('Tip: Choose a Window or Browser Tab instead of Entire Screen to avoid mirror loops.');
+    }
+    _renderBridgeOverlay();
+  }
+
+  async function switchScreenShareSource() {
+    _unlockRemoteAudio();
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') return;
+    try {
+      const captured = await _startScreenCapture();
+      if (captured) await _applyScreenTrack(captured);
+    } catch (_) {}
   }
 
   async function toggleScreenShare() {
+    _unlockRemoteAudio();
     if (screenSharing) {
       _stopStream(screenStream);
       screenStream = null;
       screenSharing = false;
-      const camTrack = camEnabled && localStream ? localStream.getVideoTracks()[0] || null : null;
+      screenShareSurface = '';
+      const camTrack = camEnabled && localStream ? localStream.getVideoTracks().find((t) => t.readyState === 'live') || null : null;
       if (peerConn) {
-        const sender = peerConn.getSenders().find((s) => s.track && s.track.kind === 'video');
+        const sender = _findSenderByKind('video');
         if (sender) await sender.replaceTrack(camTrack).catch(() => {});
       }
       _sendSignal('media-state', { mic: micEnabled, cam: camEnabled, screen: false });
@@ -1116,34 +1316,20 @@ window.AMPRIORA_BRIDGE = (function () {
     }
 
     try {
-      screenStream = await navigator.mediaDevices.getDisplayMedia({
-        video: { cursor: 'always' },
-        audio: false,
-        selfBrowserSurface: 'exclude',
-        surfaceSwitching: 'include'
-      });
-      const sTrack = screenStream.getVideoTracks()[0];
-      if (!sTrack) return;
-      screenSharing = true;
-      sTrack.onended = () => {
-        if (screenSharing) toggleScreenShare();
-      };
-      if (peerConn) {
-        const sender = peerConn.getSenders().find((s) => s.track && s.track.kind === 'video');
-        if (sender) {
-          await sender.replaceTrack(sTrack);
-        } else {
-          peerConn.addTrack(sTrack, screenStream);
-          await _renegotiateOffer();
-        }
-      }
-      _sendSignal('media-state', { mic: micEnabled, cam: camEnabled, screen: true });
-      _renderBridgeOverlay();
+      const captured = await _startScreenCapture();
+      if (!captured) return;
+      await _applyScreenTrack(captured);
     } catch (_) {
       screenSharing = false;
+      screenShareSurface = '';
       _stopStream(screenStream);
       screenStream = null;
     }
+  }
+
+  function toggleMirrorPreview() {
+    hideMirrorStage = !hideMirrorStage;
+    _renderBridgeOverlay();
   }
 
   function toggleSidePanel() {
@@ -1425,6 +1611,8 @@ window.AMPRIORA_BRIDGE = (function () {
     toggleMic,
     toggleCam,
     toggleScreenShare,
+    switchScreenShareSource,
+    toggleMirrorPreview,
     toggleSidePanel,
     sendChatMessage,
     reconnectCall,
@@ -1442,6 +1630,8 @@ window.AMPRIORA_BRIDGE = (function () {
       camEnabled,
       screenSharing,
       sideOpen,
+      screenShareSurface,
+      hideMirrorStage,
       connectionState,
       chatMessages: chatMessages.slice()
     })
