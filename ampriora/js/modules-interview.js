@@ -94,19 +94,19 @@ window.AMPRIORA_INTERVIEW = (function () {
           examTitle: title,
           mediaStream,
           monitorSpeech: false,
-          faceMaxWarnings: 1,
-          maxWarnings: 3,
+          faceMaxWarnings: 3,
+          maxWarnings: 5,
           requireFullscreen: true,
           onViolation: (count) => {
             roundViolations = count;
             const el = document.getElementById('round-proctor-warn');
-            if (el) el.textContent = `Shield: ${count}/3`;
+            if (el) el.textContent = `Shield: ${count}/5`;
           },
           onAutoLock: (reason, count) => {
             roundViolations = count;
             roundLockedReason = reason;
             _cleanupRoundProctor();
-            S.setProctorCooldown(`interview_${viewKey}`, 60);
+            S.setProctorCooldown(`interview_${viewKey}`, 30);
             const statKey = viewKey === 'interview-hr' ? 'hrScore' : viewKey === 'interview-gd' ? 'gdScore' : 'techScore';
             S.recordInterviewStat(statKey, 0, `Disqualified in ${title} (${reason})`);
             window.AMPRIORA_UI.toast(`Proctored Interview Terminated: ${reason}`);
@@ -125,7 +125,7 @@ window.AMPRIORA_INTERVIEW = (function () {
       <div class="proctor-bar ${roundViolations > 0 || roundLockedReason ? 'is-danger' : ''}" style="margin-bottom:16px;">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <span class="rec-dot" style="${isActive ? '' : 'opacity:0.4;'}"></span>
-          <span>${isActive ? `Live Interview Proctor Active · Cam + Mic + Gaze Guard (1 Warn)` : `Camera &amp; Mic Proctoring Required for ${esc(title)}`}</span>
+          <span>${isActive ? `Live Interview Proctor Active · Cam + Mic + Gaze Guard (3 Warns)` : `Camera &amp; Mic Proctoring Required for ${esc(title)}`}</span>
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           ${
@@ -133,7 +133,7 @@ window.AMPRIORA_INTERVIEW = (function () {
               ? `<span class="pill pill-coral" style="font-size:0.72rem;">Locked: ${esc(roundLockedReason)}</span>`
               : ''
           }
-          <span id="round-proctor-warn" style="font-weight:700;">Shield: ${roundViolations}/3</span>
+          <span id="round-proctor-warn" style="font-weight:700;">Shield: ${roundViolations}/5</span>
           ${
             isActive
               ? `<button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px; font-size:0.72rem;" onclick="AMPRIORA_INTERVIEW.stopRoundProctor()">End Proctor Session</button>`
@@ -1172,7 +1172,7 @@ window.AMPRIORA_INTERVIEW = (function () {
               </span>
               <h2 style="font-size:1.75rem; margin-top:6px;">Score: ${scorePct}% (${disqualified ? 'Disqualified' : `${correctCount}/${qs.length} correct`})</h2>
               <p style="font-size:0.86rem; color:var(--ink-muted); margin-top:4px;">
-                Security Warnings: <strong>${aptViolations}/3</strong>
+                Security Warnings: <strong>${aptViolations}/5</strong>
                 ${aptLockedReason ? ` · <span style="color:var(--coral); font-weight:600;">${esc(aptLockedReason)}</span>` : ''}
               </p>
             </div>
@@ -1203,7 +1203,7 @@ window.AMPRIORA_INTERVIEW = (function () {
         <div class="proctor-bar ${aptViolations > 0 ? 'is-danger' : ''}" id="apt-proctor-bar">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <span class="rec-dot"></span>
-            <span>Proctored Aptitude · Live Cam + Mic + Gaze Guard (1 Warn) · Anti-Capture</span>
+            <span>Proctored Aptitude · Live Cam + Mic + Gaze Guard (3 Warns) · Anti-Capture</span>
           </div>
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             ${
@@ -1211,7 +1211,7 @@ window.AMPRIORA_INTERVIEW = (function () {
                 ? `<button type="button" class="btn btn-outline btn-sm" style="padding:4px 10px; font-size:0.74rem;" onclick="AMPRIORA_INTERVIEW.enterAptFullscreen()">Enter Fullscreen</button>`
                 : `<span class="pill pill-emerald" style="font-size:0.72rem;">Fullscreen Active</span>`
             }
-            <span id="apt-proctor-warn" style="font-weight:700;">Warnings: ${aptViolations}/3</span>
+            <span id="apt-proctor-warn" style="font-weight:700;">Warnings: ${aptViolations}/5</span>
             <span class="mono" id="apt-test-clock" style="color:var(--lime); font-weight:700;">⏱ ${_formatClock(aptTimeLeft)}</span>
           </div>
         </div>
@@ -1320,13 +1320,13 @@ window.AMPRIORA_INTERVIEW = (function () {
       examTitle: title,
       mediaStream,
       monitorSpeech: true,
-      faceMaxWarnings: 1,
-      maxWarnings: 3,
+      faceMaxWarnings: 3,
+      maxWarnings: 5,
       requireFullscreen: true,
       onViolation: (count) => {
         aptViolations = count;
         const warnEl = document.getElementById('apt-proctor-warn');
-        if (warnEl) warnEl.textContent = `Warnings: ${count}/3`;
+        if (warnEl) warnEl.textContent = `Warnings: ${count}/5`;
         const barEl = document.getElementById('apt-proctor-bar');
         if (barEl) barEl.classList.add('is-danger');
       },
@@ -1361,22 +1361,22 @@ window.AMPRIORA_INTERVIEW = (function () {
     aptSubmitted = true;
     if (lockReason) {
       aptLockedReason = lockReason;
-      S.setProctorCooldown('aptitude', 60);
+      S.setProctorCooldown('aptitude', 30);
     }
     const qs = aptTestQuestions;
     let c = 0;
     qs.forEach((item, i) => { if (aptAnswers[i] === item.ans) c++; });
     const rawPct = Math.round((c / qs.length) * 100);
-    const disqualified = aptViolations >= 3 || Boolean(aptLockedReason);
+    const disqualified = aptViolations >= 5 || Boolean(aptLockedReason);
     const pct = disqualified ? 0 : rawPct;
     if (!disqualified) {
       S.recordInterviewStat('aptitudeScore', pct, `Completed ${aptTestTitle} (${pct}%)`);
     } else {
-      S.recordInterviewStat('aptitudeScore', 0, `Disqualified in ${aptTestTitle} (${aptViolations}/3 proctor warnings)`);
+      S.recordInterviewStat('aptitudeScore', 0, `Disqualified in ${aptTestTitle} (${aptViolations}/5 proctor warnings)`);
     }
     window.AMPRIORA_UI.toast(
       disqualified
-        ? `Exam Locked (${aptViolations}/3 warnings): Score voided. Wait 60s before retaking.`
+        ? `Exam Locked (${aptViolations}/5 warnings): Score voided. Wait 30s before retaking.`
         : `${autoExpired ? 'Time up! ' : ''}${aptTestTitle} Submitted: ${pct}%!`
     );
     window.AMPRIORA_UI.render();

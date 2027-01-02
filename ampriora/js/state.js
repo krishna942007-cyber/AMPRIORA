@@ -3759,11 +3759,11 @@ window.AMPRIORA_STATE = (function () {
               <div>
                 <strong style="display:block; margin-bottom:8px;">Active Security Protections:</strong>
                 <ul style="margin:0; padding-left:16px; display:flex; flex-direction:column; gap:6px; color:var(--ink-muted);">
-                  <li><strong>Live Camera + Mic Required:</strong> Disconnecting or muting ends the test immediately.</li>
-                  <li><strong>Head &amp; Eye Guard:</strong> Looking Left, Right, Top, or Bottom gives <strong>1 warning</strong>; repeating ends the test.</li>
-                  <li><strong>Multi-Face &amp; Lens Shield:</strong> 2+ faces or covered lens auto-locks the session.</li>
-                  <li><strong>${allowSpeaking ? 'Voice Active Mode:' : 'Silent Exam Mic Guard:'}</strong> ${allowSpeaking ? 'Mic stays monitored while you speak.' : 'Talking/whispering triggers a security strike.'}</li>
-                  <li><strong>Anti-Capture &amp; Lock:</strong> Privacy curtain, user watermark, single-tab lock, split-screen check &amp; audit log.</li>
+                  <li><strong>Live Camera + Mic Required:</strong> Disconnecting camera or mic during the exam ends the session.</li>
+                  <li><strong>Head &amp; Eye Guard:</strong> Sustained look-away (3+ sec) gives up to <strong>3 warnings</strong>; repeating ends the test.</li>
+                  <li><strong>Multi-Face &amp; Lens Shield:</strong> Extra people or covered lenses trigger proctoring warnings.</li>
+                  <li><strong>${allowSpeaking ? 'Voice Active Mode:' : 'Silent Exam Mic Guard:'}</strong> ${allowSpeaking ? 'Mic stays monitored while you speak.' : 'Sustained talking/speech triggers a security warning.'}</li>
+                  <li><strong>Anti-Capture &amp; Tab Lock:</strong> Privacy curtain, watermark, PrintScreen/DevTools block, copy/paste lock &amp; tab-switch detection.</li>
                 </ul>
               </div>
               <div id="amp-gate-err" style="display:none; padding:8px 10px; border-radius:10px; background:var(--coral-soft); color:var(--coral); font-weight:600;"></div>
@@ -3813,12 +3813,12 @@ window.AMPRIORA_STATE = (function () {
 
         const isExtended = Boolean(window.screen && window.screen.isExtended);
         if (screenLbl) {
-          screenLbl.textContent = isExtended ? '⚠ Dual Monitor!' : '✓ Single Screen';
-          screenLbl.style.color = isExtended ? '#ef4444' : '#10b981';
+          screenLbl.textContent = isExtended ? '⚠ Dual Display Notice' : '✓ Single Screen';
+          screenLbl.style.color = isExtended ? '#f59e0b' : '#10b981';
         }
         if (isExtended && errEl) {
           errEl.style.display = 'block';
-          errEl.textContent = 'Extended second display detected. Disconnect external monitors before starting.';
+          errEl.textContent = 'External display detected — keep your exam window active on your main screen.';
         }
 
         try {
@@ -3846,8 +3846,8 @@ window.AMPRIORA_STATE = (function () {
         } catch (_) {}
 
         if (startBtn) {
-          startBtn.disabled = isExtended;
-          startBtn.textContent = isExtended ? 'Disconnect 2nd Display to Start' : 'Start Proctored Test →';
+          startBtn.disabled = false;
+          startBtn.textContent = 'Start Proctored Test →';
           startBtn.onclick = () => {
             const handoffStream = gateStream;
             gateStream = null;
@@ -3878,8 +3878,8 @@ window.AMPRIORA_STATE = (function () {
   function createProctorSession(opts = {}) {
     const examKey = opts.examKey || 'proctored-exam';
     const examTitle = opts.examTitle || 'Proctored Assessment';
-    const maxWarnings = Number(opts.maxWarnings) || 3;
-    const faceMaxWarnings = Number(opts.faceMaxWarnings) || 1;
+    const maxWarnings = Number(opts.maxWarnings) || 5;
+    const faceMaxWarnings = Number(opts.faceMaxWarnings) || 3;
     const requireFullscreen = opts.requireFullscreen !== false;
     const monitorSpeech = Boolean(opts.monitorSpeech);
     const mediaStream = opts.mediaStream || null;
@@ -3902,9 +3902,10 @@ window.AMPRIORA_STATE = (function () {
     let noFaceTicks = 0;
     let darkLensTicks = 0;
     let speechTicks = 0;
+    let hardwareDropTicks = 0;
     let mediaCheckTimer = null;
     let faceDetectTimer = null;
-    let screenGuardTimer = null;
+    let blurHoldTimer = null;
     let curtainTimer = null;
     let proctorBus = null;
     let dockEl = null;
@@ -3977,15 +3978,15 @@ window.AMPRIORA_STATE = (function () {
     function registerFaceLookAway(reason, eventType) {
       if (!active) return;
       const now = Date.now();
-      if (now - lastFaceWarnAt < 2400) return;
+      if (now - lastFaceWarnAt < 4500) return;
       lastFaceWarnAt = now;
       faceWarnings += 1;
       if (faceWarnings <= faceMaxWarnings) {
         updateDockStatus(`⚠ ${reason}`, true);
         logProctorEvent(examKey, examTitle, eventType, 'warning', `Face warning ${faceWarnings}/${faceMaxWarnings}: ${reason}`, faceWarnings);
-        notifyUser(`⚠ Face Warning (${faceWarnings}/${faceMaxWarnings}): ${reason}. Looking away again will END the test!`);
+        notifyUser(`⚠ Gaze Warning (${faceWarnings}/${faceMaxWarnings}): ${reason}. Keep your eyes on the screen.`);
       } else {
-        triggerHardAutoLock(`Test ended: Repeated look-away (${reason}) after 1 warning.`, eventType);
+        triggerHardAutoLock(`Test ended after ${faceMaxWarnings} gaze warnings (${reason}).`, eventType);
       }
     }
 
@@ -4041,13 +4042,23 @@ window.AMPRIORA_STATE = (function () {
     }
 
     function onWindowBlur() {
-      if (active) {
-        showPrivacyCurtain('Window lost focus — return to fullscreen exam immediately.', true);
-        registerViolation('Window focus lost (Alt+Tab / split-screen / snip tool)', 'window_blur');
-      }
+      if (!active) return;
+      if (blurHoldTimer) clearTimeout(blurHoldTimer);
+      blurHoldTimer = setTimeout(() => {
+        if (!active || typeof document === 'undefined') return;
+        const stillBlurred = typeof document.hasFocus === 'function' ? !document.hasFocus() : true;
+        if (stillBlurred && !document.hidden) {
+          showPrivacyCurtain('Window focus moved away — click back into the exam window to continue.', false);
+          registerViolation('Window focus lost for more than 1.6s', 'window_blur');
+        }
+      }, 1600);
     }
 
     function onWindowFocus() {
+      if (blurHoldTimer) {
+        clearTimeout(blurHoldTimer);
+        blurHoldTimer = null;
+      }
       hidePrivacyCurtainIfFocused();
     }
 
@@ -4056,7 +4067,7 @@ window.AMPRIORA_STATE = (function () {
       if (isFs) enteredFullscreen = true;
       onFullscreenChange(isFs);
       if (active && enteredFullscreen && !isFs) {
-        registerViolation('Exited fullscreen exam mode', 'fullscreen_exit');
+        notifyUser('Fullscreen exited — click "Enter Fullscreen" for optimal exam lock.');
       }
     }
 
@@ -4140,12 +4151,7 @@ window.AMPRIORA_STATE = (function () {
     }
 
     function onResizeGuard() {
-      if (!active || typeof window === 'undefined' || !window.screen) return;
-      const availW = window.screen.availWidth || window.innerWidth;
-      const availH = window.screen.availHeight || window.innerHeight;
-      if (availW >= 720 && (window.innerWidth < availW * 0.72 || window.innerHeight < availH * 0.65)) {
-        registerViolation('Split-screen / resized exam window detected', 'split_screen');
-      }
+      // Allow reasonable browser window sizes without false split-screen lockouts.
     }
 
     // Mount Security Overlays (Watermark, Privacy Curtain, Live Camera/Mic Dock)
@@ -4203,15 +4209,15 @@ window.AMPRIORA_STATE = (function () {
       }
     }
 
-    // Multi-Tab BroadcastChannel Lock
+    // Multi-Tab Exam Lock (only triggers if another live proctored exam is open simultaneously)
     if (typeof BroadcastChannel !== 'undefined') {
       try {
         const myTabId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         proctorBus = new BroadcastChannel('ampriora_proctor_bus');
         proctorBus.onmessage = (ev) => {
           if (!active || !ev || !ev.data || ev.data.tabId === myTabId) return;
-          if (ev.data.type === 'exam_heartbeat' || ev.data.type === 'portal_open') {
-            registerViolation('Another AMPRIORA browser tab is open during the exam', 'multi_tab');
+          if (ev.data.type === 'exam_heartbeat') {
+            registerViolation('Another live proctored exam tab is open simultaneously', 'multi_tab');
           }
         };
         proctorBus.postMessage({ type: 'exam_heartbeat', tabId: myTabId, examKey });
@@ -4226,16 +4232,10 @@ window.AMPRIORA_STATE = (function () {
       const aTrack = aTracks[0];
 
       const onHardwareStop = () => {
-        if (active) triggerHardAutoLock('Camera or Microphone was disconnected/muted during the exam.', 'hardware_revoked');
+        if (active) triggerHardAutoLock('Camera or Microphone was disconnected/stopped during the exam.', 'hardware_revoked');
       };
-      if (vTrack) {
-        vTrack.addEventListener('ended', onHardwareStop);
-        vTrack.addEventListener('mute', onHardwareStop);
-      }
-      if (aTrack) {
-        aTrack.addEventListener('ended', onHardwareStop);
-        aTrack.addEventListener('mute', onHardwareStop);
-      }
+      if (vTrack) vTrack.addEventListener('ended', onHardwareStop);
+      if (aTrack) aTrack.addEventListener('ended', onHardwareStop);
 
       let analyser = null;
       let audioBuf = null;
@@ -4253,11 +4253,17 @@ window.AMPRIORA_STATE = (function () {
 
       mediaCheckTimer = setInterval(() => {
         if (!active) return;
-        const camAlive = vTrack && vTrack.readyState === 'live' && vTrack.enabled && !vTrack.muted;
-        const micAlive = aTrack && aTrack.readyState === 'live' && aTrack.enabled && !aTrack.muted;
+        const camAlive = vTrack && vTrack.readyState === 'live' && vTrack.enabled;
+        const micAlive = aTrack && aTrack.readyState === 'live' && aTrack.enabled;
         if (!camAlive || !micAlive) {
-          triggerHardAutoLock('Camera or Microphone became inactive during the exam.', 'hardware_revoked');
-          return;
+          hardwareDropTicks += 1;
+          if (hardwareDropTicks >= 4) {
+            hardwareDropTicks = 0;
+            triggerHardAutoLock('Camera or Microphone was disabled during the exam.', 'hardware_revoked');
+            return;
+          }
+        } else {
+          hardwareDropTicks = 0;
         }
         if (analyser && audioBuf) {
           analyser.getByteTimeDomainData(audioBuf);
@@ -4269,11 +4275,11 @@ window.AMPRIORA_STATE = (function () {
           const rms = Math.sqrt(sum / audioBuf.length);
           const pct = Math.round(rms * 420);
           updateDockStatus(null, false, pct);
-          if (monitorSpeech && rms > 0.065) {
+          if (monitorSpeech && rms > 0.14) {
             speechTicks += 1;
-            if (speechTicks >= 5) {
+            if (speechTicks >= 10) {
               speechTicks = 0;
-              registerViolation('Sustained voice or speaking detected during silent exam', 'voice_detected');
+              registerViolation('Sustained speaking/voice detected during silent exam', 'voice_detected');
             }
           } else {
             speechTicks = 0;
@@ -4306,9 +4312,9 @@ window.AMPRIORA_STATE = (function () {
               total += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
             }
             const meanLuma = total / (data.length / 16);
-            if (meanLuma < 14) {
+            if (meanLuma < 8) {
               darkLensTicks += 1;
-              if (darkLensTicks >= 7) {
+              if (darkLensTicks >= 12) {
                 darkLensTicks = 0;
                 registerViolation('Camera lens covered or too dark to verify identity', 'camera_covered');
                 return;
@@ -4326,7 +4332,7 @@ window.AMPRIORA_STATE = (function () {
             const faces = (res && res.faceLandmarks) || [];
             if (faces.length > 1) {
               multiFaceTicks += 1;
-              if (multiFaceTicks >= 3) {
+              if (multiFaceTicks >= 6) {
                 multiFaceTicks = 0;
                 registerViolation('Multiple faces detected in camera frame', 'multi_face');
               }
@@ -4336,10 +4342,10 @@ window.AMPRIORA_STATE = (function () {
 
             if (!faces.length) {
               noFaceTicks += 1;
-              updateDockStatus('⚠ Face Not Visible', true);
-              if (noFaceTicks >= 9) {
+              updateDockStatus('⚠ Center Face in View', true);
+              if (noFaceTicks >= 16) {
                 noFaceTicks = 0;
-                registerFaceLookAway('Face missing from camera frame', 'face_missing');
+                registerFaceLookAway('Face out of camera frame', 'face_missing');
               }
               return;
             }
@@ -4358,21 +4364,21 @@ window.AMPRIORA_STATE = (function () {
               const yawRatio = (nose.x - Math.min(leftEdge.x, rightEdge.x)) / faceW;
               const pitchRatio = (nose.y - topHead.y) / faceH;
 
-              // Note: video is raw sensor coordinates (mirrored horizontally on user display)
+              // Balanced cone allows normal screen reading & keyboard typing while catching sustained look-aways
               let dir = '';
-              if (yawRatio > 0.67) dir = 'Left';
-              else if (yawRatio < 0.33) dir = 'Right';
-              else if (pitchRatio < 0.37) dir = 'Top';
-              else if (pitchRatio > 0.72) dir = 'Bottom';
+              if (yawRatio > 0.76) dir = 'Left';
+              else if (yawRatio < 0.24) dir = 'Right';
+              else if (pitchRatio < 0.24) dir = 'Top';
+              else if (pitchRatio > 0.82) dir = 'Bottom';
 
               if (dir) {
                 if (faceHoldDir === dir) faceHoldTicks += 1;
                 else { faceHoldDir = dir; faceHoldTicks = 1; }
                 updateDockStatus(`⚠ Looking ${dir}`, true);
-                if (faceHoldTicks >= 4) {
+                if (faceHoldTicks >= 8) {
                   faceHoldTicks = 0;
                   faceHoldDir = '';
-                  registerFaceLookAway(`Looking ${dir} away from screen`, `face_${dir.toLowerCase()}`);
+                  registerFaceLookAway(`Sustained look ${dir} away from screen`, `face_${dir.toLowerCase()}`);
                 }
               } else {
                 faceHoldDir = '';
@@ -4384,13 +4390,6 @@ window.AMPRIORA_STATE = (function () {
         }
       }, 360);
     }
-
-    screenGuardTimer = setInterval(() => {
-      if (!active || typeof window === 'undefined') return;
-      if (window.screen && window.screen.isExtended) {
-        registerViolation('Secondary / extended monitor detected during exam', 'dual_monitor');
-      }
-    }, 2500);
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
@@ -4425,7 +4424,7 @@ window.AMPRIORA_STATE = (function () {
         active = false;
         if (mediaCheckTimer) clearInterval(mediaCheckTimer);
         if (faceDetectTimer) clearInterval(faceDetectTimer);
-        if (screenGuardTimer) clearInterval(screenGuardTimer);
+        if (blurHoldTimer) clearTimeout(blurHoldTimer);
         if (curtainTimer) clearTimeout(curtainTimer);
         if (audioCtx && typeof audioCtx.close === 'function') {
           try { audioCtx.close(); } catch (_) {}
@@ -4438,17 +4437,19 @@ window.AMPRIORA_STATE = (function () {
         if (watermarkEl && watermarkEl.parentNode) watermarkEl.parentNode.removeChild(watermarkEl);
         if (curtainEl && curtainEl.parentNode) curtainEl.parentNode.removeChild(curtainEl);
         if (typeof document !== 'undefined') {
-          document.removeEventListener('visibilitychange', onVisibilityChange);
-          document.removeEventListener('fullscreenchange', onFullscreenExit);
-          document.removeEventListener('copy', onBlockEvent);
-          document.removeEventListener('cut', onBlockEvent);
-          document.removeEventListener('paste', onBlockEvent);
-          document.removeEventListener('drop', onBlockEvent);
-          document.removeEventListener('dragstart', onBlockEvent);
-          document.removeEventListener('contextmenu', onBlockEvent);
-          document.removeEventListener('selectstart', onSelectStart);
-          document.removeEventListener('keydown', onKeyDown, true);
-          document.removeEventListener('keyup', onKeyUp, true);
+          if (typeof document.removeEventListener === 'function') {
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            document.removeEventListener('fullscreenchange', onFullscreenExit);
+            document.removeEventListener('copy', onBlockEvent);
+            document.removeEventListener('cut', onBlockEvent);
+            document.removeEventListener('paste', onBlockEvent);
+            document.removeEventListener('drop', onBlockEvent);
+            document.removeEventListener('dragstart', onBlockEvent);
+            document.removeEventListener('contextmenu', onBlockEvent);
+            document.removeEventListener('selectstart', onSelectStart);
+            document.removeEventListener('keydown', onKeyDown, true);
+            document.removeEventListener('keyup', onKeyUp, true);
+          }
           if (document.body) document.body.classList.remove('amp-exam-locked');
           if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
             try {
@@ -4457,7 +4458,7 @@ window.AMPRIORA_STATE = (function () {
             } catch (_) {}
           }
         }
-        if (typeof window !== 'undefined') {
+        if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
           window.removeEventListener('blur', onWindowBlur);
           window.removeEventListener('focus', onWindowFocus);
           window.removeEventListener('beforeunload', onBeforeUnload);

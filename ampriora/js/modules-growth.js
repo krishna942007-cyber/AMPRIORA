@@ -52,19 +52,19 @@ window.AMPRIORA_GROWTH = (function () {
           examTitle: 'Speaking Practice & 30s Pitch',
           mediaStream,
           monitorSpeech: false,
-          faceMaxWarnings: 1,
-          maxWarnings: 3,
+          faceMaxWarnings: 3,
+          maxWarnings: 5,
           requireFullscreen: true,
           onViolation: (count) => {
             speechViolations = count;
             const el = document.getElementById('speech-proctor-warn');
-            if (el) el.textContent = `Shield: ${count}/3`;
+            if (el) el.textContent = `Shield: ${count}/5`;
           },
           onAutoLock: (reason, count) => {
             speechViolations = count;
             speechLockedReason = reason;
             _cleanupSpeechProctor();
-            S.setProctorCooldown('interview_personality', 60);
+            S.setProctorCooldown('interview_personality', 30);
             window.AMPRIORA_UI.toast(`Speaking Proctor Terminated: ${reason}`);
             window.AMPRIORA_UI.render();
           }
@@ -423,14 +423,14 @@ window.AMPRIORA_GROWTH = (function () {
       examTitle: assess.name,
       mediaStream,
       monitorSpeech: true,
-      faceMaxWarnings: 1,
-      maxWarnings: 3,
+      faceMaxWarnings: 3,
+      maxWarnings: 5,
       requireFullscreen: true,
       allowTypingInSelector: '#short-ans-input',
       onViolation: (count) => {
         violations = count;
         const warnEl = document.getElementById('proctor-warn');
-        if (warnEl) warnEl.textContent = `⚠ Shield: ${violations}/3`;
+        if (warnEl) warnEl.textContent = `⚠ Shield: ${violations}/5`;
         const barEl = document.querySelector('#modal-root .proctor-bar');
         if (barEl) barEl.classList.add('is-danger');
       },
@@ -441,7 +441,7 @@ window.AMPRIORA_GROWTH = (function () {
       onAutoLock: (reason, count) => {
         violations = count;
         autoLockedReason = reason;
-        S.setProctorCooldown(`assess_${assess.id}`, 60);
+        S.setProctorCooldown(`assess_${assess.id}`, 30);
         finalizeSubmission();
       }
     });
@@ -461,13 +461,13 @@ window.AMPRIORA_GROWTH = (function () {
         if (_evaluateQuestionCorrect(item, answers[idx]).isCorrect) correct += 1;
       });
       const rawPct = Math.round((correct / activeQuestions.length) * 100);
-      const disqualified = violations >= 3 || Boolean(autoLockedReason);
+      const disqualified = violations >= 5 || Boolean(autoLockedReason);
       const pct = disqualified ? 0 : rawPct;
-      const passed = !disqualified && pct >= assess.passingPct && violations <= 2;
+      const passed = !disqualified && pct >= assess.passingPct && violations <= 4;
       S.recordAssessmentResult(assess.id, pct, passed, violations);
       renderQuizModal();
       if (disqualified) {
-        window.AMPRIORA_UI.toast(`Assessment auto-locked (${violations}/3 warnings): Score voided & badge denied.`);
+        window.AMPRIORA_UI.toast(`Assessment auto-locked (${violations}/5 warnings): Score voided & badge denied.`);
       } else if (passed) {
         window.AMPRIORA_UI.celebrate?.(`Badge Unlocked: ${assess.badgeTitle}!`);
       }
@@ -491,9 +491,9 @@ window.AMPRIORA_GROWTH = (function () {
           return { q, ev, qType };
         });
         const rawPct = Math.round((correct / activeQuestions.length) * 100);
-        const disqualified = violations >= 3 || Boolean(autoLockedReason);
+        const disqualified = violations >= 5 || Boolean(autoLockedReason);
         const pct = disqualified ? 0 : rawPct;
-        const passed = !disqualified && pct >= assess.passingPct && violations <= 2;
+        const passed = !disqualified && pct >= assess.passingPct && violations <= 4;
         const coachPrompt = `Help me understand these missed concepts from the ${assess.name} (${_getAssessLevel(assess)}) test: ${missedTopics.slice(0, 3).join(' | ')}`;
 
         window.AMPRIORA_UI.openModal(`
@@ -504,9 +504,9 @@ window.AMPRIORA_GROWTH = (function () {
             </div>
             <h2 style="font-size:1.7rem;">${esc(assess.name)} — ${pct}%</h2>
             <p style="color:var(--ink-muted); margin:8px 0 12px;">
-              ${disqualified ? 'Attempt voided' : `${correct}/${activeQuestions.length} correct`} · Level: <strong>${esc(_getAssessLevel(assess))}</strong> · Security warnings: ${violations}/3.
+              ${disqualified ? 'Attempt voided' : `${correct}/${activeQuestions.length} correct`} · Level: <strong>${esc(_getAssessLevel(assess))}</strong> · Security warnings: ${violations}/5.
               ${autoLockedReason ? `<strong style="color:var(--coral);">${esc(autoLockedReason)}</strong> ` : ''}
-              ${passed ? `<strong>${esc(assess.badgeTitle)}</strong> added to your Profile &amp; QR Portfolio.` : `Score ${assess.passingPct}%+ (with ≤ 2 warnings) to earn the badge. Answer keys stay hidden for exam integrity.`}
+              ${passed ? `<strong>${esc(assess.badgeTitle)}</strong> added to your Profile &amp; QR Portfolio.` : `Score ${assess.passingPct}%+ (with ≤ 4 warnings) to earn the badge. Answer keys stay hidden for exam integrity.`}
             </p>
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
               <span class="mono pill" style="font-size:0.74rem;">MCQ: ${disqualified ? 0 : fmtStats.mcq.ok}/${fmtStats.mcq.tot}</span>
@@ -602,7 +602,7 @@ window.AMPRIORA_GROWTH = (function () {
           <div class="proctor-bar ${violations > 0 ? 'is-danger' : ''}">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span class="rec-dot"></span>
-              <span>AI Proctor · Cam + Mic + Gaze Guard (1 Warn) · Anti-Capture Shield</span>
+              <span>AI Proctor · Cam + Mic + Gaze Guard (3 Warns) · Anti-Capture Shield</span>
             </div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               ${
@@ -610,7 +610,7 @@ window.AMPRIORA_GROWTH = (function () {
                   ? `<button type="button" class="btn btn-outline btn-sm" id="assess-enter-fs-btn" style="padding:3px 9px; font-size:0.72rem;">Enter Fullscreen</button>`
                   : `<span class="pill pill-emerald" style="font-size:0.7rem;">Fullscreen Active</span>`
               }
-              <span id="proctor-warn">Focus Warnings: ${violations}/3</span>
+              <span id="proctor-warn">Focus Warnings: ${violations}/5</span>
               <span class="mono" id="proctor-clock" style="color:var(--lime); font-weight:700;">${mins}:${secs}</span>
             </div>
           </div>
@@ -1267,11 +1267,11 @@ window.AMPRIORA_GROWTH = (function () {
       <div class="proctor-bar ${speechViolations > 0 || speechLockedReason ? 'is-danger' : ''}" style="margin-bottom:16px;">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <span class="rec-dot" style="${speechProctor ? '' : 'opacity:0.4;'}"></span>
-          <span>${speechProctor ? 'Live Speaking Proctor Active · Cam + Mic + Gaze Guard (1 Warn)' : 'Camera &amp; Mic Proctoring Required for Speaking &amp; 30s Pitch'}</span>
+          <span>${speechProctor ? 'Live Speaking Proctor Active · Cam + Mic + Gaze Guard (3 Warns)' : 'Camera &amp; Mic Proctoring Required for Speaking &amp; 30s Pitch'}</span>
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           ${speechLockedReason ? `<span class="pill pill-coral" style="font-size:0.72rem;">Locked: ${esc(speechLockedReason)}</span>` : ''}
-          <span id="speech-proctor-warn" style="font-weight:700;">Shield: ${speechViolations}/3</span>
+          <span id="speech-proctor-warn" style="font-weight:700;">Shield: ${speechViolations}/5</span>
           ${
             speechProctor
               ? `<button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px; font-size:0.72rem;" onclick="AMPRIORA_GROWTH.stopSpeechProctor()">End Proctor Session</button>`
