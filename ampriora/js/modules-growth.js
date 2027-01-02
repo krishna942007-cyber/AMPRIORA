@@ -18,6 +18,11 @@ window.AMPRIORA_GROWTH = (function () {
   let portfolioSiteGenKey = 1;
   let portfolioStep = 3;
   let portfolioVisibility = 'public';
+  let portfolioScanning = false;
+  let portfolioViewWasOpen = false;
+  let portfolioScanTimer = null;
+  let portfolioPageMode = 'scroll';
+  let activePortfolioPage = 1;
   let speechTranscript = '';
   let lastSpeechAnalysis = null;
   let timerInterval = null;
@@ -77,10 +82,35 @@ window.AMPRIORA_GROWTH = (function () {
     });
   }
 
+  function _startPortfolioScan(durationMs = 1850) {
+    if (portfolioScanTimer) clearTimeout(portfolioScanTimer);
+    portfolioScanning = true;
+    activePortfolioPage = 1;
+    portfolioScanTimer = setTimeout(() => {
+      portfolioScanTimer = null;
+      portfolioScanning = false;
+      portfolioSiteGenKey += 1;
+      window.AMPRIORA_UI?.render?.();
+    }, durationMs);
+  }
+
   if (typeof S.subscribe === 'function') {
     S.subscribe((st) => {
       if (speechProctor && (!st.isAuthenticated || st.currentView !== 'personality')) {
         _cleanupSpeechProctor();
+      }
+      if (st.isAuthenticated && st.currentView === 'portfolio') {
+        if (!portfolioViewWasOpen) {
+          portfolioViewWasOpen = true;
+          _startPortfolioScan(1850);
+        }
+      } else {
+        portfolioViewWasOpen = false;
+        if (portfolioScanTimer) {
+          clearTimeout(portfolioScanTimer);
+          portfolioScanTimer = null;
+        }
+        portfolioScanning = false;
       }
     });
   }
@@ -971,8 +1001,43 @@ window.AMPRIORA_GROWTH = (function () {
     }
   }
 
+  function _renderPortfolioPageTopbar(pageNum, pageLabel, p, initialsStr, lookMeta) {
+    const pages = [
+      { n: 1, label: '01 Home' },
+      { n: 2, label: '02 Education' },
+      { n: 3, label: '03 Projects' },
+      { n: 4, label: '04 Achievements' }
+    ];
+    return `
+      <header class="amp-pg-topbar">
+        <div class="amp-pg-brand">
+          <span class="amp-pg-mono-badge">${esc(initialsStr)}</span>
+          <span>${esc(p.name)}</span>
+          <span class="pill" style="font-size:0.65rem; padding:2px 8px; border-color:var(--pg-ac); color:var(--pg-ac);">${esc(pageLabel)}</span>
+        </div>
+        <nav class="amp-pg-nav" aria-label="Portfolio Page ${pageNum} Navigation">
+          ${pages.map((pg) => `
+            <button type="button" class="amp-pg-nav-btn ${pg.n === pageNum ? 'is-current' : ''}" onclick="AMPRIORA_GROWTH.goToPortfolioPage(${pg.n})">
+              ${pg.label}
+            </button>
+          `).join('')}
+        </nav>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          ${pageNum > 1 ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:4px 9px; font-size:0.74rem; color:var(--pg-muted);" onclick="AMPRIORA_GROWTH.goToPortfolioPage(${pageNum - 1})">← Prev</button>` : ''}
+          ${pageNum < 4 ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:0.74rem;" onclick="AMPRIORA_GROWTH.goToPortfolioPage(${pageNum + 1})">Next →</button>` : `<button type="button" class="btn btn-outline btn-sm" style="padding:4px 10px; font-size:0.74rem; border-color:var(--pg-border); color:var(--pg-ink);" onclick="AMPRIORA_GROWTH.goToPortfolioPage(1)">Top ↑</button>`}
+          <button type="button" class="btn btn-outline btn-sm" style="padding:4px 10px; font-size:0.74rem; border-color:var(--pg-border); color:var(--pg-ac);" onclick="AMPRIORA_GROWTH.playVoicePitch()">▶ 30s Pitch</button>
+        </div>
+      </header>
+    `;
+  }
+
   function renderSmartPortfolio() {
     const st = S.get();
+    if (!portfolioViewWasOpen && st.currentView === 'portfolio') {
+      portfolioViewWasOpen = true;
+      _startPortfolioScan(1850);
+    }
+
     const p = st.profile;
     const company = S.getDreamCompany();
     const readiness = S.computeReadiness(company);
@@ -981,26 +1046,14 @@ window.AMPRIORA_GROWTH = (function () {
     const lookMeta = KRIZO_LOOKS.find((l) => l.id === lookId) || KRIZO_LOOKS[1];
     const livePreviewUrl = `${shareUrl}?style=${encodeURIComponent(lookId)}`;
     const verifiedSkills = (p.skills || []).filter((s) => s.verified);
+    const mentorReviewed = (st.mentorData?.reviewQueue || []).filter((r) => r.status === 'Reviewed');
+    const verifiedSprints = Object.entries(st.sprintSubmissions || {})
+      .filter(([, sub]) => sub.status === 'Verified')
+      .map(([id, sub]) => ({ ...(D.proofSprints || []).find((s) => s.id === id), ...sub }));
     const proofScore = typeof S.computeProofScore === 'function'
       ? S.computeProofScore()
-      : { total: 140, max: 400, pct: 35, tier: 'Readiness', verifiedCount: verifiedSkills.length, appliedCount: 0, claimedCount: 0 };
+      : { total: 140, max: 400, pct: 35, tier: 'Readiness', verifiedCount: verifiedSkills.length, appliedCount: 0, claimedCount: 0, pillars: { skills: { pts: 40, max: 120 }, projects: { pts: 40, max: 110 }, voiceNotes: { pts: 30, max: 90 }, consistency: { pts: 30, max: 80 } } };
     const proofNotes = p.proofNotes || [];
-    const devlogsDisplay = proofNotes.length
-      ? proofNotes
-      : [
-          {
-            title: p.projects?.[0]?.title
-              ? `Architecture notes: how I built ${p.projects[0].title}`
-              : `Day 1: ${company.role || 'Career'} skill verification log`,
-            skillName: p.skills?.[0]?.name || 'Core Skill',
-            date: 'Pinned'
-          },
-          ...(st.activityLog || []).slice(0, 2).map((ev) => ({
-            title: ev.text,
-            skillName: ev.type || 'Proof',
-            date: ev.time || 'Recent'
-          }))
-        ];
     const firstName = String(p.name || 'Builder').trim().split(/\s+/)[0] || 'Builder';
     const roleSubtitle = p.headline || (readiness.hasTarget ? `${company.role} · ${company.company} Track` : 'Verified AMPRIORA Candidate');
     const initialsStr = String(p.name || 'A').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
@@ -1010,212 +1063,319 @@ window.AMPRIORA_GROWTH = (function () {
       p.portfolioUrl ? { label: 'Website', href: _normalizeSiteHref(p.portfolioUrl) } : null
     ].filter(Boolean);
 
-    const step1Html = `
-      <div class="kz-body">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+    if (portfolioScanning) {
+      return `
+        <div class="view-header">
           <div>
-            <h2 style="font-size:1.25rem; margin:0; color:#ffffff;">Configure Your Proof Portfolio Website</h2>
-            <p style="font-size:0.82rem; color:rgba(255,255,255,0.68); margin:4px 0 0;">Synced automatically with your AMPRIORA Profile, Verified Skills, Projects &amp; Build Logs.</p>
+            <span class="pill pill-accent">${ico('sparkles', 13)} AMPRIORA Portfolio Generator</span>
+            <h1 style="margin-top:8px;">Digital Portfolio &amp; QR Code</h1>
+            <p>Scanning your verified identity, education, projects, and achievements to design your multi-page website.</p>
           </div>
-          <div class="kz-mode-switch">
-            <button type="button" class="kz-mode-btn ${portfolioVisibility === 'private' ? 'is-active' : ''}" onclick="AMPRIORA_GROWTH.setPortfolioVisibility('private')">Private share link</button>
-            <button type="button" class="kz-mode-btn ${portfolioVisibility === 'public' ? 'is-active' : ''}" onclick="AMPRIORA_GROWTH.setPortfolioVisibility('public')">Public website</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.finishPortfolioScan()">Skip Scan →</button>
+        </div>
+
+        <div id="amp-port-scanner" class="amp-scan-screen">
+          <div class="amp-scan-card">
+            <div class="amp-scan-beam" aria-hidden="true"></div>
+            <div style="display:flex; align-items:center; gap:12px; text-align:left; margin-bottom:14px;">
+              <div class="amp-pg-mono-badge" style="width:44px; height:44px; font-size:1rem;">${esc(initialsStr)}</div>
+              <div>
+                <div class="mono" style="font-size:0.7rem; color:#03e3c3; font-weight:700;">LIVE PROFILE SCANNER</div>
+                <strong style="font-size:1.15rem; color:#ffffff;">${esc(p.name)}</strong>
+              </div>
+            </div>
+            <div class="kz-phase-list" style="width:100%;">
+              <div class="kz-phase-item"><span style="color:#03e3c3;">✓</span> Scanning Identity &amp; Bold Design System (${esc(lookMeta.label)})</div>
+              <div class="kz-phase-item"><span style="color:#03e3c3;">✓</span> Scanning Education (${(p.education || []).length || 1} record) &amp; Verified Skills (${proofScore.verifiedCount})</div>
+              <div class="kz-phase-item"><span style="color:#4cc3ff;">✦</span> Scanning Shipped Projects (${(p.projects || []).length}) &amp; Devlogs (${proofNotes.length})</div>
+              <div class="kz-phase-item"><span style="color:#4cc3ff;">✦</span> Scanning Achievements (${(p.achievements || []).length}) &amp; Live QR Pass</div>
+            </div>
+          </div>
+          <div class="amp-scan-progress-track">
+            <div class="amp-scan-progress-fill"></div>
+          </div>
+          <div style="font-size:0.86rem; color:rgba(255,255,255,0.72);">Generating 4-Page Portfolio Website with top navigation bars…</div>
+        </div>
+      `;
+    }
+
+    const educationList = (p.education || []).length
+      ? p.education
+      : [{ school: p.university || 'University / Institution', degree: roleSubtitle, period: 'Current Track', detail: `${proofScore.verifiedCount} Verified Skills · ${proofScore.total}/400 Proof Score` }];
+
+    const page1Html = `
+      <section id="port-page-1" class="amp-port-page">
+        ${_renderPortfolioPageTopbar(1, 'PAGE 01 · INTRO', p, initialsStr, lookMeta)}
+        <div class="amp-pg-body">
+          <div class="amp-pg-watermark" aria-hidden="true">${esc(initialsStr)}</div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:26px; flex-wrap:wrap; margin:auto 0;">
+            <div style="flex:1; min-width:270px;">
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                <span class="pill pill-emerald" style="font-size:0.72rem;">● ${esc(lookMeta.label)} Design</span>
+                <span class="pill pill-lime" style="font-size:0.72rem;">${proofScore.total}/400 · ${esc(proofScore.tier)} Tier</span>
+                ${readiness.hasTarget ? `<span class="pill pill-accent" style="font-size:0.72rem;">${esc(company.company)} · ${readiness.overallPct}% Fit</span>` : ''}
+              </div>
+              <h2 class="amp-pg-bold-name">${esc(p.name)}</h2>
+              <div class="amp-pg-accent-bar"></div>
+              <div style="font-size:1.15rem; font-weight:700; color:var(--pg-ink); margin-bottom:10px;">${esc(roleSubtitle)}</div>
+              <p style="font-size:0.95rem; line-height:1.62; color:var(--pg-muted); max-width:60ch; margin:0 0 18px;">
+                ${esc(_hasMeaningfulText(p.bio) ? p.bio : `Designed personal portfolio generated directly from ${proofScore.verifiedCount} proctored skills, ${(p.projects || []).length} projects, and verified achievements.`)}
+              </p>
+              <div class="pf-skills" id="port-sec-skills" style="margin-bottom:16px;">
+                ${(p.skills || []).slice(0, 10).map((sk) => {
+                  const stInfo = typeof S.getSkillProofStage === 'function' ? S.getSkillProofStage(sk.name) : { stage: sk.verified ? 'Verified' : 'Claimed' };
+                  const sym = stInfo.stage === 'Verified' ? '✓ ' : stInfo.stage === 'Applied' ? '⚡ ' : '';
+                  return `<span class="pf-skill-pill" style="border-color:var(--pg-ac); color:var(--pg-ac); cursor:pointer;" onclick="${!sk.verified ? `AMPRIORA_GROWTH.openExplainSkillModal('${esc(sk.name)}')` : `AMPRIORA_CAREER.verifyProfileSkill('${esc(sk.name)}')`}">${sym}${esc(sk.name)} · ${sk.level}%</span>`;
+                }).join('')}
+              </div>
+              <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.goToPortfolioPage(2)">Next Page: Education →</button>
+                ${externalLinks.map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm" style="border-color:var(--pg-border); color:var(--pg-ink);">${esc(l.label)} ↗</a>`).join('')}
+              </div>
+            </div>
+
+            <div class="amp-pg-card" style="width:min(280px, 100%); text-align:center; display:flex; flex-direction:column; align-items:center; gap:12px;">
+              <div class="pf-avatar" style="width:88px; height:88px; font-size:1.8rem; border-color:var(--pg-ac);">
+                ${p.avatarUrl ? `<img src="${esc(p.avatarUrl)}" alt="${esc(p.name)}" />` : esc(initialsStr)}
+              </div>
+              <div>
+                <strong style="display:block; font-size:1rem;">${esc(p.name)}</strong>
+                <span style="font-size:0.78rem; color:var(--pg-muted);">${esc(p.university || 'AMPRIORA Builder')}</span>
+              </div>
+              <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; width:100%;">
+                <div style="padding:8px 4px; border-radius:10px; border:1px solid var(--pg-border);">
+                  <strong class="mono" style="font-size:1rem; color:var(--pg-ac);">${educationList.length}</strong>
+                  <div style="font-size:0.65rem; color:var(--pg-muted);">Education</div>
+                </div>
+                <div style="padding:8px 4px; border-radius:10px; border:1px solid var(--pg-border);">
+                  <strong class="mono" style="font-size:1rem; color:var(--pg-ac);">${(p.projects || []).length}</strong>
+                  <div style="font-size:0.65rem; color:var(--pg-muted);">Projects</div>
+                </div>
+                <div style="padding:8px 4px; border-radius:10px; border:1px solid var(--pg-border);">
+                  <strong class="mono" style="font-size:1rem; color:var(--pg-ac);">${(p.achievements || []).length}</strong>
+                  <div style="font-size:0.65rem; color:var(--pg-muted);">Awards</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="amp-pg-foot">
+            <span style="font-size:0.78rem; color:var(--pg-muted);">Page 1 of 4 · Scroll down or click Next to view Education</span>
+            <button type="button" class="btn btn-ghost btn-sm" style="color:var(--pg-ac);" onclick="AMPRIORA_GROWTH.goToPortfolioPage(2)">Continue to Education ↓</button>
           </div>
         </div>
-        <div class="kz-input-grid">
-          <div class="kz-input-tile">
-            <strong>Headline &amp; Proof Skills · Profile Portal</strong>
-            <span>${esc(p.name)} · ${(p.skills || []).length} skills (${proofScore.verifiedCount} Verified ✓ · ${proofScore.appliedCount} Applied)</span>
-          </div>
-          <div class="kz-input-tile">
-            <strong>${(p.projects || []).length} published project${(p.projects || []).length === 1 ? '' : 's'} · with case studies</strong>
-            <span>${(p.projects || []).slice(0, 2).map((pr) => esc(pr.title)).join(', ') || 'Add projects in Profile to showcase case studies'}</span>
-          </div>
-          <div class="kz-input-tile">
-            <strong>${proofNotes.length} devlog${proofNotes.length === 1 ? '' : 's'} · proof of growth</strong>
-            <span>Technical write-ups, sprint takeaways &amp; Proof Score ${proofScore.total}/400 (${esc(proofScore.tier)})</span>
-          </div>
-          <div class="kz-input-tile">
-            <strong>Links &amp; QR Proof Pass · ${portfolioVisibility === 'private' ? 'Unlisted Share Link' : 'Public Website'}</strong>
-            <span>${externalLinks.length ? externalLinks.map((l) => esc(l.label)).join(', ') + ' + Scannable QR' : 'Add GitHub / LinkedIn in My Profile + Live QR'}</span>
-          </div>
-        </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-          <span style="font-size:0.78rem; color:rgba(255,255,255,0.62);">
-            ${portfolioVisibility === 'private' ? 'Private link · hidden from search engines' : `Publishes live at ${esc(shareUrl)}`}
-          </span>
-          <button type="button" class="kz-run-btn" onclick="AMPRIORA_GROWTH.runPortfolioBuildSequence()">Build my portfolio →</button>
-        </div>
-      </div>
+      </section>
     `;
 
-    const step2Html = `
-      <div class="kz-reading-stage">
-        <div class="kz-orbital" aria-hidden="true"></div>
+    const page2Html = `
+      <section id="port-page-2" class="amp-port-page">
+        ${_renderPortfolioPageTopbar(2, 'PAGE 02 · EDUCATION', p, initialsStr, lookMeta)}
+        <div class="amp-pg-body">
+          <div>
+            <span class="pill pill-accent" style="font-size:0.72rem;">Page 02 · Academic Background</span>
+            <h2 style="font-size:clamp(1.7rem, 3vw, 2.3rem); font-weight:800; margin:8px 0 6px;">Education &amp; Credentials</h2>
+            <p style="font-size:0.88rem; color:var(--pg-muted); margin:0 0 18px;">Degrees, verified coursework, and proctored skill certifications earned by ${esc(firstName)}.</p>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:14px; margin-bottom:20px;">
+              ${educationList.map((ed, idx) => `
+                <div class="amp-pg-card" style="border-left:4px solid var(--pg-ac);">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                    <span class="mono" style="font-size:0.72rem; color:var(--pg-ac); font-weight:700;">EDU 0${idx + 1}</span>
+                    ${ed.period || ed.year ? `<span class="pill" style="font-size:0.7rem;">${esc(ed.period || ed.year)}</span>` : ''}
+                  </div>
+                  <strong style="font-size:1.05rem; display:block;">${esc(ed.degree || ed.program || 'Degree / Program')}</strong>
+                  <div style="font-size:0.86rem; color:var(--pg-muted); margin-top:3px;">${esc(ed.school || ed.institution || p.university || 'Institution')}</div>
+                  ${ed.detail ? `<div style="font-size:0.8rem; color:var(--pg-ink); opacity:0.86; margin-top:8px;">${esc(ed.detail)}</div>` : ''}
+                </div>
+              `).join('')}
+            </div>
+
+            ${(p.certifications || []).length ? `
+              <div>
+                <strong style="font-size:0.9rem; color:var(--pg-ac); display:block; margin-bottom:10px;">Proctored Skill Certifications (${p.certifications.length})</strong>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:10px;">
+                  ${p.certifications.slice(0, 6).map((c) => `
+                    <div class="amp-pg-card" style="padding:12px 14px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                      <div>
+                        <strong style="font-size:0.86rem;">✓ ${esc(c.title)}</strong>
+                        <div style="font-size:0.74rem; color:var(--pg-muted);">${esc(c.issuer || 'AMPRIORA Proctored')}</div>
+                      </div>
+                      <span class="mono pill" style="font-size:0.68rem;">${esc(c.year || '2026')}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+          <div class="amp-pg-foot">
+            <button type="button" class="btn btn-outline btn-sm" style="border-color:var(--pg-border); color:var(--pg-ink);" onclick="AMPRIORA_GROWTH.goToPortfolioPage(1)">← Page 1: Intro</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.goToPortfolioPage(3)">Next Page: Projects →</button>
+          </div>
+        </div>
+      </section>
+    `;
+
+    const page3Html = `
+      <section id="port-page-3" class="amp-port-page">
+        ${_renderPortfolioPageTopbar(3, 'PAGE 03 · PROJECTS', p, initialsStr, lookMeta)}
+        <div class="amp-pg-body" id="port-sec-projects">
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap; margin-bottom:16px;">
+              <div>
+                <span class="pill pill-lime" style="font-size:0.72rem;">Page 03 · Applied Work</span>
+                <h2 style="font-size:clamp(1.7rem, 3vw, 2.3rem); font-weight:800; margin:8px 0 4px;">Projects &amp; Case Studies (${(p.projects || []).length})</h2>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" style="border-color:var(--pg-border); color:var(--pg-ink);" onclick="AMPRIORA_GROWTH.openAddProofNoteModal()">+ Add Build Log</button>
+                <button type="button" class="btn btn-outline btn-sm" style="border-color:var(--pg-border); color:var(--pg-ac);" onclick="AMPRIORA_STATE.setView('profile')">+ Manage Projects</button>
+              </div>
+            </div>
+
+            <div class="pf-grid">
+              ${(p.projects || []).map((pr, idx) => `
+                <div class="amp-pg-card" style="display:flex; flex-direction:column; gap:10px;">
+                  <div class="pf-img" style="background:linear-gradient(135deg, color-mix(in srgb, var(--pg-ac) 42%, transparent), color-mix(in srgb, var(--pg-ac2) 14%, transparent));">
+                    <span class="mono" style="font-size:0.7rem; font-weight:800; color:var(--pg-ink);">PROJECT 0${idx + 1}</span>
+                  </div>
+                  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                    <strong style="font-size:1.05rem;">${esc(pr.title)}</strong>
+                    <span class="pill pill-emerald" style="font-size:0.65rem;">Applied Proof</span>
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    ${(pr.stack || []).map((t) => `<span class="pill" style="font-size:0.68rem;">${esc(t)}</span>`).join('')}
+                  </div>
+                  <p style="font-size:0.86rem; color:var(--pg-muted); line-height:1.5; margin:0; flex:1;">${esc(pr.impact || 'Built and verified on AMPRIORA.')}</p>
+                  <details style="font-size:0.76rem; color:var(--pg-muted);">
+                    <summary style="cursor:pointer; color:var(--pg-ac); font-weight:700;">View architecture &amp; build details</summary>
+                    <div style="margin-top:6px;">${esc(pr.architecture || `Implemented using ${(pr.stack || []).join(', ')} with measurable output: ${pr.impact || 'verified deployment'}.`)}</div>
+                  </details>
+                  ${pr.link ? `<a href="${esc(_normalizeSiteHref(pr.link))}" target="_blank" rel="noopener noreferrer" style="font-size:0.78rem; font-weight:700; color:var(--pg-ac); text-decoration:none;">Open Repository / Live Demo ↗</a>` : ''}
+                </div>
+              `).join('') || `
+                <div class="amp-pg-card" style="grid-column:1/-1; text-align:center; padding:32px;">
+                  <strong>No projects listed yet</strong>
+                  <p style="font-size:0.84rem; color:var(--pg-muted); margin:6px 0 12px;">Add a project in My Profile to display designed project cards on Page 3.</p>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_STATE.setView('profile')">Add First Project →</button>
+                </div>
+              `}
+            </div>
+
+            ${proofNotes.length ? `
+              <div id="port-sec-notes" style="margin-top:18px;">
+                <strong style="font-size:0.88rem; color:var(--pg-ac); display:block; margin-bottom:8px;">Engineering Build Logs (${proofNotes.length})</strong>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px;">
+                  ${proofNotes.map((pn) => `
+                    <div class="amp-pg-card" style="padding:12px 14px;">
+                      <div style="display:flex; justify-content:space-between; gap:8px; font-size:0.72rem; color:var(--pg-ac); margin-bottom:4px;">
+                        <span>${esc(pn.skillName || 'Build Log')}</span>
+                        <span class="mono">${esc(pn.date || '')}</span>
+                      </div>
+                      <strong style="font-size:0.88rem; display:block;">${esc(pn.title)}</strong>
+                      <div style="font-size:0.78rem; color:var(--pg-muted); margin-top:4px;">${esc(pn.summary)}</div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+          <div class="amp-pg-foot">
+            <button type="button" class="btn btn-outline btn-sm" style="border-color:var(--pg-border); color:var(--pg-ink);" onclick="AMPRIORA_GROWTH.goToPortfolioPage(2)">← Page 2: Education</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.goToPortfolioPage(4)">Next Page: Achievements →</button>
+          </div>
+        </div>
+      </section>
+    `;
+
+    const page4Html = `
+      <section id="port-page-4" class="amp-port-page">
+        ${_renderPortfolioPageTopbar(4, 'PAGE 04 · ACHIEVEMENTS & QR', p, initialsStr, lookMeta)}
+        <div class="amp-pg-body">
+          <div style="display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(240px, 0.75fr); gap:20px; align-items:start;">
+            <div>
+              <span class="pill pill-emerald" style="font-size:0.72rem;">Page 04 · Recognition &amp; Proof</span>
+              <h2 style="font-size:clamp(1.7rem, 3vw, 2.3rem); font-weight:800; margin:8px 0 14px;">Achievements &amp; Verified Proof</h2>
+              <div style="display:flex; flex-direction:column; gap:10px;">
+                ${(p.achievements || []).map((a, idx) => `
+                  <div class="amp-pg-card" style="padding:13px 16px; display:flex; align-items:center; gap:12px;">
+                    <span class="amp-pg-mono-badge" style="flex-shrink:0;">0${idx + 1}</span>
+                    <span style="font-size:0.9rem; font-weight:600;">${esc(a)}</span>
+                  </div>
+                `).join('') || `<div class="amp-pg-card"><span style="font-size:0.86rem; color:var(--pg-muted);">Add achievements or complete 48h sprints to showcase awards here.</span></div>`}
+
+                ${mentorReviewed.slice(0, 2).map((mr) => `
+                  <div class="amp-pg-card" style="padding:13px 16px; border-left:4px solid var(--pg-ac);">
+                    <strong style="font-size:0.84rem; color:var(--pg-ac);">✓ Mentor Endorsed (${mr.score}/100) · ${esc(mr.type)}</strong>
+                    <div style="font-size:0.84rem; color:var(--pg-muted); margin-top:4px;">“${esc(mr.feedback)}”</div>
+                  </div>
+                `).join('')}
+
+                ${verifiedSprints.map((vs) => `
+                  <div class="amp-pg-card" style="padding:12px 16px;">
+                    <strong style="font-size:0.86rem;">✓ Verified 48h Proof Sprint: ${esc(vs.title || 'Project Sprint')}</strong>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="amp-pg-card" style="text-align:center; display:flex; flex-direction:column; align-items:center; gap:12px;">
+              <span class="pill pill-lime" style="font-size:0.7rem;">Proof Score: ${proofScore.total}/400 (${esc(proofScore.tier)})</span>
+              <div style="padding:12px; border-radius:14px; background:#ffffff; color:#0f172a;">
+                <div id="qr-container"></div>
+                <div class="mono" style="font-size:0.66rem; font-weight:800; margin-top:4px;">SCAN LIVE PORTFOLIO</div>
+              </div>
+              <div style="font-size:0.75rem; color:var(--pg-muted); word-break:break-all;">${esc(shareUrl)}</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; width:100%;">
+                <button type="button" class="btn btn-outline btn-sm" style="border-color:var(--pg-border); color:var(--pg-ink);" onclick="AMPRIORA_GROWTH.copyPortfolioUrl('${esc(shareUrl)}')">Copy Link</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.downloadQR('${esc(p.handle)}')">Download QR</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="amp-pg-foot">
+            <button type="button" class="btn btn-outline btn-sm" style="border-color:var(--pg-border); color:var(--pg-ink);" onclick="AMPRIORA_GROWTH.goToPortfolioPage(3)">← Page 3: Projects</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" style="border-color:var(--pg-border); color:var(--pg-ink);" onclick="window.print?.()">Print / Save PDF</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.goToPortfolioPage(1)">Back to Page 1 ↑</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+
+    const renderedPagesHtml = portfolioPageMode === 'paged'
+      ? (activePortfolioPage === 1 ? page1Html : activePortfolioPage === 2 ? page2Html : activePortfolioPage === 3 ? page3Html : page4Html)
+      : `${page1Html}${page2Html}${page3Html}${page4Html}`;
+
+    return `
+      <div class="view-header">
         <div>
-          <span class="kz-example-pill">AMPRIORA Engine Running</span>
-          <h2 style="font-size:1.3rem; margin:10px 0 4px; color:#ffffff;">Generating ${esc(firstName)}'s Portfolio Website…</h2>
-          <p style="font-size:0.84rem; color:rgba(255,255,255,0.68); margin:0;">Reading verified skills, case studies, devlogs, and embedding your live QR pass.</p>
+          <span class="pill pill-accent">${ico('sparkles', 13)} Auto-Scanned Multi-Page Website · 9 Templates</span>
+          <h1 style="margin-top:8px;">Digital Portfolio &amp; QR Code</h1>
+          <p>Generated automatically after scanning your profile — bold intro page, Education, Projects &amp; Achievements with top navigation bars on every page.</p>
         </div>
-        <div class="kz-phase-list">
-          <div class="kz-phase-item"><span style="color:#03e3c3;">✓</span> Reading ${proofScore.verifiedCount} Verified &amp; ${proofScore.appliedCount} Applied skills</div>
-          <div class="kz-phase-item"><span style="color:#03e3c3;">✓</span> Formatting ${(p.projects || []).length} project cards (6-section proof)</div>
-          <div class="kz-phase-item"><span style="color:#4cc3ff;">✦</span> Linking ${devlogsDisplay.length} devlogs &amp; ${proofScore.total}/400 Proof Score</div>
-          <div class="kz-phase-item"><span style="color:#4cc3ff;">✦</span> Applying <strong>${esc(lookMeta.label)}</strong> template</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button type="button" class="btn btn-lime btn-sm" onclick="AMPRIORA_GROWTH.rescanPortfolio()">✦ Rescan &amp; Regenerate</button>
+          <a class="btn btn-outline btn-sm" href="${esc(livePreviewUrl)}" target="_blank" rel="noopener noreferrer">${ico('compass', 14)} Open Live Page ↗</a>
+          <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.previewRecruiterScan()">${ico('user', 14)} Preview Scan</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.downloadQR('${esc(p.handle)}')">${ico('qr', 14)} Download QR</button>
         </div>
       </div>
-    `;
 
-    const step3Html = `
-      <div class="kz-body">
-        <div class="kz-look-strip">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:12px 16px; border-radius:16px; background:var(--bg-card); border:1px solid var(--border);">
+        <div class="kz-look-strip" style="margin-bottom:0;">
           ${KRIZO_LOOKS.map((lk) => `
-            <button type="button" class="kz-look-pill ${lk.id === lookId ? 'is-active' : ''}" onclick="AMPRIORA_GROWTH.setPortfolioStyle('${lk.id}')">
+            <button type="button" class="kz-look-pill ${lk.id === lookId ? 'is-active' : ''}" style="color:var(--ink); background:var(--bg-subtle); border-color:${lk.id === lookId ? lk.swatch : 'var(--border)'};" onclick="AMPRIORA_GROWTH.setPortfolioStyle('${lk.id}')">
               <span class="kz-look-swatch" style="background:${lk.swatch};"></span>
               <span>${esc(lk.label)}</span>
             </button>
           `).join('')}
         </div>
-
-        <div class="pf-frame">
-          <div class="pf-bar">
-            <span>${portfolioVisibility === 'private' ? 'Private share link · hidden from search engines' : esc(shareUrl.replace(/^https?:\/\//i, ''))}</span>
-            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px; font-size:0.72rem; color:#4cc3ff;" onclick="AMPRIORA_GROWTH.playVoicePitch()">▶ 30s Pitch</button>
-              <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px; font-size:0.72rem; color:#03e3c3;" onclick="AMPRIORA_GROWTH.openAddProofNoteModal()">+ Write Devlog</button>
-              <span class="mono" style="padding:2px 9px; border-radius:999px; background:rgba(255,255,255,0.08); font-size:0.7rem;">
-                ${portfolioVisibility === 'private' ? 'Private link' : 'Public'}
-              </span>
-            </div>
-          </div>
-
-          <div class="pf-site" data-look="${esc(lookId)}" data-layout="${esc(lookMeta.layout)}" data-site-theme="${esc(lookId)}" data-gen-key="${portfolioSiteGenKey}">
-            <div class="pf-hero" id="port-sec-hero">
-              <div class="pf-hero-main">
-                <div class="pf-avatar">
-                  ${p.avatarUrl ? `<img src="${esc(p.avatarUrl)}" alt="${esc(p.name)}" />` : esc(initialsStr)}
-                </div>
-                <div>
-                  <h2 class="pf-name">${esc(p.name)}</h2>
-                  <p class="pf-head">${esc(roleSubtitle)} · <span class="mono" style="color:var(--ac); font-weight:700;">${proofScore.total}/400 (${esc(proofScore.tier)})</span></p>
-                  <div class="pf-skills" id="port-sec-skills">
-                    ${(p.skills || []).slice(0, 8).map((sk) => {
-                      const stInfo = typeof S.getSkillProofStage === 'function'
-                        ? S.getSkillProofStage(sk.name)
-                        : { stage: sk.verified ? 'Verified' : 'Claimed' };
-                      const badgeSym = stInfo.stage === 'Verified' ? '✓ ' : stInfo.stage === 'Applied' ? '⚡ ' : '';
-                      return `<span class="pf-skill-pill" style="cursor:pointer;" title="${esc(stInfo.stage)} — click to explain/verify" onclick="${!sk.verified ? `AMPRIORA_GROWTH.openExplainSkillModal('${esc(sk.name)}')` : `AMPRIORA_CAREER.verifyProfileSkill('${esc(sk.name)}')`}">${badgeSym}${esc(sk.name)}</span>`;
-                    }).join('') || `<span class="pf-skill-pill">Add skills in Profile</span>`}
-                  </div>
-                </div>
-              </div>
-
-              <div class="pf-qr-mini">
-                <div id="qr-container"></div>
-                <div class="mono" style="font-size:0.62rem; font-weight:800; color:#0f172a; margin-top:3px;">SCAN QR PASS</div>
-              </div>
-            </div>
-
-            <div class="pf-sec" id="port-sec-projects">
-              <div class="pf-sec-label">
-                <span>Projects (${(p.projects || []).length})</span>
-                <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px; font-size:0.72rem; color:var(--ac);" onclick="AMPRIORA_STATE.setView('profile')">+ Add Project</button>
-              </div>
-              <div class="pf-grid">
-                ${(p.projects || []).map((pr) => `
-                  <div class="pf-card">
-                    <div class="pf-img">
-                      <span class="mono" style="font-size:0.68rem; font-weight:700; color:var(--fg); opacity:0.85;">${esc((pr.stack || []).slice(0, 3).join(' · ') || 'Project Case Study')}</span>
-                    </div>
-                    <div class="pf-title">${esc(pr.title)}</div>
-                    <div class="pf-meta">Case study · 6 sections · ${esc(pr.impact || 'Verified build')}</div>
-                    <details style="margin-top:6px; font-size:0.74rem; opacity:0.85;">
-                      <summary style="cursor:pointer; color:var(--ac); font-weight:600;">View proof &amp; architecture</summary>
-                      <div style="margin-top:5px; line-height:1.45;">
-                        ${esc(pr.architecture || `Stack: ${(pr.stack || []).join(', ')}. Impact: ${pr.impact || 'Production ready'}.`)}
-                        ${pr.link ? ` · <a href="${esc(_normalizeSiteHref(pr.link))}" target="_blank" rel="noopener noreferrer" style="color:var(--ac);">Open Link ↗</a>` : ''}
-                      </div>
-                    </details>
-                  </div>
-                `).join('') || `
-                  <div class="pf-card">
-                    <div class="pf-img"></div>
-                    <div class="pf-title">Your first project case study</div>
-                    <div class="pf-meta">Add a project in My Profile to populate your portfolio grid.</div>
-                  </div>
-                `}
-              </div>
-            </div>
-
-            <div class="pf-sec" id="port-sec-notes">
-              <div class="pf-sec-label">
-                <span>Devlogs</span>
-                <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px; font-size:0.72rem; color:var(--ac);" onclick="AMPRIORA_GROWTH.openAddProofNoteModal()">+ Add Devlog</button>
-              </div>
-              <div class="pf-logs">
-                ${devlogsDisplay.map((dl) => `
-                  <div class="pf-log-row">
-                    <span>${esc(dl.title)}</span>
-                    <span class="mono" style="font-size:0.72rem; opacity:0.65; flex-shrink:0;">${esc(dl.date || 'Log')}</span>
-                  </div>
-                `).join('')}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-
-    return `
-      <div class="view-header">
-        <div>
-          <span class="pill pill-accent">${ico('qr', 13)} Proof-of-Skill Website · 9 Live Templates</span>
-          <h1 style="margin-top:8px;">Digital Portfolio &amp; QR Code</h1>
-          <p>Switch between all 9 live templates or replay the 3-step generator to customize your shareable portfolio website.</p>
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <a class="btn btn-outline btn-sm" href="${esc(livePreviewUrl)}" target="_blank" rel="noopener noreferrer">${ico('compass', 14)} Open Live Page ↗</a>
-          <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.previewRecruiterScan()">${ico('user', 14)} Preview Scan</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_GROWTH.copyPortfolioUrl('${esc(shareUrl)}')">${ico('clipboard', 14)} Copy Link</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="AMPRIORA_GROWTH.downloadQR('${esc(p.handle)}')">${ico('qr', 14)} Download QR</button>
+        <div class="tab-strip" style="margin-bottom:0;">
+          <button type="button" class="tab-btn ${portfolioPageMode === 'scroll' ? 'active' : ''}" onclick="AMPRIORA_GROWTH.setPortfolioPageMode('scroll')">Scroll All 4 Pages</button>
+          <button type="button" class="tab-btn ${portfolioPageMode === 'paged' ? 'active' : ''}" onclick="AMPRIORA_GROWTH.setPortfolioPageMode('paged')">Page-by-Page</button>
         </div>
       </div>
 
-      <div class="kz-showcase-shell">
-        <div class="kz-window-bar">
-          <div class="kz-dots" aria-hidden="true">
-            <span style="background:#ef4444;"></span>
-            <span style="background:#f59e0b;"></span>
-            <span style="background:#10b981;"></span>
-          </div>
-          <div class="kz-win-title">
-            <span>ampriora.onrender.com/u/${esc(p.handle || 'student')}</span>
-            <span class="kz-example-pill">Live Showcase</span>
-          </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-ghost btn-sm" style="color:#8fd8ff; font-size:0.74rem;" onclick="AMPRIORA_GROWTH.runPortfolioBuildSequence()">✦ Rebuild Animation</button>
-            <button type="button" class="btn btn-ghost btn-sm" style="color:#03e3c3; font-size:0.74rem;" onclick="AMPRIORA_STATE.setView('profile')">Edit Inputs →</button>
-          </div>
-        </div>
-
-        <div class="kz-stepper">
-          <button type="button" class="kz-step-pill ${portfolioStep === 1 ? 'is-active' : portfolioStep > 1 ? 'is-done' : ''}" onclick="AMPRIORA_GROWTH.setPortfolioStep(1)">
-            <span class="kz-step-num">${portfolioStep > 1 ? '✓' : '1'}</span>
-            <span>Your input</span>
-          </button>
-          <span style="opacity:0.35;">→</span>
-          <button type="button" class="kz-step-pill ${portfolioStep === 2 ? 'is-active' : portfolioStep > 2 ? 'is-done' : ''}" onclick="AMPRIORA_GROWTH.runPortfolioBuildSequence()">
-            <span class="kz-step-num">${portfolioStep > 2 ? '✓' : '2'}</span>
-            <span>AMPRIORA reads it</span>
-          </button>
-          <span style="opacity:0.35;">→</span>
-          <button type="button" class="kz-step-pill ${portfolioStep === 3 ? 'is-active' : ''}" onclick="AMPRIORA_GROWTH.setPortfolioStep(3)">
-            <span class="kz-step-num">3</span>
-            <span>Your result</span>
-          </button>
-        </div>
-
-        ${portfolioStep === 1 ? step1Html : portfolioStep === 2 ? step2Html : step3Html}
+      <div class="amp-port-pages-wrap" data-look="${esc(lookId)}" data-gen-key="${portfolioSiteGenKey}">
+        ${renderedPagesHtml}
       </div>
     `;
   }
@@ -1877,38 +2037,44 @@ window.AMPRIORA_GROWTH = (function () {
         }
       });
     },
-    setPortfolioStep: (stepNum) => {
-      portfolioStep = Math.max(1, Math.min(3, Number(stepNum) || 3));
+    rescanPortfolio: () => {
+      _startPortfolioScan(1850);
       window.AMPRIORA_UI.render();
     },
-    setPortfolioVisibility: (mode) => {
-      portfolioVisibility = mode === 'private' ? 'private' : 'public';
+    finishPortfolioScan: () => {
+      if (portfolioScanTimer) {
+        clearTimeout(portfolioScanTimer);
+        portfolioScanTimer = null;
+      }
+      portfolioScanning = false;
+      portfolioSiteGenKey += 1;
       window.AMPRIORA_UI.render();
     },
-    runPortfolioBuildSequence: () => {
-      portfolioStep = 2;
+    setPortfolioPageMode: (mode) => {
+      portfolioPageMode = mode === 'paged' ? 'paged' : 'scroll';
       window.AMPRIORA_UI.render();
-      setTimeout(() => {
-        portfolioStep = 3;
-        portfolioSiteGenKey += 1;
+    },
+    goToPortfolioPage: (pageNum) => {
+      const targetPage = Math.max(1, Math.min(4, Number(pageNum) || 1));
+      activePortfolioPage = targetPage;
+      if (portfolioPageMode === 'paged') {
         window.AMPRIORA_UI.render();
-      }, 1050);
+      } else {
+        const el = document.getElementById(`port-page-${targetPage}`);
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
     },
     setPortfolioStyle: (styleName) => {
       S.get().portfolioTheme = _resolvePortfolioSiteTheme(styleName);
-      portfolioStep = 3;
+      portfolioScanning = false;
       portfolioSiteGenKey += 1;
       S.notify();
     },
     regeneratePortfolioSite: () => {
-      portfolioStep = 2;
+      _startPortfolioScan(1850);
       window.AMPRIORA_UI.render();
-      setTimeout(() => {
-        portfolioStep = 3;
-        portfolioSiteGenKey += 1;
-        window.AMPRIORA_UI.render();
-        window.AMPRIORA_UI.toast('Portfolio website built cleanly from your live profile!');
-      }, 950);
     },
     scrollToPortfolioSection: (secId) => {
       const el = document.getElementById(`port-sec-${secId}`);
