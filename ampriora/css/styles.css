@@ -6945,7 +6945,11 @@ body.amp-portal-shielded #modal-root {
 .amp-port-pages-wrap {
   display: flex;
   flex-direction: column;
-  gap: 26px;
+  gap: 0;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  box-shadow: 0 26px 68px -20px rgba(5, 9, 28, 0.52);
 }
 
 .amp-port-page {
@@ -6957,18 +6961,91 @@ body.amp-portal-shielded #modal-root {
   --pg-ac: #03e3c3;
   --pg-ac2: #0187fa;
   --pg-grad: linear-gradient(135deg, #03e3c3, #4cc3ff, #0187fa);
-  border-radius: 22px;
+  border-radius: 0;
   background: var(--pg-bg);
-  border: 1px solid var(--pg-border);
+  border: none;
+  border-bottom: 1px solid var(--pg-border);
   color: var(--pg-ink);
   overflow: hidden;
   position: relative;
-  min-height: 520px;
+  min-height: 540px;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 22px 60px -20px rgba(5, 9, 28, 0.45);
+  box-shadow: none;
   transition: background 0.4s ease, color 0.4s ease, border-color 0.4s ease;
-  animation: kzFadeIn 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.amp-port-page:last-child {
+  border-bottom: none;
+}
+
+/* Scroll-triggered opening animations per joined page */
+.amp-port-page::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--pg-grad);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 4;
+}
+
+.amp-port-page.is-in-view::before {
+  transform: scaleX(1);
+}
+
+.amp-port-page .amp-pg-topbar {
+  opacity: 0;
+  transform: translateY(-14px);
+  transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.amp-port-page.is-in-view .amp-pg-topbar {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.amp-port-page .amp-pg-body {
+  opacity: 0;
+  transform: translateY(38px) scale(0.985);
+  transition: opacity 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.08s, transform 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.08s;
+}
+
+.amp-port-page.is-in-view .amp-pg-body {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.amp-port-page .amp-pg-card {
+  opacity: 0;
+  transform: translateY(22px) scale(0.97);
+  transition:
+    opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.18s,
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.18s,
+    border-color 0.2s ease;
+}
+
+.amp-port-page.is-in-view .amp-pg-card {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.amp-port-page.is-in-view .amp-pg-card:nth-child(2) { transition-delay: 0.26s, 0.26s, 0s; }
+.amp-port-page.is-in-view .amp-pg-card:nth-child(3) { transition-delay: 0.34s, 0.34s, 0s; }
+.amp-port-page.is-in-view .amp-pg-card:nth-child(4) { transition-delay: 0.42s, 0.42s, 0s; }
+
+.amp-port-page .amp-pg-accent-bar {
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.2s;
+}
+
+.amp-port-page.is-in-view .amp-pg-accent-bar {
+  transform: scaleX(1);
 }
 
 .amp-port-pages-wrap[data-look="career-classic"] .amp-port-page,

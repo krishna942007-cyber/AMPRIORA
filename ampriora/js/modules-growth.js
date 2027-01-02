@@ -1104,7 +1104,7 @@ window.AMPRIORA_GROWTH = (function () {
       : [{ school: p.university || 'University / Institution', degree: roleSubtitle, period: 'Current Track', detail: `${proofScore.verifiedCount} Verified Skills · ${proofScore.total}/400 Proof Score` }];
 
     const page1Html = `
-      <section id="port-page-1" class="amp-port-page">
+      <section id="port-page-1" class="amp-port-page is-in-view">
         ${_renderPortfolioPageTopbar(1, 'PAGE 01 · INTRO', p, initialsStr, lookMeta)}
         <div class="amp-pg-body">
           <div class="amp-pg-watermark" aria-hidden="true">${esc(initialsStr)}</div>
@@ -1378,6 +1378,49 @@ window.AMPRIORA_GROWTH = (function () {
         ${renderedPagesHtml}
       </div>
     `;
+  }
+
+  let _portObserver = null;
+  function hydratePortfolioAnimations() {
+    if (typeof document === 'undefined') return;
+    if (_portObserver) {
+      try { _portObserver.disconnect(); } catch (_) {}
+      _portObserver = null;
+    }
+    const pages = Array.from(document.querySelectorAll('.amp-port-page'));
+    if (!pages.length) return;
+    if (pages[0]?.classList) pages[0].classList.add('is-in-view');
+    if (portfolioPageMode === 'paged') {
+      pages.forEach((pg) => pg.classList?.add('is-in-view'));
+      return;
+    }
+    const checkVisible = () => {
+      const vh = typeof window !== 'undefined' ? (window.innerHeight || 800) : 800;
+      pages.forEach((pg) => {
+        if (typeof pg.getBoundingClientRect !== 'function') return;
+        const rect = pg.getBoundingClientRect();
+        if (rect.top < vh * 0.86 && rect.bottom > 40) {
+          pg.classList?.add('is-in-view');
+        }
+      });
+    };
+    if (typeof IntersectionObserver !== 'undefined') {
+      _portObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting && entry.target?.classList) {
+              entry.target.classList.add('is-in-view');
+            }
+          });
+        },
+        { threshold: 0.14, rootMargin: '0px 0px -40px 0px' }
+      );
+      pages.forEach((pg) => _portObserver.observe(pg));
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('scroll', checkVisible, { passive: true });
+    }
+    checkVisible();
   }
 
   function hydrateQR() {
@@ -2020,6 +2063,7 @@ window.AMPRIORA_GROWTH = (function () {
       }
     },
     hydrateQR,
+    hydratePortfolioAnimations,
     previewRecruiterScan,
     openExplainSkillModal,
     openAddProofNoteModal,
@@ -2061,8 +2105,11 @@ window.AMPRIORA_GROWTH = (function () {
         window.AMPRIORA_UI.render();
       } else {
         const el = document.getElementById(`port-page-${targetPage}`);
-        if (el && typeof el.scrollIntoView === 'function') {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (el) {
+          el.classList?.add('is-in-view');
+          if (typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
         }
       }
     },

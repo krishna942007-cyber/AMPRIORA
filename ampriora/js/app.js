@@ -5799,6 +5799,7 @@ ${gapLines}
       }
       if (st.currentView === 'portfolio') {
         window.AMPRIORA_GROWTH.hydrateQR();
+        window.AMPRIORA_GROWTH.hydratePortfolioAnimations?.();
       } else if (st.currentView === 'dashboard' && dashTab === 'gaps') {
         window.AMPRIORA_3D?.initSkillPolyhedron('dash-3d-canvas', st.profile.skills);
       }
