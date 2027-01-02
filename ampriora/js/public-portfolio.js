@@ -44,11 +44,30 @@
       .join('');
   }
 
-  // Theme support (supports ?style=aurora|studio|bento from QR Studio)
+  // Theme support (supports all 9 Krizo looks + ?style= from Showcase)
+  const KRIZO_PUBLIC_LOOKS = {
+    'ghost-protocol': 'dark',
+    'analyst-signal': 'dark',
+    'dev-launchpad': 'dark',
+    'designer-muse': 'dark',
+    'career-classic': 'light',
+    'founder-studio': 'dark',
+    'motion-canvas': 'dark',
+    'ux-studio': 'light',
+    'ai-creator': 'dark',
+    aurora: 'dark',
+    bento: 'dark',
+    studio: 'light'
+  };
+  let activePublicLook = 'analyst-signal';
   try {
     const qStyle = (new URLSearchParams(window.location.search).get('style') || '').toLowerCase();
-    const mappedTheme = qStyle === 'aurora' || qStyle === 'bento' ? 'dark' : qStyle === 'studio' ? 'light' : '';
-    const savedTheme = mappedTheme || localStorage.getItem('ampriora_public_theme') || 'light';
+    const alias = { aurora: 'ai-creator', bento: 'motion-canvas', studio: 'ux-studio', editorial: 'ux-studio', midnight: 'ghost-protocol' };
+    if (qStyle && KRIZO_PUBLIC_LOOKS[qStyle]) {
+      activePublicLook = alias[qStyle] || qStyle;
+    }
+    const mappedTheme = KRIZO_PUBLIC_LOOKS[qStyle] || '';
+    const savedTheme = mappedTheme || localStorage.getItem('ampriora_public_theme') || 'dark';
     document.documentElement.setAttribute('data-theme', savedTheme);
   } catch (_) {}
 
@@ -140,7 +159,12 @@
     ].filter(Boolean);
 
     root.innerHTML = `
-      <section class="portfolio-showcase amp-site-reveal" style="margin-bottom:20px; --rev-delay:0.05s;">
+      <div class="pf-frame" style="margin-bottom:20px;">
+        <div class="pf-bar">
+          <span>${esc(window.location.host + window.location.pathname)}</span>
+          <span class="mono" style="padding:2px 8px; border-radius:999px; background:rgba(3,227,195,0.16); color:#03e3c3;">Verified Public Portfolio</span>
+        </div>
+        <section class="pf-site" data-look="${esc(activePublicLook)}" data-layout="${['designer-muse', 'founder-studio', 'motion-canvas', 'ux-studio'].includes(activePublicLook) ? 'centre' : 'split'}">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:20px; flex-wrap:wrap;">
           <div style="display:flex; gap:16px; align-items:flex-start; flex:1; min-width:260px;">
             ${
@@ -211,7 +235,8 @@
               </div>`
             : ''
         }
-      </section>
+        </section>
+      </div>
 
       ${
         (data.skills || []).length
