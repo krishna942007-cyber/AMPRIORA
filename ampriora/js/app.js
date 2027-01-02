@@ -374,7 +374,8 @@ window.AMPRIORA_UI = (function () {
       items: [
         { id: 'dashboard', label: 'Dashboard', icon: 'home' },
         { id: 'dream-track', label: 'Career Goal', icon: 'target', badgeKey: 'readiness' },
-        { id: 'profile', label: 'My Profile', icon: 'user' }
+        { id: 'profile', label: 'My Profile', icon: 'user' },
+        { id: 'skills-verification', label: 'Skills & Verification', icon: 'award', badgeKey: 'skillsCount' }
       ]
     },
     {
@@ -4469,6 +4470,7 @@ ${gapLines}
     dashboard: { label: 'Student Home', view: 'dashboard', icon: 'home' },
     'dream-track': { label: 'Career Roadmap', view: 'dream-track', icon: 'target' },
     profile: { label: 'My Profile & Resume', view: 'profile', icon: 'user' },
+    'skills-verification': { label: 'Skills & Verification', view: 'skills-verification', icon: 'award' },
     opportunities: { label: 'Opportunities', view: 'opportunities', icon: 'briefcase' },
     'proof-sprints': { label: 'Mini Projects', view: 'proof-sprints', icon: 'zap' },
     resume: { label: 'Resume Builder', view: 'resume', icon: 'file' },
@@ -4503,7 +4505,8 @@ ${gapLines}
     { re: /\b(sign\s*up|register|create\s+account|new\s+account|otp)\b/i, target: 'signup' },
     { re: /\b(forgot\s+password|reset\s+password)\b/i, target: 'forgot-password' },
     { re: /\b(log\s*in|sign\s*in|google\s+login)\b/i, target: 'login' },
-    { re: /\b(upload\s+resume|re-?analyze|my\s+profile|verified\s+skills)\b/i, target: 'profile' },
+    { re: /\b(skills?\s*&?\s*verification|extracted\s+skills?|verified\s+skills?|explain\s+skill|proof\s+stage)\b/i, target: 'skills-verification' },
+    { re: /\b(upload\s+resume|re-?analyze|my\s+profile)\b/i, target: 'profile' },
     { re: /\b(resume\s+builder|ats\s+resume|cover\s+note|pdf\s+resume)\b/i, target: 'resume' },
     { re: /\b(roadmap|career\s+goal|dream\s+track|company\s+target)\b/i, target: 'dream-track' },
     { re: /\b(qr\s*code|qr\s+portfolio|portfolio\s*&\s*qr|public\s+link|share\s+portfolio)\b/i, target: 'portfolio' },
@@ -5287,6 +5290,7 @@ ${gapLines}
         { label: 'Dashboard', run: () => S.setView('dashboard') },
         { label: 'Career Goal & Roadmap', run: () => S.setView('dream-track') },
         { label: 'My Profile', run: () => S.setView('profile') },
+        { label: 'Skills & Verification (Extracted & Verified Skills)', run: () => S.setView('skills-verification') },
         { label: 'Opportunities & Hackathon Team Finder', run: () => S.setView('opportunities') },
         { label: '48-Hour Mini Projects', run: () => S.setView('proof-sprints') },
         { label: 'AI Resume Builder', run: () => S.setView('resume') },
@@ -5377,6 +5381,7 @@ ${gapLines}
 
     const badgeValues = {
       readiness: readiness.hasTarget ? readiness.overallPct + '%' : 'Set Goal',
+      skillsCount: st.profile.skills.length,
       opps: (st.postedOpportunities || []).length,
       badges: verifiedCount,
       chats: unreadChats || '',
@@ -5390,6 +5395,7 @@ ${gapLines}
     const viewMap = {
       dashboard: renderDashboard,
       profile: window.AMPRIORA_CAREER.renderProfile,
+      'skills-verification': window.AMPRIORA_CAREER.renderSkillsVerification,
       'dream-track': window.AMPRIORA_CAREER.renderDreamTrack,
       opportunities: window.AMPRIORA_CAREER.renderOpportunities,
       'proof-sprints': window.AMPRIORA_CAREER.renderProofSprints,
