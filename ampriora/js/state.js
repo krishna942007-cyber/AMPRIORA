@@ -1673,8 +1673,48 @@ window.AMPRIORA_STATE = (function () {
     return 'Tech';
   }
 
-  function _buildTrackTemplate({ id, company, role, sector, location, avgComp, demandTrend, summary, skillsList, extraProps = {} }) {
+  function _inferSkillsForRole(role, sector) {
+    const r = String(role || '').toLowerCase();
     const sec = (sector || 'Tech').trim();
+    if (/(full ?stack|mern|mean)/.test(r)) {
+      return ['JavaScript & React', 'REST APIs & Node.js', 'SQL & Data Analytics', 'System Design', 'Git & CI/CD'];
+    }
+    if (/(web dev|frontend|front-end|ui dev|react|next\.js|angular|vue|html|css)/.test(r)) {
+      return ['HTML & CSS', 'JavaScript & React', 'REST APIs & Node.js', 'Git & CI/CD', 'Communication & STAR'];
+    }
+    if (/(hackathon|buildathon|ideathon|sprint|mvp|prototype)/.test(r)) {
+      return ['Rapid Prototyping & MVP', 'JavaScript & React', 'REST APIs & Node.js', 'Git & CI/CD', 'Communication & STAR'];
+    }
+    if (/(data analyst|data science|analytics|business intelligence|power bi|tableau)/.test(r)) {
+      return ['SQL & Data Analytics', 'Python', 'MS Excel & Modeling', 'Data Visualization', 'Communication & STAR'];
+    }
+    if (/(\bai\b|\bml\b|machine learning|deep learning|genai|llm|nlp)/.test(r)) {
+      return ['Python', 'AI / ML & Prompt Engineering', 'Data Structures & Algorithms', 'SQL & Data Analytics', 'System Design'];
+    }
+    if (/(devops|cloud|sre|aws|azure|docker|kubernetes)/.test(r)) {
+      return ['Git & CI/CD', 'Cloud & Docker Containers', 'System Design', 'Python', 'Communication & STAR'];
+    }
+    if (/(cyber|security|infosec|pentest|soc)/.test(r)) {
+      return ['Web Security & OWASP', 'Networking & Linux', 'Python', 'System Design', 'Communication & STAR'];
+    }
+    if (/(backend|api|spring|java\b|c\+\+|systems|\bsde\b|software)/.test(r)) {
+      return ['Data Structures & Algorithms', 'System Design', 'SQL & Data Analytics', 'Git & CI/CD', 'Communication & STAR'];
+    }
+    if (/(mobile|android|ios|flutter|react native)/.test(r)) {
+      return ['Mobile App UI', 'JavaScript & React', 'REST APIs & Node.js', 'Git & CI/CD', 'Communication & STAR'];
+    }
+    if (/(product|business|management|consulting|strategy|operations|hr\b)/.test(r)) {
+      return ['Product Strategy & PRDs', 'SQL & Data Analytics', 'MS Excel & Modeling', 'Communication & STAR', 'Project Execution'];
+    }
+    if (/(bank|finance|kyc|audit|risk|\bca\b|chartered|wealth|credit)/.test(r)) {
+      return ['Banking & Financial Literacy', 'Financial Risk & Accounting', 'KYC & Compliance Operations', 'MS Excel & Modeling', 'Communication & STAR'];
+    }
+    if (/(sport|coach|fitness|nutrition|rehab|biomech|athlet)/.test(r)) {
+      return ['Team Sports & Athletics', 'Sports Conditioning & Nutrition', 'Match Performance Analytics', 'Communication & STAR'];
+    }
+    if (/(dance|choreo|kathak|stage|theat|performing|music)/.test(r)) {
+      return ['Dance & Stage Choreography', 'Rhythm & Musical Phrasing', 'Stage Blocking & Production', 'Communication & STAR'];
+    }
     const sectorDefaults = {
       Tech: ['Data Structures & Algorithms', 'System Design', 'Python', 'SQL & Data Analytics', 'Communication & STAR'],
       Banking: ['Banking & Financial Literacy', 'Financial Risk & Accounting', 'KYC & Compliance Operations', 'Quantitative Aptitude & Excel', 'Communication & STAR'],
@@ -1682,7 +1722,12 @@ window.AMPRIORA_STATE = (function () {
       'Dance & Arts': ['Dance & Stage Choreography', 'Rhythm & Musical Phrasing', 'Stage Blocking & Production', 'Communication & STAR'],
       Other: ['Domain Fundamentals', 'Project Execution', 'Analytical Problem Solving', 'Communication & STAR']
     };
-    const baseSkills = (skillsList && skillsList.length) ? skillsList : (sectorDefaults[sec] || sectorDefaults.Tech);
+    return sectorDefaults[sec] || sectorDefaults.Tech;
+  }
+
+  function _buildTrackTemplate({ id, company, role, sector, location, avgComp, demandTrend, summary, skillsList, extraProps = {} }) {
+    const sec = (sector || 'Tech').trim();
+    const baseSkills = (skillsList && skillsList.length) ? skillsList : _inferSkillsForRole(role, sec);
     const evenWeight = Math.max(15, Math.round(100 / baseSkills.length));
     const requiredSkills = baseSkills.map((name, idx) => ({
       name,
@@ -4601,6 +4646,11 @@ window.AMPRIORA_STATE = (function () {
     }
   }
 
+  let _pendingVerifySkillName = '';
+  function setPendingVerifySkill(skillName) {
+    _pendingVerifySkillName = String(skillName || '').trim();
+  }
+
   function recordAssessmentResult(assessmentId, scorePct, passed, violations) {
     const assess = window.AMPRIORA_DATA.assessments.find((a) => a.id === assessmentId);
     state.assessmentResults[assessmentId] = {
@@ -4636,15 +4686,47 @@ window.AMPRIORA_STATE = (function () {
         'dance-pedagogy': 'Dance & Stage Choreography',
         'dance-classical': 'Dance & Stage Choreography'
       };
+      const aliasMap = {
+        'frontend-react': ['html', 'css', 'javascript', 'react', 'frontend', 'web', 'ui', 'next'],
+        'cloud-devops': ['git', 'ci/cd', 'cloud', 'docker', 'kubernetes', 'aws', 'devops'],
+        'data-analyst': ['sql', 'analytics', 'excel', 'data', 'tableau', 'power bi'],
+        python: ['python', 'ai', 'ml', 'django', 'flask'],
+        java: ['java', 'spring'],
+        cpp: ['c++', 'cpp'],
+        dsa: ['dsa', 'data structures', 'algorithms', 'problem solving'],
+        sysdesign: ['system design', 'architecture', 'rest api', 'node', 'backend', 'api'],
+        banking: ['banking', 'finance'],
+        'financial-modeling': ['excel', 'modeling', 'financial'],
+        'banking-kyc-ops': ['kyc', 'compliance', 'aml'],
+        'ca-audit': ['audit', 'accounting', 'risk', 'gst'],
+        'banking-risk': ['risk', 'credit', 'basel']
+      };
       const targetSkill = skillMap[assessmentId] || assess.name;
       verifiedSkillName = targetSkill;
-      const sk = state.profile.skills.find((s) => s.name.toLowerCase() === targetSkill.toLowerCase());
-      if (sk) {
-        sk.verified = true;
-        sk.level = Math.max(sk.level, scorePct);
-      } else {
+      const targetsToVerify = new Set([targetSkill.toLowerCase()]);
+      if (_pendingVerifySkillName) {
+        targetsToVerify.add(_pendingVerifySkillName.toLowerCase());
+      }
+      const matchTokens = aliasMap[assessmentId] || [];
+      let matchedPrimary = false;
+      state.profile.skills.forEach((sk) => {
+        const nm = String(sk.name || '').toLowerCase();
+        const isExact = targetsToVerify.has(nm);
+        const isAlias = matchTokens.some((tok) => nm.includes(tok));
+        if (isExact || (isAlias && _pendingVerifySkillName && nm === _pendingVerifySkillName.toLowerCase())) {
+          sk.verified = true;
+          sk.level = Math.max(sk.level, scorePct);
+          if (nm === targetSkill.toLowerCase()) matchedPrimary = true;
+        }
+      });
+      if (_pendingVerifySkillName && !state.profile.skills.some((s) => s.name.toLowerCase() === _pendingVerifySkillName.toLowerCase())) {
+        state.profile.skills.push({ name: _pendingVerifySkillName, level: scorePct, verified: true, category: assess.domain || 'Verified' });
+        if (_pendingVerifySkillName.toLowerCase() === targetSkill.toLowerCase()) matchedPrimary = true;
+      }
+      if (!matchedPrimary && !state.profile.skills.some((s) => s.name.toLowerCase() === targetSkill.toLowerCase())) {
         state.profile.skills.push({ name: targetSkill, level: scorePct, verified: true, category: assess.domain || 'Verified' });
       }
+      _pendingVerifySkillName = '';
       const alreadyCert = state.profile.certifications.some((c) => c.title === assess.badgeTitle);
       if (!alreadyCert) {
         state.profile.certifications.unshift({
@@ -4659,6 +4741,8 @@ window.AMPRIORA_STATE = (function () {
         time: 'Just now',
         type: 'badge'
       });
+    } else if (!passed) {
+      _pendingVerifySkillName = '';
     }
     _apiPost('/assessments/record', {
       assessment_id: assessmentId,
@@ -6557,6 +6641,7 @@ window.AMPRIORA_STATE = (function () {
     extractTextFromBuffer,
     extractTextFromResumeFile,
     updateProfileBasics,
+    setPendingVerifySkill,
     recordAssessmentResult,
     postCompanyJob,
     removePostedJob,

@@ -39,6 +39,32 @@ _SECTOR_DEFAULTS: dict[str, list[str]] = {
 }
 
 
+def _infer_role_defaults(target_role: str, sector: str) -> list[str]:
+    """Infer accurate company-ready skill columns from the target role/domain."""
+    r = str(target_role or "").lower()
+    if any(k in r for k in ("full stack", "fullstack", "mern", "mean")):
+        return ["JavaScript & React", "REST APIs & Node.js", "SQL & Data Analytics", "System Design", "Git & CI/CD"]
+    if any(k in r for k in ("web dev", "frontend", "front-end", "ui dev", "react", "next.js", "angular", "vue", "html")):
+        return ["HTML & CSS", "JavaScript & React", "REST APIs & Node.js", "Git & CI/CD", "Communication & STAR"]
+    if any(k in r for k in ("hackathon", "buildathon", "ideathon", "sprint", "mvp")):
+        return ["Rapid Prototyping & MVP", "JavaScript & React", "REST APIs & Node.js", "Git & CI/CD", "Communication & STAR"]
+    if any(k in r for k in ("data analyst", "data science", "analytics", "business intelligence", "power bi", "tableau")):
+        return ["SQL & Data Analytics", "Python", "MS Excel & Modeling", "Data Visualization", "Communication & STAR"]
+    if any(k in r for k in ("ai", "ml", "machine learning", "deep learning", "genai", "llm", "nlp")):
+        return ["Python", "AI / ML & Prompt Engineering", "Data Structures & Algorithms", "SQL & Data Analytics", "System Design"]
+    if any(k in r for k in ("devops", "cloud", "sre", "aws", "azure", "docker", "kubernetes")):
+        return ["Git & CI/CD", "Cloud & Docker Containers", "System Design", "Python", "Communication & STAR"]
+    if any(k in r for k in ("cyber", "security", "infosec", "pentest", "soc")):
+        return ["Web Security & OWASP", "Networking & Linux", "Python", "System Design", "Communication & STAR"]
+    if any(k in r for k in ("backend", "api", "spring", "java", "c++", "systems", "sde", "software")):
+        return ["Data Structures & Algorithms", "System Design", "SQL & Data Analytics", "Git & CI/CD", "Communication & STAR"]
+    if any(k in r for k in ("mobile", "android", "ios", "flutter", "react native")):
+        return ["Mobile App UI", "JavaScript & React", "REST APIs & Node.js", "Git & CI/CD", "Communication & STAR"]
+    if any(k in r for k in ("product", "business", "management", "consulting", "strategy", "operations")):
+        return ["Product Strategy & PRDs", "SQL & Data Analytics", "MS Excel & Modeling", "Communication & STAR", "Project Execution"]
+    return _SECTOR_DEFAULTS.get(sector, _SECTOR_DEFAULTS["Tech"])
+
+
 def _infer_sector(raw_domain: str, profile: dict[str, Any], target_role: str) -> str:
     clean = (raw_domain or "").strip()
     if clean in _SECTOR_DEFAULTS:
@@ -67,6 +93,7 @@ def _calibrate_skills(
     skill_ratings: dict[str, str],
     mini_checks: list[dict[str, Any]],
     sector: str,
+    target_role: str = "",
 ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
     rating_scores = {
         "beginner": 46,
@@ -111,8 +138,8 @@ def _calibrate_skills(
         lvl = max(32, min(95 if verified else 89, int(lvl)))
         calibrated.append({"name": name, "level": lvl, "category": cat, "verified": verified})
 
-    # Ensure core sector skills are represented for gap analysis
-    for req in _SECTOR_DEFAULTS.get(sector, _SECTOR_DEFAULTS["Tech"]):
+    # Ensure role/sector-matched skills are represented for gap analysis
+    for req in _infer_role_defaults(target_role, sector):
         if req.lower() not in seen and len(calibrated) < 10:
             rated_key = normalized_ratings.get(req.lower(), "")
             lvl = rating_scores.get(rated_key, 42)
@@ -245,10 +272,11 @@ def _build_calibrated_roadmap(
             }
         )
 
+    sprint_focus = f"{gap1} & {top_sk}" if gap1.lower() != top_sk.lower() else (f"{gap1} & {gap2}" if gap1.lower() != gap2.lower() else f"{gap1} for {target_role}")
     tasks_phase2.append(
         {
             "id": f"{track_id}-cal-3",
-            "title": f"Ship 1 mentor-reviewed 48h Proof Sprint showcasing {gap1} & {top_sk}",
+            "title": f"Ship 1 mentor-reviewed 48h Proof Sprint showcasing {sprint_focus}",
             "category": "Project",
             "skillBoost": gap1,
             "boostAmt": 18,
@@ -345,6 +373,7 @@ def analyze_resume_and_qa_roadmap(
         skill_ratings=skill_ratings,
         mini_checks=mini_checks,
         sector=sector,
+        target_role=target_role,
     )
 
     track_id = f"cal-{re.sub(r'[^a-z0-9]+', '-', target_company.lower()).strip('-') or 'goal'}"

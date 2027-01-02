@@ -1538,12 +1538,23 @@ window.AMPRIORA_GROWTH = (function () {
     }
   });
 
+  function openAssessmentById(assessmentId, targetSkillName = '') {
+    if (typeof S.setPendingVerifySkill === 'function') {
+      S.setPendingVerifySkill(targetSkillName || '');
+    }
+    S.setView('assessments');
+    setTimeout(() => {
+      startAssessment(assessmentId);
+    }, 60);
+  }
+
   return {
     renderAssessments,
     renderSmartPortfolio,
     renderCommunity,
     renderPersonality,
     startAssessment,
+    openAssessmentById,
     viewAssessmentCertificate,
     setAssessDomainFilter: (dom) => { assessDomainFilter = _normalizeAssessDomain(dom); assessPositionFilter = 'All'; window.AMPRIORA_UI.render(); },
     setAssessLevelFilter: (lvl) => { assessLevelFilter = lvl || 'All'; assessPositionFilter = 'All'; window.AMPRIORA_UI.render(); },

@@ -1105,6 +1105,38 @@ window.AMPRIORA_CAREER = (function () {
     'classical tala & abhinaya': 'dance-classical'
   };
 
+  function resolveAssessmentForSkill(skillName, sectorHint = '') {
+    const s = String(skillName || '').trim().toLowerCase();
+    const sec = String(sectorHint || '').trim().toLowerCase();
+    if (!s) return null;
+    if (SKILL_ASSESSMENT_MAP[s]) return SKILL_ASSESSMENT_MAP[s];
+    if (/(system design|architecture|rest api|node\.?js|\bnode\b|express|backend|microserv|\bapi\b)/.test(s)) return 'sysdesign';
+    if (/(react|next\.?js|angular|vue|frontend|front-end|html|css|tailwind|javascript|typescript|\bdom\b|web dev)/.test(s)) return 'frontend-react';
+    if (/(python|django|flask|pandas|numpy|ai\b|ml\b|machine learning|llm|nlp|genai|deep learning|prompt)/.test(s)) return 'python';
+    if (/(sql|mysql|postgres|analytics|data visual|tableau|power bi|bi\b|database)/.test(s)) return 'data-analyst';
+    if (/(git|ci\/cd|docker|kubernetes|aws|azure|gcp|cloud|devops|linux|deploy)/.test(s)) return 'cloud-devops';
+    if (/(java\b|spring)/.test(s)) return 'java';
+    if (/(c\+\+|\bcpp\b)/.test(s)) return 'cpp';
+    if (/(dsa|data structure|algorithm|competitive|problem solving|leetcode)/.test(s)) return 'dsa';
+    if (/(kyc|aml|compliance|sanction|edd|cdd|anti-money)/.test(s)) return 'banking-kyc-ops';
+    if (/(audit|accounting|tax|gst|ifrs|chartered|\bca\b|ledger|balance sheet)/.test(s)) return 'ca-audit';
+    if (/(risk|credit|basel|underwriting|var\b|npv|fraud)/.test(s)) return 'banking-risk';
+    if (/(excel|modeling|valuation|dcf|financial model|forecast)/.test(s)) return 'financial-modeling';
+    if (/(bank|finance|fintech|rbi|liquidity|treasury)/.test(s)) return 'banking';
+    if (/(nutrition|hydration|macro|diet|conditioning)/.test(s)) return 'sports-nutrition';
+    if (/(rehab|injury|recovery|physio|acl|sprain)/.test(s)) return 'sports-rehab';
+    if (/(biomech|kinematic|gait|sprint mechanics|telemetry)/.test(s)) return 'sports-biomechanics';
+    if (/(sports analytics|xg\b|expected goals|match performance|scouting)/.test(s)) return 'sports-analytics';
+    if (/(sport|athlet|cricket|football|tournament|fitness)/.test(s)) return 'sports';
+    if (/(classical|kathak|bharatanatyam|abhinaya|tala|laya|mudra)/.test(s)) return 'dance-classical';
+    if (/(sound|light|dmx|cue|stagecraft|audio cue)/.test(s)) return 'dance-sound-light';
+    if (/(pedagogy|teaching|curriculum|dance class)/.test(s)) return 'dance-pedagogy';
+    if (/(production|rehearsal|blocking|backstage)/.test(s)) return 'dance-production';
+    if (/(dance|choreo|performing|rhythm|phrasing)/.test(s)) return 'dance';
+    if (sec === 'banking' && /communication|domain/.test(s)) return null;
+    return null;
+  }
+
   function getRemainingPathTo100(company, readiness) {
     const st = S.get();
     const sprintSubs = st.sprintSubmissions || {};
@@ -1114,7 +1146,7 @@ window.AMPRIORA_CAREER = (function () {
       .forEach((g) => {
         const needed = g.remainingNeeded ?? g.delta;
         const lower = g.name.toLowerCase();
-        const assessId = SKILL_ASSESSMENT_MAP[lower];
+        const assessId = resolveAssessmentForSkill(g.name, company.sector);
         const assess = assessId ? (D.assessments || []).find((a) => a.id === assessId) : null;
         const matchingSprint = S.getAllProofSprints().find(
           (sp) => sp.skillBoost && sp.skillBoost.toLowerCase() === lower && sprintSubs[sp.id]?.status !== 'Verified'
@@ -1129,7 +1161,7 @@ window.AMPRIORA_CAREER = (function () {
             title: assess.name,
             detail: `Pass at ${assess.passingPct}%+ for ✓ Verified (+5 bonus) & skill boost toward ${g.target}%`,
             btnLabel: 'Take Assessment →',
-            action: `AMPRIORA_STATE.setView('assessments')`
+            action: `AMPRIORA_GROWTH.openAssessmentById('${assess.id}', '${esc(g.name)}')`
           });
         } else if (matchingSprint) {
           items.push({
@@ -1624,7 +1656,54 @@ window.AMPRIORA_CAREER = (function () {
         </div>
 
         <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px;">
+          ${(() => {
+            const reqGaps = (readiness.gaps || []).map((g) => {
+              const verified = S.isSkillVerified(g.name);
+              const targetGoal = Math.max(Number(g.target) || 80, 82);
+              const deltaNeeded = Math.max(0, targetGoal - (Number(g.current) || 0));
+              const fitGain = verified ? 0 : Math.max(4, Math.min(24, Math.round((deltaNeeded * (g.weight || 20)) / 100) + 4));
+              const assessId = resolveAssessmentForSkill(g.name, company.sector);
+              const assessObj = (D.assessments || []).find((a) => a.id === assessId);
+              return { ...g, verified, fitGain, assessId, testLabel: assessObj ? assessObj.name : `${g.name} Verification Test` };
+            });
+            const pendingTests = reqGaps.filter((r) => !r.verified || r.delta > 0).slice(0, 4);
+            return `
+              <div style="margin-bottom:20px; padding:16px; border-radius:14px; background:linear-gradient(135deg, color-mix(in srgb, var(--accent-soft) 55%, var(--bg-subtle)), var(--bg-subtle)); border:1px solid color-mix(in srgb, var(--accent) 32%, var(--border));">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                  <div>
+                    <span class="pill pill-accent">${ico('award', 12)} Preferred Skill Tests · Boost Fit %</span>
+                    <h3 style="font-size:1.06rem; margin-top:6px;">Close Gaps for ${esc(company.role)}</h3>
+                  </div>
+                  <span class="mono pill pill-emerald">${readiness.overallPct}% → 100%</span>
+                </div>
+                <p style="font-size:0.8rem; color:var(--ink-muted); margin-bottom:12px;">
+                  Pass these ${esc(company.sector || 'Domain')} verification tests with company-grade questions to raise your Overall Fit % and unlock verified recruiter badges.
+                </p>
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                  ${pendingTests.map((t) => `
+                    <div style="padding:10px 12px; border-radius:10px; background:var(--bg-card); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                      <div style="min-width:0; flex:1;">
+                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                          <strong style="font-size:0.86rem;">${esc(t.name)}</strong>
+                          ${t.verified
+                            ? `<span class="pill pill-emerald" style="font-size:0.66rem;">✓ Verified</span>`
+                            : `<span class="pill pill-lime" style="font-size:0.66rem;">+${t.fitGain}% Fit Boost</span>`}
+                        </div>
+                        <div style="font-size:0.75rem; color:var(--ink-muted); margin-top:2px;">
+                          Test: <strong>${esc(t.testLabel)}</strong> · Current ${t.current}% / Target ${t.target}%
+                        </div>
+                      </div>
+                      <button type="button" class="btn ${t.verified ? 'btn-outline' : 'btn-primary'} btn-sm" style="flex-shrink:0;" onclick="AMPRIORA_CAREER.verifyProfileSkill('${esc(t.name)}', ${t.target}, '${esc(company.sector || '')}')">
+                        ${t.verified ? 'Retake / Boost →' : 'Start Test →'}
+                      </button>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+          })()}
+
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; padding-top:14px; border-top:1px solid var(--border);">
             <h3 style="font-size:1.2rem;">Adaptive Roadmap</h3>
             <span class="mono pill pill-lime">${readiness.doneCount}/${readiness.totalCount} Done</span>
           </div>
@@ -3032,13 +3111,85 @@ window.AMPRIORA_CAREER = (function () {
 
   function getSkillMasteryQuestions(skillName, sector) {
     const k = `${skillName} ${sector || ''}`.toLowerCase();
-    if (k.includes('cloud') || k.includes('devops') || k.includes('linux') || k.includes('distributed') || k.includes('ci/cd')) {
+    if (/(html|css|tailwind|layout|responsive|flexbox|grid layout)/.test(k)) {
+      return [
+        { q: 'Which CSS property sets vertical spacing or cross-axis alignment inside a horizontal Flex container?', opts: ['justify-content', 'align-items', 'flex-direction', 'z-index'], ans: 1 },
+        { q: 'Why prefer semantic `<button type="button">` over clickable `<div onclick>` in production web apps?', opts: ['Buttons skip CSS rules', 'Native keyboard focus, Enter/Space handling, and screen-reader accessibility work out of the box', 'Divs cannot receive events', 'Buttons disable Flexbox'], ans: 1 },
+        { q: 'Which CSS setting prevents padding and borders from inflating an element beyond its declared width?', opts: ['position: fixed', 'box-sizing: border-box', 'display: inline', 'overflow: visible'], ans: 1 },
+        { q: 'How do you prevent Cumulative Layout Shift (CLS) spikes when loading hero images?', opts: ['Remove all CSS media queries', 'Declare explicit width/height or CSS aspect-ratio attributes so space is reserved before image decode', 'Render images after a 5s timer', 'Inline megabytes of PNG data URLs'], ans: 1 },
+        { q: 'Which selector carries the highest CSS specificity among these options?', opts: ['.btn.primary:hover', '#nav-header .btn', 'header > nav > a', 'div ul li a'], ans: 1 }
+      ];
+    }
+    if (/(javascript|\bjs\b|typescript|react|next\.js|angular|vue|frontend|front-end|web dev)/.test(k)) {
+      return [
+        { q: 'In JavaScript, which callback runs first after the current synchronous call stack finishes?', opts: ['setTimeout(fn, 0)', 'Promise.resolve().then(fn) (microtask queue)', 'requestAnimationFrame', 'setInterval(fn, 0)'], ans: 1 },
+        { q: 'Why is using an array index as a React `key` problematic when items can be reordered or deleted?', opts: ['Arrays reject number keys', 'React binds component DOM/state to the positional index rather than item identity, causing stale UI state', 'It breaks CSS Flexbox', 'It forces full page reloads'], ans: 1 },
+        { q: 'How do you debounce a live search API input cleanly inside React or vanilla JS?', opts: ['Call fetch on every single keystroke immediately', 'Clear the previous timer inside `setTimeout` (~250–300ms) and cancel pending work on unmount/cleanup', 'Block the UI thread with a while loop', 'Disable keyboard input'], ans: 1 },
+        { q: 'What problem does a cleanup return function inside `useEffect(() => { ...; return () => ... })` solve?', opts: ['CSS compilation', 'Clearing subscriptions, event listeners, or timers before re-running or unmounting to prevent memory leaks', 'Adding TypeScript types', 'Encrypting localStorage'], ans: 1 },
+        { q: 'What is event delegation in the browser DOM?', opts: ['Sending clicks to another domain', 'Attaching one listener to a common parent container and inspecting `event.target.closest(...)`', 'Blocking clicks globally', 'Cloning every button node'], ans: 1 }
+      ];
+    }
+    if (/(node|express|rest api|backend|graphql|microserv|\bapi\b)/.test(k)) {
+      return [
+        { q: 'Which HTTP methods should be idempotent when retried due to network timeouts?', opts: ['POST only', 'GET, PUT, and DELETE', 'CONNECT only', 'Every POST endpoint without keys'], ans: 1 },
+        { q: 'Which HTTP status code distinguishes "valid login required" from "logged in, but lacks permission"?', opts: ['401 Unauthorized vs 403 Forbidden', '200 OK vs 201 Created', '404 Not Found vs 502 Bad Gateway', '301 vs 302'], ans: 0 },
+        { q: 'What is an N+1 database query problem in REST/GraphQL backends, and how is it fixed?', opts: ['Too many CSS files; merge stylesheets', 'Executing 1 parent query + N per-item queries in a loop; fix via JOINs or batched `WHERE id IN (...)` queries', 'Storing JSON in localStorage', 'Disabling TLS certificates'], ans: 1 },
+        { q: 'Why does a browser send an HTTP `OPTIONS` preflight request before certain cross-origin `POST` or `PUT` calls?', opts: ['To compress HTML', 'To verify CORS headers (`Access-Control-Allow-Origin`, methods, headers) are permitted by the API server', 'To download favicon.ico', 'To hash passwords'], ans: 1 },
+        { q: 'Why should API servers use database connection pools rather than opening a fresh TCP/TLS connection per request?', opts: ['Pools eliminate SQL syntax', 'Reusing warm connections cuts handshake latency and stops DB connection exhaustion under load', 'Pools bypass indexes', 'Pools store UI state'], ans: 1 }
+      ];
+    }
+    if (/(hackathon|buildathon|prototyping|\bmvp\b|ideathon|sprint)/.test(k)) {
+      return [
+        { q: 'In a 24–48 hour hackathon, what is the smartest engineering scope strategy?', opts: ['Build 12 half-working settings pages', 'Build one end-to-end working user loop solving the core pain point cleanly before adding extras', 'Spend 18 hours configuring custom fonts', 'Skip error handling during live demo'], ans: 1 },
+        { q: 'How should your team keep Git merges painless during a fast hackathon build?', opts: ['Everyone pushes directly to main blindly', 'Split cleanly by UI/API modules, pull frequently, and keep `.env` secrets out of commits', 'Share code in chat screenshots', 'Never commit until hour 23'], ans: 1 },
+        { q: 'What turns a hackathon pitch from "cool concept" into a winning demo?', opts: ['Reading 25 slides of text', 'Showing the live problem -> working end-to-end product flow -> clear impact & technical differentiator', 'Apologies for broken login', 'Only talking about logo colors'], ans: 1 },
+        { q: 'Why keep seeded fallback test data ready for a live hackathon evaluation?', opts: ['To hide source code', 'If venue Wi-Fi or third-party rate limits fail on stage, the live workflow still demonstrates smoothly', 'To inflate database cost', 'To skip backend design'], ans: 1 },
+        { q: 'Which tech stack choice maximizes shipping speed without sacrificing credibility?', opts: ['Writing an OS kernel from scratch', 'Managed auth/DB + proven UI & REST API libraries so team effort focuses on core domain logic', 'Untested beta frameworks with no docs', 'Hardcoding static HTML only'], ans: 1 }
+      ];
+    }
+    if (/(python|ai\b|ml\b|machine learning|llm|nlp|genai|deep learning|prompt)/.test(k)) {
+      return [
+        { q: 'Why is `def append_item(x, items=[]):` considered a classic Python interview bug?', opts: ['Lists cannot hold strings', 'Default mutable arguments are evaluated once at function definition time and shared across calls', 'Python lacks lists', 'Indentation errors occur'], ans: 1 },
+        { q: 'When building an AI app over company docs, why choose RAG (Retrieval-Augmented Generation) before fine-tuning?', opts: ['RAG permanently deletes model weights', 'RAG keeps facts fresh, citable from source chunks, and avoids expensive retraining for knowledge updates', 'Fine-tuning makes inference free', 'RAG disables prompts'], ans: 1 },
+        { q: 'On an imbalanced fraud dataset (1% fraud), why is raw Accuracy misleading and what should you report instead?', opts: ['A model guessing "not fraud" scores 99% accuracy; report Precision, Recall, F1, and PR-AUC', 'Use lowercase labels', 'Drop all fraud rows', 'Increase learning rate to 100'], ans: 0 },
+        { q: 'How do Python generators (`yield`) improve backend/data pipelines over eager list creation?', opts: ['They delete RAM manually', 'They stream one item lazily at a time in O(1) extra memory', 'They compile C++ binaries', 'They disable exceptions'], ans: 1 },
+        { q: 'Which technique directly detects overfitting during model training?', opts: ['Testing on the exact training rows only', 'Comparing training loss vs held-out validation loss (plus k-fold cross-validation)', 'Removing all features', 'Using 1 data point'], ans: 1 }
+      ];
+    }
+    if (/(dsa|data structure|algorithm|java\b|c\+\+|\bcpp\b|problem solving)/.test(k)) {
+      return [
+        { q: 'Which algorithm finds the shortest path in an unweighted graph?', opts: ['Depth-First Search (DFS)', 'Breadth-First Search (BFS)', 'Bubble Sort', 'Binary Tree Postorder'], ans: 1 },
+        { q: 'When is the Sliding Window pattern applicable on an array/string interview problem?', opts: ['Only on sorted linked lists', 'Contiguous subarray/substring problems where expanding/shrinking bounds satisfies a monotonic condition in O(n)', 'Random tree traversals', 'Matrix inversion'], ans: 1 },
+        { q: 'What is the average vs worst-case lookup complexity of a Hash Map / Dictionary?', opts: ['O(n) average, O(1) worst', 'O(1) average, O(n) worst-case under heavy hash collisions', 'O(log n) average, O(n!) worst', 'O(n^2) always'], ans: 1 },
+        { q: 'Which two properties signal a Dynamic Programming (DP) solution applies?', opts: ['Random recursion + global state', 'Optimal substructure + overlapping subproblems (memoization or tabulation)', 'Unsorted heaps only', 'Linear printing'], ans: 1 },
+        { q: 'What requirement must hold before applying Binary Search on an answer space `[lo, hi]`?', opts: ['Elements must all be negative', 'A monotonic predicate `check(mid)` switching cleanly from false to true (or true to false)', 'Graph must be cyclic', 'Array length must be prime'], ans: 1 }
+      ];
+    }
+    if (/(system design|architecture|scalab)/.test(k)) {
+      return [
+        { q: 'How does making API servers stateless unlock horizontal auto-scaling behind a load balancer?', opts: ['Clients only connect to server #1', 'Any replica can serve any request when session/state lives in Redis/DB instead of local process RAM', 'Requests skip authentication', 'Static files vanish'], ans: 1 },
+        { q: 'What is the write-path tradeoff of adding several secondary B-Tree indexes on a busy SQL table?', opts: ['Writes become instant', 'SELECT queries speed up, but INSERT/UPDATE/DELETE operations incur extra index-maintenance overhead', 'Disk usage drops to zero', 'Joins stop working'], ans: 1 },
+        { q: 'Why decouple email/PDF/video jobs into a message queue (e.g., Kafka/RabbitMQ/SQS) instead of running them inline?', opts: ['To increase API timeouts', 'To keep user-facing p95 latency fast and absorb traffic spikes with retryable background workers', 'To bypass databases', 'To expose secrets'], ans: 1 },
+        { q: 'What is a Cache Stampede (thundering herd), and how do you mitigate it?', opts: ['Too many CSS borders', 'Many concurrent misses hitting the DB when a hot cache key expires; use request coalescing / jittered TTLs', 'DNS shutting down HTTPS', 'CPU clock overflow'], ans: 1 },
+        { q: 'Why apply Rate Limiting (e.g., Token Bucket / Sliding Window in Redis) at an API Gateway?', opts: ['To slow static HTML caching', 'To protect downstream services from abuse, scraping, and accidental retry floods per user/IP', 'To disable JSON parsing', 'To bypass TLS'], ans: 1 }
+      ];
+    }
+    if (k.includes('cloud') || k.includes('devops') || k.includes('linux') || k.includes('distributed') || k.includes('ci/cd') || k.includes('git')) {
       return [
         { q: 'Why are readiness probes preferred over basic process checks in Kubernetes/container deployments?', opts: ['They delete old logs automatically', 'They verify the service can actually accept live traffic before routing requests', 'They bypass load balancers', 'They disable TLS encryption'], ans: 1 },
-        { q: 'Which deployment pattern shifts traffic between two identical environments for near-zero downtime rollback?', opts: ['Manual FTP copy', 'Blue-Green deployment', 'Single-instance reboot', 'Hardcoded IP swap'], ans: 1 },
+        { q: 'Which Git workflow safely integrates a feature branch onto an updated `main` cleanly for code review?', opts: ['Editing files directly on production SSH', 'Syncing `git pull --rebase origin main` locally, running tests, and opening a reviewed Pull Request', 'Force-pushing blindly over teammates’ work', 'Committing build artifacts and `.env` keys'], ans: 1 },
         { q: 'What is the main advantage of containerization (Docker) across dev and production?', opts: ['Higher RAM overhead only', 'Consistent runtime dependencies and reproducible builds across environments', 'Removes all need for networking', 'Automatically writes business logic'], ans: 1 },
-        { q: 'Why should distributed services implement exponential backoff with jitter on retries?', opts: ['To overload failing servers faster', 'To spread retry storms and let recovering services stabilize', 'To freeze client threads permanently', 'To drop HTTP status codes'], ans: 1 },
-        { q: 'Which Linux command displays real-time open network sockets and listening ports?', opts: ['ss -tulnp', 'mkdir -p', 'chmod 777', 'cat /etc/hostname'], ans: 0 }
+        { q: 'Which deployment pattern shifts traffic between two identical environments for near-zero downtime rollback?', opts: ['Manual FTP copy', 'Blue-Green deployment', 'Single-instance reboot', 'Hardcoded IP swap'], ans: 1 },
+        { q: 'Why should distributed services implement exponential backoff with jitter on retries?', opts: ['To overload failing servers faster', 'To spread retry storms and let recovering services stabilize', 'To freeze client threads permanently', 'To drop HTTP status codes'], ans: 1 }
+      ];
+    }
+    if (k.includes('excel') || k.includes('modeling') || k.includes('visualization') || k.includes('tableau') || k.includes('power bi')) {
+      return [
+        { q: 'Why is `XLOOKUP` or `INDEX-MATCH` preferred over `VLOOKUP` in company financial & ops workbooks?', opts: ['VLOOKUP works only on Macs', 'Inserting/reordering columns breaks hardcoded column-index numbers in VLOOKUP and it cannot look left cleanly', 'INDEX-MATCH disables formulas', 'Excel bans VLOOKUP'], ans: 1 },
+        { q: 'In a three-statement financial model, how does Net Income flow from the Income Statement?', opts: ['Directly into Inventory cost only', 'Into Retained Earnings on the Balance Sheet and the top of Cash Flow from Operations', 'It disappears each quarter', 'Into Share Price directly'], ans: 1 },
+        { q: 'Which chart practice avoids misleading executives during stakeholder reviews?', opts: ['Truncating bar-chart Y-axes to exaggerate 1% differences', 'Starting bar axes at zero, labeling units clearly, and sorting categories purposefully', '3D exploded pie charts with 14 tiny slices', 'Omitting time units'], ans: 1 },
+        { q: 'How do PivotTables speed up multi-dimensional revenue or cohort slicing without mutating raw data?', opts: ['They delete duplicate customer rows', 'They aggregate dynamically across rows, columns, and filters while keeping raw tables untouched', 'They convert numbers to images', 'They skip missing values silently'], ans: 1 },
+        { q: 'What makes a Data Table / Sensitivity Analysis valuable in a business case?', opts: ['It hides assumptions', 'It shows how Net Margin or NPV shifts across worst/base/best assumptions simultaneously', 'It fixes all prices to zero', 'It removes formulas'], ans: 1 }
       ];
     }
     if (k.includes('sql') || k.includes('analytics') || k.includes('product')) {
@@ -3050,7 +3201,7 @@ window.AMPRIORA_CAREER = (function () {
         { q: 'Why is Cohort Retention more reliable than raw total signups?', opts: ['It shows whether users actually keep returning over weeks 1–4+', 'It inflates marketing spend', 'It hides churned accounts', 'It ignores active usage'], ans: 0 }
       ];
     }
-    if (k.includes('security') || k.includes('iam') || k.includes('appsec')) {
+    if (k.includes('security') || k.includes('iam') || k.includes('appsec') || k.includes('cyber') || k.includes('owasp')) {
       return [
         { q: 'What is the most reliable defense against SQL Injection (SQLi)?', opts: ['Hiding database table names in CSS', 'Using parameterized / prepared SQL statements cleanly separating code and data', 'Shortening passwords to 4 chars', 'Disabling HTTPS'], ans: 1 },
         { q: 'What does the Principle of Least Privilege in IAM mean?', opts: ['Giving every user full root admin rights', 'Granting identities only the minimum permissions required for their exact role', 'Sharing one password across teams', 'Turning off authentication tokens'], ans: 1 },
@@ -3059,7 +3210,7 @@ window.AMPRIORA_CAREER = (function () {
         { q: 'Why do modern backends hash passwords with salted PBKDF2/bcrypt instead of plain SHA-256?', opts: ['Hashes are shorter', 'Salts and slow work factors block rainbow tables and brute-force attacks', 'Plaintext is faster to read', 'Browsers require plaintext cookies'], ans: 1 }
       ];
     }
-    if (k.includes('bank') || k.includes('risk') || k.includes('accounting') || k.includes('kyc') || k.includes('finance') || k.includes('quant')) {
+    if (k.includes('bank') || k.includes('risk') || k.includes('accounting') || k.includes('kyc') || k.includes('finance') || k.includes('quant') || k.includes('audit')) {
       return [
         { q: 'In financial risk, what does Value at Risk (VaR) estimate?', opts: ['Maximum possible office rent', 'Maximum expected portfolio loss over a given timeframe at a chosen confidence level', 'Guaranteed risk-free return', 'Total number of bank branches'], ans: 1 },
         { q: 'Which document/check verifies customer identity & source of funds under KYC/AML?', opts: ['Restaurant bill', 'Government ID + Address Verification + Sanctions/PEP Screening', 'Social media bio', 'Unverified nickname'], ans: 1 },
@@ -3068,7 +3219,7 @@ window.AMPRIORA_CAREER = (function () {
         { q: 'Which metric tracks overdue loans beyond 90 days in banking?', opts: ['Gross NPA (Non-Performing Asset)', 'Dividend Yield', 'Inventory Turnover', 'Book Value'], ans: 0 }
       ];
     }
-    if (k.includes('sport') || k.includes('conditioning') || k.includes('nutrition') || k.includes('tournament')) {
+    if (k.includes('sport') || k.includes('conditioning') || k.includes('nutrition') || k.includes('tournament') || k.includes('athlet') || k.includes('rehab') || k.includes('biomech')) {
       return [
         { q: 'Which recovery ratio best balances workload and rest in weekly athletic conditioning?', opts: ['All-out sprints every hour with zero sleep', 'Progressive overload paired with scheduled rest/deload days and hydration', 'Skipping warmups before max lifts', 'Zero carbohydrates on match days'], ans: 1 },
         { q: 'In an 8-team knockout tournament, how many matches are played in total?', opts: ['6', '7', '8', '14'], ans: 1 },
@@ -3077,7 +3228,7 @@ window.AMPRIORA_CAREER = (function () {
         { q: 'Why track Rate of Perceived Exertion (RPE) alongside heart rate?', opts: ['To measure stadium noise', 'To catch early fatigue and prevent overtraining injuries', 'To replace coaching', 'To calculate ticket tax'], ans: 1 }
       ];
     }
-    if (k.includes('dance') || k.includes('rhythm') || k.includes('stage') || k.includes('choreo')) {
+    if (k.includes('dance') || k.includes('rhythm') || k.includes('stage') || k.includes('choreo') || k.includes('classical')) {
       return [
         { q: 'How many beats make up two standard 4/4 bars (one choreography count cycle)?', opts: ['4 counts', '8 counts', '10 counts', '12 counts'], ans: 1 },
         { q: 'What is the purpose of stage "spiking" (marking floor tape) before showtime?', opts: ['To trip performers', 'To lock exact center, wing, and formation coordinates under stage lighting', 'To measure sound decibels', 'To replace music tracks'], ans: 1 },
@@ -3086,12 +3237,21 @@ window.AMPRIORA_CAREER = (function () {
         { q: 'How do staggered diagonal lines improve ensemble stage presence?', opts: ['They hide front-row dancers', 'They open clear audience sightlines to every performer simultaneously', 'They eliminate transitions', 'They cut stage width'], ans: 1 }
       ];
     }
+    if (k.includes('communication') || k.includes('star') || k.includes('hr') || k.includes('leadership') || k.includes('management')) {
+      return [
+        { q: 'In the STAR interview framework, which two letters carry the highest hiring signal for companies?', opts: ['Situation & Task definitions alone', 'Your personal Actions (A) and quantified Result metrics (R)', 'Using buzzwords without outcomes', 'Reading the job description aloud'], ans: 1 },
+        { q: 'When an interviewer gives an open-ended problem statement, what should you do in the first 60 seconds?', opts: ['Jump straight into solving guesses', 'Ask clarifying questions about constraints, scale, and target users before proposing design tradeoffs', 'Stay silent for 3 minutes', 'Say any approach works equally'], ans: 1 },
+        { q: 'How should you answer "Tell me about a project failure or production bug you faced"?', opts: ['Blame teammates or tools', 'Own what went wrong concisely, explain the root-cause fix, and share what guardrail you added afterward', 'Claim you never make mistakes', 'Change the topic'], ans: 1 },
+        { q: 'How do strong candidates explain complex work to non-technical stakeholders or HR?', opts: ['Listing every low-level syntax rule', 'Leading with customer impact, latency/cost saved, and clear why-it-mattered context', 'Refusing to simplify', 'Reading raw error logs'], ans: 1 },
+        { q: 'Which closing question demonstrates genuine preparation at the end of a company interview?', opts: ['"What does your company do?"', '"What outcomes will define success for this role in the first 90 days?"', '"How much vacation can I take week one?"', 'Asking zero questions'], ans: 1 }
+      ];
+    }
     return [
-      { q: `What makes a portfolio deliverable in ${skillName} credible to recruiters?`, opts: ['Vague claims with no artifacts', 'Quantified outcome metrics, verifiable proof link, and structured walkthrough', 'Unverified adjectives only', 'Zero testing'], ans: 1 },
-      { q: 'When debugging or improving a workflow bottleneck, what should come first?', opts: ['Guessing randomly without measuring', 'Measuring baseline latency/error rate before changing one variable at a time', 'Deleting production logs', 'Skipping peer review'], ans: 1 },
-      { q: 'Why include concrete constraints and tradeoffs when explaining your work?', opts: ['It wastes interview time', 'It proves real hands-on ownership rather than memorized theory', 'It hides mistakes', 'It removes metrics'], ans: 1 },
-      { q: 'Which habit keeps team sprints predictable across deadlines?', opts: ['Late surprises on final hour', 'Clear milestone ownership, early blockers raised, and documented handoffs', 'Zero communication', 'Duplicate unreviewed work'], ans: 1 },
-      { q: `After completing a ${skillName} milestone, what turns it into a verified AMPRIORA credential?`, opts: ['Keeping it private offline', 'Verified Skill Test / Mentor-checked Mini Project + Digital Portfolio sync', 'Skipping assessments', 'Deleting the project'], ans: 1 }
+      { q: `In a technical or case interview for ${skillName}, what demonstrates real applied mastery?`, opts: ['Reciting textbook definitions only', 'Walking through constraints, tradeoffs, edge cases, and measurable before/after outcomes', 'Skipping validation checks', 'Avoiding concrete numbers'], ans: 1 },
+      { q: 'When diagnosing a performance drop or failure bottleneck, what should come first?', opts: ['Guessing randomly without measuring', 'Reproducing the issue reliably and measuring baseline metrics before changing one variable at a time', 'Deleting diagnostic logs', 'Ignoring edge inputs'], ans: 1 },
+      { q: `What turns hands-on work in ${skillName} into hireable company proof?`, opts: ['Private unverified claims', 'A documented artifact with clean assumptions, edge-case coverage, and measurable results', 'No peer review', 'Zero documentation'], ans: 1 },
+      { q: 'Why verify assumptions with small tests early before scaling a solution?', opts: ['It slows projects forever', 'It catches faulty requirements early when fixes cost 10x less time and effort', 'It hides defects', 'It removes monitoring'], ans: 1 },
+      { q: 'Which engineering/execution habit keeps cross-functional teams aligned on deadlines?', opts: ['Late surprises on final hour', 'Clear scope milestones, early blocker escalation, and verified handoffs', 'Zero status updates', 'Duplicate unreviewed work'], ans: 1 }
     ];
   }
 
@@ -3144,7 +3304,9 @@ window.AMPRIORA_CAREER = (function () {
       </div>
     `);
 
-    document.getElementById('skill-mastery-form').onsubmit = (e) => {
+    const smForm = document.getElementById('skill-mastery-form');
+    if (smForm) {
+      smForm.onsubmit = (e) => {
       e.preventDefault();
       let correct = 0;
       questions.forEach((item, qIdx) => {
@@ -3163,6 +3325,7 @@ window.AMPRIORA_CAREER = (function () {
       window.AMPRIORA_UI.closeModal();
       window.AMPRIORA_UI.toast(`Passed ${correct}/${questions.length}! Verified ${skillName} at ${tgt}% toward 100% Fit!`);
     };
+    }
   }
 
   return {
@@ -3213,12 +3376,15 @@ window.AMPRIORA_CAREER = (function () {
       });
     },
     toggleVerifiedSkillsOnly: () => { verifiedOnlyFilter = !verifiedOnlyFilter; window.AMPRIORA_UI.render(); },
-    verifyProfileSkill: (skillName) => {
-      const assessId = SKILL_ASSESSMENT_MAP[String(skillName || '').toLowerCase()];
-      if (assessId) {
+    resolveAssessmentForSkill,
+    verifyProfileSkill: (skillName, targetPct = 85, sectorHint = '') => {
+      const assessId = resolveAssessmentForSkill(skillName, sectorHint);
+      if (assessId && window.AMPRIORA_GROWTH?.openAssessmentById) {
+        window.AMPRIORA_GROWTH.openAssessmentById(assessId, skillName);
+      } else if (assessId) {
         S.setView('assessments');
       } else {
-        openSkillMasteryQuiz(skillName, 85);
+        openSkillMasteryQuiz(skillName, Number(targetPct) || 85);
       }
     },
     setTrackSectorFilter: (sec) => {
