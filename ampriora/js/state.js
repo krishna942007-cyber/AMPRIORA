@@ -1421,7 +1421,9 @@ window.AMPRIORA_STATE = (function () {
       sprintStepProgress: {},
       customProofSprints: [],
       customTracks: [],
-      resumeVersions: []
+      resumeVersions: [],
+      proofNotes: [],
+      notifications: []
     };
   }
 
@@ -2070,12 +2072,295 @@ window.AMPRIORA_STATE = (function () {
     notify();
   }
 
+  function _safeProfileArrays() {
+    if (!state.profile) state.profile = {};
+    if (!Array.isArray(state.profile.proofNotes)) state.profile.proofNotes = [];
+    if (!Array.isArray(state.notifications)) state.notifications = [];
+  }
+
+  function pushNotification({ title, body = '', category = 'proof', actionView = 'portfolio' } = {}) {
+    _safeProfileArrays();
+    const cleanTitle = String(title || '').trim();
+    if (!cleanTitle) return null;
+    const prev = state.notifications[0];
+    if (prev && prev.title === cleanTitle && prev.body === body && Date.now() - Number(prev.ts || 0) < 4000) {
+      return prev;
+    }
+    const note = {
+      id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      title: cleanTitle,
+      body: String(body || '').trim(),
+      category,
+      actionView,
+      read: false,
+      time: 'Just now',
+      ts: Date.now()
+    };
+    state.notifications.unshift(note);
+    if (state.notifications.length > 40) state.notifications = state.notifications.slice(0, 40);
+    return note;
+  }
+
+  function getNotifications() {
+    _safeProfileArrays();
+    if (!state.notifications.length && state.isAuthenticated) {
+      const score = computeProofScore();
+      state.notifications.push(
+        {
+          id: 'notif-welcome-proof',
+          title: `Your Proof Score is ${score.total}/400 (${score.tier} Tier)`,
+          body: 'Ship a project or verify skills via Exam / Explain-Your-Work to climb toward Pinnacle.',
+          category: 'tier',
+          actionView: 'portfolio',
+          read: false,
+          time: 'Today',
+          ts: Date.now()
+        },
+        {
+          id: 'notif-welcome-site',
+          title: 'Live Portfolio Website Generated',
+          body: 'Switch between Aurora Dark, Clean Studio, or Vibrant Bento and share your QR Pass.',
+          category: 'portfolio',
+          actionView: 'portfolio',
+          read: false,
+          time: 'Today',
+          ts: Date.now() - 1000
+        }
+      );
+    }
+    return state.notifications;
+  }
+
+  function getUnreadNotificationCount() {
+    return getNotifications().filter((n) => !n.read).length;
+  }
+
+  function markNotificationRead(id) {
+    _safeProfileArrays();
+    const item = state.notifications.find((n) => n.id === id);
+    if (item && !item.read) {
+      item.read = true;
+      notify();
+    }
+  }
+
+  function markAllNotificationsRead() {
+    _safeProfileArrays();
+    state.notifications.forEach((n) => { n.read = true; });
+    notify();
+  }
+
+  function getSkillProofStage(skillName, profileOverride = null, stateOverride = null) {
+    const p = profileOverride || state.profile || {};
+    const stObj = stateOverride || state;
+    const raw = String(skillName || '').trim();
+    const lower = raw.toLowerCase();
+    const skObj = (p.skills || []).find((s) => String(s.name || '').toLowerCase() === lower);
+    const tokens = lower.split(/[\s/&+,.-]+/).filter((t) => t.length >= 2);
+    const matchesText = (txt) => {
+      const hay = String(txt || '').toLowerCase();
+      if (!hay || !lower) return false;
+      if (hay.includes(lower)) return true;
+      return tokens.some((tok) => hay.includes(tok));
+    };
+
+    const projectsUsing = (p.projects || []).filter(
+      (pr) =>
+        matchesText(pr.title) ||
+        matchesText(pr.impact) ||
+        (Array.isArray(pr.stack) ? pr.stack.some((t) => matchesText(t)) : matchesText(pr.stack))
+    );
+    const sprintSubs = stObj.sprintSubmissions || {};
+    const sprints = typeof getAllProofSprints === 'function' ? getAllProofSprints() : [];
+    const sprintUsed = sprints.some(
+      (sp) => sprintSubs[sp.id] && (matchesText(sp.skillBoost) || matchesText(sp.title))
+    );
+    const notesUsing = (p.proofNotes || []).filter((n) => matchesText(n.skillName) || matchesText(n.title));
+    const verified = Boolean(skObj?.verified);
+    const applied = projectsUsing.length > 0 || sprintUsed || notesUsing.length > 0;
+    const stage = verified ? 'Verified' : applied ? 'Applied' : 'Claimed';
+    return { stage, verified, applied, projectsUsing, notesCount: notesUsing.length, sprintUsed };
+  }
+
+  function computeProofScore(profileOverride = null, stateOverride = null) {
+    const p = profileOverride || state.profile || {};
+    const stObj = stateOverride || state;
+    const skills = p.skills || [];
+    let rawSkillPts = 0;
+    let verifiedCount = 0;
+    let appliedCount = 0;
+    let claimedCount = 0;
+    skills.forEach((sk) => {
+      const info = getSkillProofStage(sk.name, p, stObj);
+      if (info.stage === 'Verified') {
+        verifiedCount += 1;
+        rawSkillPts += 24;
+      } else if (info.stage === 'Applied') {
+        appliedCount += 1;
+        rawSkillPts += 12;
+      } else {
+        claimedCount += 1;
+        rawSkillPts += 4;
+      }
+    });
+    const skillsPts = Math.min(120, rawSkillPts);
+
+    const projects = p.projects || [];
+    const verifiedSprintsCount = Object.values(stObj.sprintSubmissions || {}).filter((s) => s && s.status === 'Verified').length;
+    const projectsPts = Math.min(110, projects.length * 28 + verifiedSprintsCount * 35);
+
+    const speech = stObj.speechScores || [];
+    const topSpeech = speech[0]?.score ? Math.round(Math.min(35, (Number(speech[0].score) / 100) * 35)) : 0;
+    const notesCount = (p.proofNotes || []).length;
+    const mentorReviewedCount = ((stObj.mentorData?.reviewQueue) || []).filter((r) => r.status === 'Reviewed').length;
+    const voiceNotesPts = Math.min(90, topSpeech + notesCount * 22 + mentorReviewedCount * 25);
+
+    const passedAssessCount = Object.values(stObj.assessmentResults || {}).filter((a) => a && a.passed).length;
+    const xpContrib = Math.min(40, Math.round((Number(p.xp) || 0) / 30));
+    const streakContrib = Math.min(20, (Number(p.streakDays) || 0) * 4);
+    const consistencyPts = Math.min(80, xpContrib + streakContrib + passedAssessCount * 18);
+
+    const total = Math.min(400, skillsPts + projectsPts + voiceNotesPts + consistencyPts);
+    const tier =
+      total >= 320 ? 'Pinnacle' : total >= 220 ? 'Prime' : total >= 120 ? 'Readiness' : 'Explorer';
+    const tierColor =
+      tier === 'Pinnacle' ? '#10b981' : tier === 'Prime' ? '#8b5cf6' : tier === 'Readiness' ? '#0ea5e9' : '#64748b';
+    const nextTierAt = tier === 'Explorer' ? 120 : tier === 'Readiness' ? 220 : tier === 'Prime' ? 320 : 400;
+    return {
+      total,
+      max: 400,
+      pct: Math.round((total / 400) * 100),
+      tier,
+      tierColor,
+      nextTierAt,
+      verifiedCount,
+      appliedCount,
+      claimedCount,
+      pillars: {
+        skills: { pts: skillsPts, max: 120 },
+        projects: { pts: projectsPts, max: 110 },
+        voiceNotes: { pts: voiceNotesPts, max: 90 },
+        consistency: { pts: consistencyPts, max: 80 }
+      }
+    };
+  }
+
+  function addProofNote({ title, skillName = '', projectTitle = '', summary = '' } = {}) {
+    _safeProfileArrays();
+    const cleanTitle = String(title || '').trim();
+    const cleanSummary = String(summary || '').trim();
+    if (!cleanTitle || cleanSummary.length < 15) return { ok: false, error: 'Add a clear title and write-up (15+ chars).' };
+    const beforeTier = computeProofScore().tier;
+    const note = {
+      id: `note-${Date.now()}`,
+      title: cleanTitle,
+      skillName: String(skillName || '').trim(),
+      projectTitle: String(projectTitle || '').trim(),
+      summary: cleanSummary,
+      date: new Date().toISOString().slice(0, 10)
+    };
+    state.profile.proofNotes.unshift(note);
+    state.profile.xp += 65;
+    state.activityLog.unshift({
+      text: `Published Proof Build Log: "${cleanTitle}" (+65 XP)`,
+      time: 'Just now',
+      type: 'portfolio'
+    });
+    pushNotification({
+      title: `Build Log Published: ${cleanTitle}`,
+      body: skillName ? `Linked to ${skillName} — skills applied in this write-up now carry Applied proof.` : 'Added to your generated Portfolio Website.',
+      category: 'portfolio',
+      actionView: 'portfolio'
+    });
+    const afterScore = computeProofScore();
+    if (afterScore.tier !== beforeTier) {
+      pushNotification({
+        title: `Tier Unlocked: ${afterScore.tier} (${afterScore.total}/400)!`,
+        body: `Your AMPRIORA Proof Score leveled up from ${beforeTier} to ${afterScore.tier}.`,
+        category: 'tier',
+        actionView: 'portfolio'
+      });
+    }
+    _syncProfileToBackend();
+    notify();
+    return { ok: true, note, score: afterScore };
+  }
+
+  function removeProofNote(id) {
+    _safeProfileArrays();
+    state.profile.proofNotes = state.profile.proofNotes.filter((n) => n.id !== id);
+    _syncProfileToBackend();
+    notify();
+  }
+
+  function submitSkillExplanationCheck(skillName, explanation, projectRef = '') {
+    _safeProfileArrays();
+    const cleanSkill = String(skillName || '').trim();
+    const cleanText = String(explanation || '').trim();
+    const words = cleanText.split(/\s+/).filter(Boolean);
+    if (!cleanSkill) return { ok: false, error: 'Skill name missing.' };
+    if (cleanText.length < 45 || words.length < 8) {
+      return {
+        ok: false,
+        error: 'Explain how you used this skill, a tradeoff or bug solved, and the concrete output (at least 8 words / 45 characters).'
+      };
+    }
+    const beforeTier = computeProofScore().tier;
+    const existing = state.profile.skills.find((s) => s.name.toLowerCase() === cleanSkill.toLowerCase());
+    if (existing) {
+      existing.verified = true;
+      existing.level = Math.max(Number(existing.level) || 70, 84);
+      existing.proofNote = cleanText;
+    } else {
+      state.profile.skills.push({
+        name: cleanSkill,
+        level: 84,
+        verified: true,
+        category: 'Verified',
+        proofNote: cleanText
+      });
+    }
+    const certTitle = `Proof-of-Skill Verified: ${cleanSkill}`;
+    if (!(state.profile.certifications || []).some((c) => c.title === certTitle)) {
+      state.profile.certifications.unshift({
+        title: certTitle,
+        issuer: projectRef ? `AMPRIORA Explain-to-Verify (${projectRef})` : 'AMPRIORA Explain-to-Verify',
+        year: String(new Date().getFullYear())
+      });
+    }
+    state.profile.xp += 120;
+    state.activityLog.unshift({
+      text: `Verified "${cleanSkill}" via Explain-Your-Work Proof (+120 XP)`,
+      time: 'Just now',
+      type: 'badge'
+    });
+    pushNotification({
+      title: `Skill Verified: ${cleanSkill} ✓`,
+      body: 'Promoted to Verified ✓ on your Digital Portfolio Website & Proof Score.',
+      category: 'proof',
+      actionView: 'portfolio'
+    });
+    const afterScore = computeProofScore();
+    if (afterScore.tier !== beforeTier) {
+      pushNotification({
+        title: `Tier Unlocked: ${afterScore.tier} (${afterScore.total}/400)!`,
+        body: `Your AMPRIORA Proof Score climbed into ${afterScore.tier} Tier.`,
+        category: 'tier',
+        actionView: 'portfolio'
+      });
+    }
+    _syncProfileToBackend();
+    notify();
+    return { ok: true, score: afterScore };
+  }
+
   function addProject(proj) {
     state.profile.projects.unshift({
       id: 'proj-' + Date.now(),
       title: proj.title,
       stack: proj.stack.split(',').map((s) => s.trim()).filter(Boolean),
       impact: proj.impact,
+      architecture: proj.architecture || '',
       link: proj.link || 'github.com/' + state.profile.handle
     });
     state.profile.xp += 90;
@@ -2083,6 +2368,12 @@ window.AMPRIORA_STATE = (function () {
       text: `Added project "${proj.title}" to Profile & Smart Portfolio`,
       time: 'Just now',
       type: 'profile'
+    });
+    pushNotification({
+      title: `Project Shipped: ${proj.title}`,
+      body: 'Matching skills upgraded to Applied proof on your Portfolio Website.',
+      category: 'portfolio',
+      actionView: 'portfolio'
     });
     _syncProfileToBackend();
     notify();
@@ -4793,6 +5084,7 @@ window.AMPRIORA_STATE = (function () {
       stipend: (job.stipend || 'Competitive').trim(),
       eligibility: (job.eligibility || 'Open to eligible students & graduates').trim(),
       reqSkills: reqSkills.length ? reqSkills : ['Python', 'Data Structures & Algorithms'],
+      minProofScore: Math.max(0, Math.min(400, Number(job.minProofScore) || 0)),
       applyUrl: (job.applyUrl || 'https://ampriora.io/apply').trim(),
       postedByUserId: state.authRole === 'recruiter' ? (state.recruiterProfile?.userId || null) : null,
       postedBy: posterName,
@@ -4803,6 +5095,12 @@ window.AMPRIORA_STATE = (function () {
       text: `${created.org} (${posterName}) posted live ${created.type}: "${created.title}" — synced to Opportunities & Dream Track`,
       time: 'Just now',
       type: 'opportunity'
+    });
+    pushNotification({
+      title: `New ${created.type}: ${created.title}`,
+      body: `${created.org} posted an opening${created.minProofScore ? ` (Min Proof Score: ${created.minProofScore}/400)` : ''}.`,
+      category: 'opportunity',
+      actionView: 'opportunities'
     });
     _apiPost('/opportunities', {
       id: created.id,
@@ -6722,6 +7020,16 @@ window.AMPRIORA_STATE = (function () {
     resetCalibrationStatus,
     openCalibrationView,
     refreshOpportunities,
+    getSkillProofStage,
+    computeProofScore,
+    addProofNote,
+    removeProofNote,
+    submitSkillExplanationCheck,
+    pushNotification,
+    getNotifications,
+    getUnreadNotificationCount,
+    markNotificationRead,
+    markAllNotificationsRead,
     getPendingBridge: _readPendingBridge,
     savePendingBridge: _savePendingBridge,
     clearPendingBridge: _clearPendingBridge,

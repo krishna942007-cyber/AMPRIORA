@@ -104,14 +104,23 @@ window.AMPRIORA_CAREER = (function () {
         ? Math.round(p.skills.reduce((sum, s) => sum + (Number(s.level) || 0), 0) / p.skills.length)
         : 0;
 
-      const renderSkillCard = (sk) => `
+      const renderSkillCard = (sk) => {
+        const stInfo = typeof S.getSkillProofStage === 'function'
+          ? S.getSkillProofStage(sk.name)
+          : { stage: sk.verified ? 'Verified' : 'Claimed', projectsUsing: [] };
+        const stageTag = stInfo.stage === 'Verified'
+          ? '<span class="pill pill-emerald" style="padding:1px 8px; font-size:0.69rem;">✓ Verified</span>'
+          : stInfo.stage === 'Applied'
+          ? `<span class="pill pill-accent" style="padding:1px 8px; font-size:0.69rem;">⚡ Applied${stInfo.projectsUsing.length ? ` (${stInfo.projectsUsing.length})` : ''}</span>`
+          : '<span class="pill" style="padding:1px 8px; font-size:0.69rem;">Claimed</span>';
+        return `
         <div class="prof-skill-card ${sk.verified ? 'is-verified' : ''}">
           <div class="prof-skill-top">
             <div class="prof-skill-title-wrap">
               <div class="prof-skill-name">${esc(sk.name)}</div>
               <div class="prof-skill-meta">
                 <span class="prof-skill-tag">${esc(sk.category || mapSkillGroup(sk))}</span>
-                ${sk.verified ? '<span class="pill pill-emerald" style="padding:1px 8px; font-size:0.69rem;">✓ Verified</span>' : ''}
+                ${stageTag}
               </div>
             </div>
             <div class="prof-skill-actions">
@@ -120,7 +129,7 @@ window.AMPRIORA_CAREER = (function () {
                 <span class="prof-skill-pct">${sk.level}%</span>
                 <button type="button" class="prof-step-btn" onclick="AMPRIORA_STATE.updateSkillLevel('${esc(sk.name)}', ${Math.min(100, sk.level + 5)})" title="Increase 5%">+</button>
               </div>
-              ${!sk.verified ? `<button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px; font-size:0.72rem;" onclick="AMPRIORA_CAREER.verifyProfileSkill('${esc(sk.name)}')">Verify →</button>` : ''}
+              ${!sk.verified ? `<button type="button" class="btn btn-outline btn-sm" style="padding:4px 8px; font-size:0.7rem;" onclick="AMPRIORA_GROWTH?.openExplainSkillModal?.('${esc(sk.name)}')">Explain ✓</button><button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:0.72rem;" onclick="AMPRIORA_CAREER.verifyProfileSkill('${esc(sk.name)}')">Test →</button>` : ''}
               <button type="button" class="prof-skill-remove" onclick="AMPRIORA_STATE.removeSkill('${esc(sk.name)}'); AMPRIORA_UI.toast('Removed ${esc(sk.name)}');" title="Remove skill">✕</button>
             </div>
           </div>
@@ -129,6 +138,7 @@ window.AMPRIORA_CAREER = (function () {
           </div>
         </div>
       `;
+      };
 
       const verifiedList = visibleSkills.filter((s) => s.verified);
       const unverifiedList = visibleSkills.filter((s) => !s.verified);
@@ -2637,9 +2647,20 @@ window.AMPRIORA_CAREER = (function () {
             <div><label class="field-label">CTC / Stipend</label><input class="input" id="pj-stipend" placeholder="₹24L CTC or ₹60k/mo" required /></div>
             <div><label class="field-label">Deadline</label><input class="input" id="pj-deadline" placeholder="Closes Dec 25" required /></div>
           </div>
-          <div>
-            <label class="field-label">Required Skills (comma-separated)</label>
-            <input class="input" id="pj-skills" placeholder="Python, Java, System Design, Data Structures & Algorithms" required />
+          <div class="grid-2" style="gap:12px;">
+            <div>
+              <label class="field-label">Required Skills (comma-separated)</label>
+              <input class="input" id="pj-skills" placeholder="Python, Java, System Design, Data Structures & Algorithms" required />
+            </div>
+            <div>
+              <label class="field-label">Min AMPRIORA Proof Score (0–400)</label>
+              <select class="select" id="pj-min-score">
+                <option value="0">Open (All Students · 0+)</option>
+                <option value="120">Readiness Tier (120+ / 400)</option>
+                <option value="220">Prime Tier (220+ / 400)</option>
+                <option value="320">Pinnacle Tier (320+ / 400)</option>
+              </select>
+            </div>
           </div>
           <div>
             <label class="field-label">Eligibility Criteria</label>
@@ -2665,6 +2686,7 @@ window.AMPRIORA_CAREER = (function () {
         stipend: document.getElementById('pj-stipend').value,
         deadline: document.getElementById('pj-deadline').value,
         reqSkills: document.getElementById('pj-skills').value,
+        minProofScore: Number(document.getElementById('pj-min-score')?.value || 0),
         eligibility: document.getElementById('pj-elig').value,
         applyUrl: document.getElementById('pj-url').value
       });

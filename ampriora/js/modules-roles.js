@@ -33,6 +33,21 @@ window.AMPRIORA_ROLES = (function () {
   let recruiterOppFilter = 'All';
   let recruiterTalentQuery = '';
   let recruiterVerifiedOnly = false;
+  let recruiterMinProofScore = 0;
+
+  function _estimateCandidateProofScore(candidate = {}) {
+    const vCnt = Number(candidate.verifiedCount || (candidate.skills || []).filter((s) => s.verified).length || 0);
+    const totalSk = (candidate.skills || []).length;
+    const xp = Number(candidate.xp || 0);
+    const streak = Number(candidate.streakDays || 0);
+    const raw = Math.min(120, vCnt * 26 + Math.max(0, totalSk - vCnt) * 8)
+      + Math.min(110, (Number(candidate.projectsCount || 0) || (vCnt > 0 ? 1 : 0)) * 35)
+      + Math.min(90, Math.round(xp / 25) + vCnt * 12)
+      + Math.min(80, streak * 5 + Math.round(xp / 35));
+    const total = Math.min(400, Math.max(20, raw));
+    const tier = total >= 320 ? 'Pinnacle' : total >= 220 ? 'Prime' : total >= 120 ? 'Readiness' : 'Explorer';
+    return { total, tier };
+  }
 
   const MENTOR_SECTORS = ['All', 'Tech', 'Banking', 'Sports', 'Dance & Arts'];
   const MENTOR_SPECIALTY_PRESETS = [
@@ -1455,10 +1470,14 @@ window.AMPRIORA_ROLES = (function () {
 
   function renderRecruiterTalent() {
     const st = S.get();
-    const talent = st.recruiterData?.talentDirectory || [];
+    const talent = (st.recruiterData?.talentDirectory || []).map((t) => ({
+      ...t,
+      proofMeta: _estimateCandidateProofScore(t)
+    }));
     const q = recruiterTalentQuery.trim().toLowerCase();
     const filtered = talent.filter((t) => {
       if (recruiterVerifiedOnly && Number(t.verifiedCount || 0) === 0) return false;
+      if (recruiterMinProofScore > 0 && (t.proofMeta?.total || 0) < recruiterMinProofScore) return false;
       if (!q) return true;
       const skillBlob = (t.skills || []).map((s) => s.name).join(' ').toLowerCase();
       return (
@@ -1467,19 +1486,25 @@ window.AMPRIORA_ROLES = (function () {
         String(t.headline || '').toLowerCase().includes(q) ||
         skillBlob.includes(q)
       );
-    });
+    }).sort((a, b) => (b.proofMeta?.total || 0) - (a.proofMeta?.total || 0));
 
     return `
       <div class="view-header">
         <div>
-          <span class="pill pill-lime">Verified Talent Scouting</span>
+          <span class="pill pill-lime">Verified Talent Scouting · 0–400 Proof Filter</span>
           <h1 style="margin-top:8px;">Talent Discovery (${filtered.length})</h1>
-          <p>Search students across AMPRIORA by verified skills, college, or role track and inspect their QR portfolios.</p>
+          <p>Filter candidates across AMPRIORA by Proof Score Tier, Verified Skills, or college and open their live Portfolio Websites.</p>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           <input class="input" id="recruiter-talent-search" value="${esc(recruiterTalentQuery)}"
-            placeholder="Search Python, React, Banking, IIT..." style="max-width:260px;"
+            placeholder="Search Python, React, Banking, IIT..." style="max-width:230px;"
             oninput="AMPRIORA_ROLES.setRecruiterTalentQuery(this.value, this.selectionStart)" />
+          <select class="select" id="recruiter-score-filter" style="width:auto;" onchange="AMPRIORA_ROLES.setRecruiterMinProofScore(this.value)">
+            <option value="0" ${recruiterMinProofScore === 0 ? 'selected' : ''}>All Proof Tiers (0+)</option>
+            <option value="120" ${recruiterMinProofScore === 120 ? 'selected' : ''}>Readiness Tier (120+)</option>
+            <option value="220" ${recruiterMinProofScore === 220 ? 'selected' : ''}>Prime Tier (220+)</option>
+            <option value="320" ${recruiterMinProofScore === 320 ? 'selected' : ''}>Pinnacle Tier (320+)</option>
+          </select>
           <button type="button" class="btn btn-sm ${recruiterVerifiedOnly ? 'btn-primary' : 'btn-outline'}" onclick="AMPRIORA_ROLES.toggleRecruiterVerifiedOnly()">
             ${recruiterVerifiedOnly ? '✓ Verified Only' : 'Verified Badges Only'}
           </button>
@@ -1490,7 +1515,7 @@ window.AMPRIORA_ROLES = (function () {
         filtered.length === 0
           ? `<div class="card" style="padding:36px; text-align:center;">
               <h2 style="font-size:1.25rem; margin-bottom:6px;">No matching students found</h2>
-              <p style="font-size:0.86rem; color:var(--ink-muted);">Try clearing your search or disabling the Verified Only filter.</p>
+              <p style="font-size:0.86rem; color:var(--ink-muted);">Try lowering your Proof Score filter or clearing search terms.</p>
             </div>`
           : `<div class="grid-3">
               ${filtered.map((t) => `
@@ -1500,18 +1525,20 @@ window.AMPRIORA_ROLES = (function () {
                       <h3 style="font-size:1.08rem; margin:0;">${esc(t.name)}</h3>
                       <div style="font-size:0.78rem; color:var(--ink-muted); margin-top:2px;">${esc(t.university)}</div>
                     </div>
-                    <span class="pill ${t.verifiedCount > 0 ? 'pill-emerald' : ''}" style="font-size:0.72rem;">${t.verifiedCount} Verified</span>
+                    <div style="text-align:right; flex-shrink:0;">
+                      <span class="mono pill pill-lime" style="font-size:0.7rem;">${t.proofMeta.total}/400 · ${esc(t.proofMeta.tier)}</span>
+                    </div>
                   </div>
                   <div style="font-size:0.82rem; color:var(--ink-muted);">${esc(t.headline || 'Career Readiness Candidate')}</div>
                   <div style="display:flex; gap:5px; flex-wrap:wrap;">
                     ${(t.skills || []).slice(0, 5).map((sk) => `<span class="pill ${sk.verified ? 'pill-emerald' : ''}" style="font-size:0.7rem;">${esc(sk.name)}${sk.verified ? ' ✓' : ''}</span>`).join('')}
                   </div>
                   <div style="display:flex; justify-content:space-between; font-size:0.76rem; color:var(--ink-faint); margin-top:auto;">
-                    <span class="mono">${t.xp} XP</span>
+                    <span class="mono">${t.verifiedCount} Verified · ${t.xp} XP</span>
                     <span>🔥 ${t.streakDays}d streak</span>
                   </div>
                   <div style="display:flex; gap:8px; padding-top:8px; border-top:1px solid var(--border);">
-                    <a class="btn btn-outline btn-sm" href="${_portfolioHref(t.portfolioSlug)}" target="_blank" rel="noopener">Portfolio ↗</a>
+                    <a class="btn btn-outline btn-sm" href="${_portfolioHref(t.portfolioSlug)}" target="_blank" rel="noopener">Portfolio Site ↗</a>
                     <button class="btn btn-primary btn-sm" style="flex:1;" onclick="AMPRIORA_ROLES.messageCandidate('${esc(t.name)}', ${t.id}, 'Opportunity Invite')">Message</button>
                   </div>
                 </div>
@@ -2124,6 +2151,51 @@ window.AMPRIORA_ROLES = (function () {
       </div>
 
       ${(() => {
+        const cohortStudents = (S.get().recruiterData?.talentDirectory || []).length
+          ? S.get().recruiterData.talentDirectory
+          : (ad.users || []).filter((u) => u.role === 'Student');
+        const cohortScores = cohortStudents.map((u) => _estimateCandidateProofScore(u));
+        const avgCohortScore = cohortScores.length
+          ? Math.round(cohortScores.reduce((acc, x) => acc + x.total, 0) / cohortScores.length)
+          : 0;
+        const readyCohortCount = cohortScores.filter((x) => x.total >= 120).length;
+        const readyCohortPct = cohortScores.length ? Math.round((readyCohortCount / cohortScores.length) * 100) : 0;
+        const tierCounts = cohortScores.reduce((acc, x) => {
+          acc[x.tier] = (acc[x.tier] || 0) + 1;
+          return acc;
+        }, {});
+        return `
+          <div class="card" style="margin-top:22px; display:flex; flex-direction:column; gap:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div>
+                <span class="pill pill-lime">University &amp; Cohort Readiness Index</span>
+                <h2 style="font-size:1.2rem; margin:6px 0 0;">Campus Placement Readiness Snapshot</h2>
+              </div>
+              <span class="mono pill pill-emerald">${readyCohortPct}% Shortlist-Ready (120+ Proof Score)</span>
+            </div>
+            <div class="grid-4" style="gap:12px;">
+              <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
+                <div style="font-size:0.74rem; color:var(--ink-muted);">Tracked Students</div>
+                <strong class="mono" style="font-size:1.35rem;">${cohortStudents.length}</strong>
+              </div>
+              <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
+                <div style="font-size:0.74rem; color:var(--ink-muted);">Avg Proof Score</div>
+                <strong class="mono" style="font-size:1.35rem; color:var(--accent);">${avgCohortScore} / 400</strong>
+              </div>
+              <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
+                <div style="font-size:0.74rem; color:var(--ink-muted);">Prime &amp; Pinnacle</div>
+                <strong class="mono" style="font-size:1.35rem; color:var(--emerald);">${(tierCounts.Prime || 0) + (tierCounts.Pinnacle || 0)}</strong>
+              </div>
+              <div style="padding:12px 14px; border-radius:12px; background:var(--bg-subtle); border:1px solid var(--border);">
+                <div style="font-size:0.74rem; color:var(--ink-muted);">Readiness &amp; Explorer</div>
+                <strong class="mono" style="font-size:1.35rem;">${(tierCounts.Readiness || 0) + (tierCounts.Explorer || 0)}</strong>
+              </div>
+            </div>
+          </div>
+        `;
+      })()}
+
+      ${(() => {
         ensureProctorAuditLoaded(false);
         const pSum = proctorAuditCache.summary || {};
         const pLogs = proctorAuditCache.logs || [];
@@ -2676,6 +2748,10 @@ window.AMPRIORA_ROLES = (function () {
     },
     toggleRecruiterVerifiedOnly: () => {
       recruiterVerifiedOnly = !recruiterVerifiedOnly;
+      window.AMPRIORA_UI.render();
+    },
+    setRecruiterMinProofScore: (val) => {
+      recruiterMinProofScore = Math.max(0, Number(val) || 0);
       window.AMPRIORA_UI.render();
     },
     messageCandidate: (name, userId = null, roleContext = 'Opportunity') => {

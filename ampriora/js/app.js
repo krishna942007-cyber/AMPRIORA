@@ -5588,6 +5588,15 @@ ${gapLines}
             </div>
             <div class="topbar-right">
               ${topbarChips}
+              ${(() => {
+                const unreadNotifs = typeof S.getUnreadNotificationCount === 'function' ? S.getUnreadNotificationCount() : 0;
+                return `
+                  <button type="button" id="topbar-notif-btn" class="btn btn-outline btn-sm amp-notif-btn ${unreadNotifs > 0 ? 'has-unread' : ''}" onclick="AMPRIORA_UI.openNotificationsModal()" title="Notifications & Proof Alerts" aria-label="Notifications">
+                    ${ico('bell', 15)}
+                    ${unreadNotifs > 0 ? `<span class="amp-notif-dot">${unreadNotifs > 9 ? '9+' : unreadNotifs}</span>` : ''}
+                  </button>
+                `;
+              })()}
               <button class="btn btn-outline btn-sm" onclick="AMPRIORA_UI.openAICoachModal()" title="Ask AMPRIORA AI Coach">
                 ${ico('sparkles', 15)} AI Coach
               </button>
@@ -6152,6 +6161,41 @@ ${gapLines}
       }
     },
     celebrate,
+    openNotificationsModal: () => {
+      const list = typeof S.getNotifications === 'function' ? S.getNotifications() : [];
+      const unread = list.filter((n) => !n.read).length;
+      openModal(`
+        <div class="modal-card" style="max-width:560px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
+            <div>
+              <span class="pill pill-accent">${ico('bell', 12)} Live Activity &amp; Proof Alerts</span>
+              <h2 style="font-size:1.3rem; margin-top:6px;">Notifications (${unread} Unread)</h2>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              ${unread > 0 ? `<button type="button" class="btn btn-outline btn-sm" onclick="AMPRIORA_STATE.markAllNotificationsRead(); AMPRIORA_UI.openNotificationsModal();">Mark all read ✓</button>` : ''}
+              <button type="button" class="btn btn-ghost btn-sm" onclick="AMPRIORA_UI.closeModal()">✕</button>
+            </div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px; max-height:60vh; overflow-y:auto;">
+            ${list.length
+              ? list.map((n) => `
+                <div class="amp-notif-item ${n.read ? '' : 'is-unread'}">
+                  <div style="min-width:0; flex:1;">
+                    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:3px;">
+                      <span class="pill ${n.category === 'proof' || n.category === 'tier' ? 'pill-emerald' : n.category === 'opportunity' ? 'pill-lime' : 'pill-accent'}" style="font-size:0.65rem; text-transform:uppercase;">${esc(n.category || 'alert')}</span>
+                      <span style="font-size:0.72rem; color:var(--ink-faint);">${esc(n.time || '')}</span>
+                    </div>
+                    <strong style="font-size:0.88rem; display:block;">${esc(n.title)}</strong>
+                    ${n.body ? `<div style="font-size:0.8rem; color:var(--ink-muted); margin-top:2px;">${esc(n.body)}</div>` : ''}
+                  </div>
+                  ${n.actionView ? `<button type="button" class="btn btn-primary btn-sm" style="flex-shrink:0;" onclick="AMPRIORA_STATE.markNotificationRead('${esc(n.id)}'); AMPRIORA_UI.closeModal(); AMPRIORA_UI.navigate('${esc(n.actionView)}');">Open →</button>` : ''}
+                </div>
+              `).join('')
+              : `<div style="padding:24px; text-align:center; color:var(--ink-muted); font-size:0.86rem;">No notifications yet — earn badges, ship projects, or check openings to see live updates here.</div>`}
+          </div>
+        </div>
+      `);
+    },
     playOtpVerificationAnimation,
     openDeleteAccountModal,
     render
