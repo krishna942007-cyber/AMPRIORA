@@ -44,9 +44,11 @@
       .join('');
   }
 
-  // Theme support
+  // Theme support (supports ?style=aurora|studio|bento from QR Studio)
   try {
-    const savedTheme = localStorage.getItem('ampriora_public_theme') || 'light';
+    const qStyle = (new URLSearchParams(window.location.search).get('style') || '').toLowerCase();
+    const mappedTheme = qStyle === 'aurora' || qStyle === 'bento' ? 'dark' : qStyle === 'studio' ? 'light' : '';
+    const savedTheme = mappedTheme || localStorage.getItem('ampriora_public_theme') || 'light';
     document.documentElement.setAttribute('data-theme', savedTheme);
   } catch (_) {}
 
@@ -138,7 +140,7 @@
     ].filter(Boolean);
 
     root.innerHTML = `
-      <section class="portfolio-showcase" style="margin-bottom:20px;">
+      <section class="portfolio-showcase amp-site-reveal" style="margin-bottom:20px; --rev-delay:0.05s;">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:20px; flex-wrap:wrap;">
           <div style="display:flex; gap:16px; align-items:flex-start; flex:1; min-width:260px;">
             ${
